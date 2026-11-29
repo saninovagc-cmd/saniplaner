@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
-import { FieldMission, MissionStatus, MissionIOVItem, MissionRecommendation, MissionTDRFile, MissionPersonOrder, MissionTeam } from '@/types';
+import { FieldMission, MissionStatus, MissionIOVItem, MissionRecommendation, MissionTDRFile, MissionPersonOrder, MissionTeam, MissionTeamReport } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 import jsPDF from 'jspdf';
@@ -100,6 +100,7 @@ export default function MissionsPage() {
 
   // Active selected mission IDs for modals
   const [viewingReportMissionId, setViewingReportMissionId] = useState<string | null>(null);
+  const [viewingReportTeamFilter, setViewingReportTeamFilter] = useState<string>('ALL');
   const [viewingPlanMissionId, setViewingPlanMissionId] = useState<string | null>(null);
 
   // Modals state
@@ -108,6 +109,8 @@ export default function MissionsPage() {
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [editingReportMissionId, setEditingReportMissionId] = useState<string | null>(null);
+  const [editingReportTeamId, setEditingReportTeamId] = useState<string | null>(null);
+  const [reportDocCategory, setReportDocCategory] = useState<MissionIOVItem['category']>('RAPPORT_SIGNE');
 
   const [iovModalOpen, setIovModalOpen] = useState(false);
   const [targetIovMissionId, setTargetIovMissionId] = useState<string | null>(null);
@@ -562,6 +565,8 @@ export default function MissionsPage() {
     report_status: 'NON_REMPLI' | 'BROUILLON' | 'SOUMIS' | 'VALIDE';
     progress_pct: number;
     recommendations: MissionRecommendation[];
+    attachments: MissionIOVItem[];
+    photos: MissionIOVItem[];
   }>({
     mission_report_summary: '',
     methodology: '',
@@ -571,6 +576,8 @@ export default function MissionsPage() {
     report_status: 'BROUILLON',
     progress_pct: 100,
     recommendations: [],
+    attachments: [],
+    photos: [],
   });
 
   // IOV Form State
@@ -593,17 +600,91 @@ export default function MissionsPage() {
     return missions.find(m => m.id === viewingReportMissionId) || null;
   }, [missions, viewingReportMissionId]);
 
+  const openViewReportModal = (missionId: string) => {
+    setViewingReportTeamFilter('ALL');
+    setViewingReportMissionId(missionId);
+  };
+
   // Deriving active viewing mission for Plan View Modal
   const viewingPlanMission = useMemo(() => {
     if (!viewingPlanMissionId) return null;
     return missions.find(m => m.id === viewingPlanMissionId) || null;
   }, [missions, viewingPlanMissionId]);
 
-  // Check if current user can edit a mission report
-  const canEditMissionReport = (m: FieldMission | null) => {
-    if (!m) return false;
+  const isMissionEnded = (m: FieldMission) => {
+    if (m.status === 'REALISEE' || m.status === 'CLOTUREE') return true;
+    if (!m.return_date || !/^\d{4}-\d{2}-\d{2}$/.test(m.return_date)) return false;
+    const todayStr = new Date().toISOString().substring(0, 10);
+    return m.return_date < todayStr;
+  };
+
+  const getTeamReportStatus = (
+    m: FieldMission,
+    team: MissionTeam
+  ): 'NON_REMPLI' | 'BROUILLON' | 'SOUMIS' | 'VALIDE' => {
+    if (team.report?.report_status) return team.report.report_status;
+    if ((m.teams || []).length === 1 && m.report_status) return m.report_status;
+    return 'NON_REMPLI';
+  };
+
+  const getMissionReportProgress = (m: FieldMission) => {
+    const teams = m.teams || [];
+    const isEnded = isMissionEnded(m);
+    if (teams.length > 0) {
+      const statuses = teams.map(t => ({ team: t, status: getTeamReportStatus(m, t) }));
+      const doneTeams = statuses.filter(s => s.status === 'SOUMIS' || s.status === 'VALIDE').length;
+      const draftTeams = statuses.filter(s => s.status === 'BROUILLON').length;
+      const missingTeamNames = statuses
+        .filter(s => s.status !== 'SOUMIS' && s.status !== 'VALIDE')
+        .map(s => s.team.name || 'Équipe');
+      const isComplete = doneTeams === teams.length;
+      const isAnyDone = doneTeams > 0;
+      const overallStatus: 'NON_REMPLI' | 'BROUILLON' | 'SOUMIS' | 'VALIDE' =
+        statuses.every(s => s.status === 'VALIDE')
+          ? 'VALIDE'
+          : isComplete
+          ? 'SOUMIS'
+          : doneTeams > 0 || draftTeams > 0
+          ? 'BROUILLON'
+          : 'NON_REMPLI';
+      return {
+        totalTeams: teams.length,
+        doneTeams,
+        draftTeams,
+        missingTeamNames,
+        isComplete,
+        isAnyDone,
+        overallStatus,
+        isEnded,
+      };
+    }
+    const status = m.report_status || 'NON_REMPLI';
+    const isDone = status === 'SOUMIS' || status === 'VALIDE';
+    return {
+      totalTeams: 0,
+      doneTeams: isDone ? 1 : 0,
+      draftTeams: status === 'BROUILLON' ? 1 : 0,
+      missingTeamNames: isDone ? [] : [users.find(u => u.id === m.lead_expert_id)?.full_name || 'Responsable'],
+      isComplete: isDone,
+      isAnyDone: isDone,
+      overallStatus: status,
+      isEnded,
+    };
+  };
+
+  const canEditTeamReport = (m: FieldMission | null, team: MissionTeam | null) => {
+    if (!m || isPartner) return false;
     if (currentUser?.role === 'direction') return true;
-    return m.lead_expert_id === currentUser?.id || m.author_id === currentUser?.id;
+    if (m.lead_expert_id === currentUser?.id || m.author_id === currentUser?.id) return true;
+    return Boolean(team && team.lead_expert_id === currentUser?.id);
+  };
+
+  // Check if current user can edit a mission report (including any team lead)
+  const canEditMissionReport = (m: FieldMission | null) => {
+    if (!m || isPartner) return false;
+    if (currentUser?.role === 'direction') return true;
+    if (m.lead_expert_id === currentUser?.id || m.author_id === currentUser?.id) return true;
+    return (m.teams || []).some(t => t.lead_expert_id === currentUser?.id);
   };
 
   // Filtered missions for Tab 1 (Planification)
@@ -616,7 +697,10 @@ export default function MissionsPage() {
       const matchMilestone = selectedMilestone === 'ALL' || m.milestone === selectedMilestone;
       const matchStatus = selectedStatus === 'ALL' || m.status === selectedStatus;
       const companionIds = Array.isArray(m.companion_expert_ids) ? m.companion_expert_ids : [];
-      const matchExpert = selectedExpert === 'ALL' || m.lead_expert_id === selectedExpert || companionIds.includes(selectedExpert);
+      const teamMatch = (m.teams || []).some(
+        t => t.lead_expert_id === selectedExpert || (t.companion_expert_ids || []).includes(selectedExpert)
+      );
+      const matchExpert = selectedExpert === 'ALL' || m.lead_expert_id === selectedExpert || companionIds.includes(selectedExpert) || teamMatch;
       const title = (m.title || '').toLowerCase();
       const zone = (m.zone_sanitaire || '').toLowerCase();
       const code = (m.code || '').toLowerCase();
@@ -632,13 +716,16 @@ export default function MissionsPage() {
   const filteredReportMissions = useMemo(() => {
     return missions.filter(m => {
       if (!m) return false;
-      const isMine = m.lead_expert_id === currentUser?.id || m.author_id === currentUser?.id;
+      const isMine =
+        m.lead_expert_id === currentUser?.id ||
+        m.author_id === currentUser?.id ||
+        (m.teams || []).some(t => t.lead_expert_id === currentUser?.id);
       if (reportMissionScope === 'MY_MISSIONS' && !isMine && currentUser?.role !== 'direction') {
         return false;
       }
 
       if (reportStatusFilter !== 'ALL') {
-        const currentReportStatus = m.report_status || 'NON_REMPLI';
+        const currentReportStatus = getMissionReportProgress(m).overallStatus;
         if (currentReportStatus !== reportStatusFilter) return false;
       }
 
@@ -661,7 +748,7 @@ export default function MissionsPage() {
   const totalMissionsCount = (missions || []).length;
   const completedMissionsCount = (missions || []).filter(m => m && (m.status === 'REALISEE' || m.status === 'CLOTUREE')).length;
   const inProgressMissionsCount = (missions || []).filter(m => m && (m.status === 'EN_COURS' || m.status === 'VALIDEE')).length;
-  const reportsSubmittedCount = (missions || []).filter(m => m && (m.report_status === 'SOUMIS' || m.report_status === 'VALIDE')).length;
+  const reportsSubmittedCount = (missions || []).filter(m => m && getMissionReportProgress(m).isComplete).length;
 
   // ----------------------------------------------------
   // PLAN MISSION HANDLERS
@@ -895,24 +982,213 @@ export default function MissionsPage() {
   };
 
   // ----------------------------------------------------
-  // REPORT HANDLERS
+  // REPORT HANDLERS (GLOBAL & PER-TEAM + INLINE ATTACHMENTS/PHOTOS)
   // ----------------------------------------------------
-  const handleOpenEditReport = (m: FieldMission) => {
-    setEditingReportMissionId(m.id);
+  const isPlanningSyncDoc = (i: MissionIOVItem) =>
+    i.type === 'DOCUMENT' && (i.id === 'iov-tdr' || i.id.startsWith('iov-tdr-') || i.id.startsWith('iov-om-'));
+
+  const loadReportFormForTarget = (m: FieldMission, teamId: string | null) => {
+    const teams = m.teams || [];
+    const team = teamId ? teams.find(t => t.id === teamId) || null : null;
+    const tr = team?.report;
+    const useSingleTeamLegacy = Boolean(team && !tr && teams.length === 1);
+
+    const rawStatus = team ? (tr?.report_status || (useSingleTeamLegacy ? m.report_status : undefined)) : m.report_status;
+    const initialStatus: 'BROUILLON' | 'SOUMIS' | 'VALIDE' =
+      rawStatus === 'VALIDE' || rawStatus === 'SOUMIS' || rawStatus === 'BROUILLON' ? rawStatus : 'BROUILLON';
+
+    const allIovs = m.iov_items || [];
+    const belongsToTeam = (i: MissionIOVItem) => {
+      if (!teamId) return true;
+      if (i.team_id) return i.team_id === teamId;
+      return teams.length <= 1;
+    };
+
+    const attachments = allIovs.filter(i => i.type === 'DOCUMENT' && !isPlanningSyncDoc(i) && belongsToTeam(i));
+    const photos = allIovs.filter(i => i.type === 'PHOTO' && belongsToTeam(i));
+
     setReportForm({
-      mission_report_summary: m.mission_report_summary || '',
-      methodology: m.methodology || '',
-      key_findings: m.key_findings || '',
-      difficulties_encountered: m.difficulties_encountered || '',
-      next_steps: m.next_steps || '',
-      report_status: m.report_status || 'BROUILLON',
-      progress_pct: m.progress_pct !== undefined ? m.progress_pct : 100,
-      recommendations: m.recommendations ? [...m.recommendations] : [],
+      mission_report_summary: team ? (tr?.mission_report_summary || (useSingleTeamLegacy ? m.mission_report_summary || '' : '')) : m.mission_report_summary || '',
+      methodology: team ? (tr?.methodology || (useSingleTeamLegacy ? m.methodology || '' : '')) : m.methodology || '',
+      key_findings: team ? (tr?.key_findings || (useSingleTeamLegacy ? m.key_findings || '' : '')) : m.key_findings || '',
+      difficulties_encountered: team
+        ? tr?.difficulties_encountered || (useSingleTeamLegacy ? m.difficulties_encountered || '' : '')
+        : m.difficulties_encountered || '',
+      next_steps: team ? (tr?.next_steps || (useSingleTeamLegacy ? m.next_steps || '' : '')) : m.next_steps || '',
+      report_status: initialStatus,
+      progress_pct: team
+        ? (tr?.progress_pct !== undefined ? tr.progress_pct : (useSingleTeamLegacy && m.progress_pct !== undefined ? m.progress_pct : 100))
+        : (m.progress_pct !== undefined ? m.progress_pct : 100),
+      recommendations: team
+        ? (tr?.recommendations ? [...tr.recommendations] : (useSingleTeamLegacy && m.recommendations ? [...m.recommendations] : []))
+        : (m.recommendations ? [...m.recommendations] : []),
+      attachments,
+      photos,
     });
+  };
+
+  const handleOpenEditReport = (m: FieldMission, preferredTeamId?: string) => {
+    const teams = m.teams || [];
+    let targetTeamId: string | null = null;
+    if (teams.length > 0) {
+      const preferred = preferredTeamId ? teams.find(t => t.id === preferredTeamId) : undefined;
+      if (preferred && canEditTeamReport(m, preferred)) {
+        targetTeamId = preferred.id;
+      } else {
+        const ownTeam = teams.find(t => t.lead_expert_id === currentUser?.id && canEditTeamReport(m, t));
+        const firstPendingEditable = teams.find(t => {
+          const st = getTeamReportStatus(m, t);
+          return canEditTeamReport(m, t) && st !== 'SOUMIS' && st !== 'VALIDE';
+        });
+        const firstEditable = teams.find(t => canEditTeamReport(m, t));
+        targetTeamId = ownTeam?.id || firstPendingEditable?.id || firstEditable?.id || teams[0].id;
+      }
+    }
+
+    setEditingReportMissionId(m.id);
+    setEditingReportTeamId(targetTeamId);
+    loadReportFormForTarget(m, targetTeamId);
     setNewRecText('');
     setNewRecEntity('');
     setNewRecDeadline('');
     setReportModalOpen(true);
+  };
+
+  const handleSwitchReportTeam = (m: FieldMission, teamId: string) => {
+    setEditingReportTeamId(teamId);
+    loadReportFormForTarget(m, teamId);
+    setNewRecText('');
+    setNewRecEntity('');
+    setNewRecDeadline('');
+  };
+
+  const handleReportDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const activeTarget = missions.find(m => m.id === editingReportMissionId);
+    const team = activeTarget && editingReportTeamId ? (activeTarget.teams || []).find(t => t.id === editingReportTeamId) : undefined;
+
+    files.forEach((file, idx) => {
+      if (file.size > 3 * 1024 * 1024) {
+        alert(`Le fichier « ${file.name} » dépasse 3 Mo. Veuillez choisir un fichier plus léger.`);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl) return;
+        const sizeKb = Math.max(1, Math.round(file.size / 1024));
+        const docItem: MissionIOVItem = {
+          id: `iov-doc-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+          type: 'DOCUMENT',
+          category: reportDocCategory,
+          title: file.name.replace(/\.[^/.]+$/, ''),
+          file_name: file.name,
+          file_size_kb: sizeKb,
+          uploaded_at: new Date().toISOString().substring(0, 10),
+          uploaded_by: currentUser?.full_name || 'Utilisateur',
+          data_url: dataUrl,
+          team_id: team?.id,
+          team_name: team?.name,
+        };
+        setReportForm(prev => {
+          const exists = prev.attachments.some(a => a.file_name === docItem.file_name && a.file_size_kb === docItem.file_size_kb);
+          if (exists) return prev;
+          return { ...prev, attachments: [...prev.attachments, docItem] };
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = '';
+  };
+
+  const handleReportPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const activeTarget = missions.find(m => m.id === editingReportMissionId);
+    const team = activeTarget && editingReportTeamId ? (activeTarget.teams || []).find(t => t.id === editingReportTeamId) : undefined;
+
+    files.forEach((file, idx) => {
+      if (file.size > 6 * 1024 * 1024) {
+        alert(`La photo « ${file.name} » dépasse 6 Mo.`);
+        return;
+      }
+      const pushPhoto = (dataUrl: string, approxSizeKb: number) => {
+        const photoItem: MissionIOVItem = {
+          id: `iov-pho-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+          type: 'PHOTO',
+          category: 'PHOTO_TERRAIN',
+          title: file.name.replace(/\.[^/.]+$/, ''),
+          file_name: file.name,
+          file_size_kb: approxSizeKb,
+          uploaded_at: new Date().toISOString().substring(0, 10),
+          uploaded_by: currentUser?.full_name || 'Utilisateur',
+          data_url: dataUrl,
+          team_id: team?.id,
+          team_name: team?.name,
+        };
+        setReportForm(prev => {
+          const exists = prev.photos.some(p => p.file_name === photoItem.file_name && p.data_url === photoItem.data_url);
+          if (exists) return prev;
+          return { ...prev, photos: [...prev.photos, photoItem] };
+        });
+      };
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawUrl) return;
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1200;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            pushPhoto(rawUrl, Math.max(1, Math.round(file.size / 1024)));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.78);
+          const approxKb = Math.max(1, Math.round(((compressed.length * 3) / 4) / 1024));
+          pushPhoto(compressed, approxKb);
+        };
+        img.onerror = () => pushPhoto(rawUrl, Math.max(1, Math.round(file.size / 1024)));
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = '';
+  };
+
+  const handleRemoveReportAttachment = (id: string) => {
+    setReportForm(prev => ({ ...prev, attachments: prev.attachments.filter(a => a.id !== id) }));
+  };
+
+  const handleRemoveReportPhoto = (id: string) => {
+    setReportForm(prev => ({ ...prev, photos: prev.photos.filter(p => p.id !== id) }));
+  };
+
+  const handleUpdateReportPhotoCaption = (id: string, title: string) => {
+    setReportForm(prev => ({
+      ...prev,
+      photos: prev.photos.map(p => (p.id === id ? { ...p, title } : p)),
+    }));
   };
 
   const handleAddRecommendation = () => {
@@ -945,21 +1221,141 @@ export default function MissionsPage() {
     const activeTarget = missions.find(m => m.id === editingReportMissionId);
     if (!activeTarget) return;
 
-    const updated: FieldMission = {
-      ...activeTarget,
-      mission_report_summary: reportForm.mission_report_summary,
-      methodology: reportForm.methodology,
-      key_findings: reportForm.key_findings,
-      difficulties_encountered: reportForm.difficulties_encountered,
-      next_steps: reportForm.next_steps,
-      report_status: reportForm.report_status,
-      report_author_id: currentUser?.id || 'usr-dir',
-      report_author_name: currentUser?.full_name || 'Direction',
-      report_date: new Date().toISOString().substring(0, 10),
-      progress_pct: reportForm.progress_pct,
-      recommendations: reportForm.recommendations,
-      status: reportForm.report_status === 'VALIDE' ? 'CLOTUREE' : reportForm.report_status === 'SOUMIS' ? 'REALISEE' : activeTarget.status,
-    };
+    const todayStr = new Date().toISOString().substring(0, 10);
+    const authorId = currentUser?.id || 'usr-dir';
+    const authorName = currentUser?.full_name || 'Direction';
+    const teams = activeTarget.teams || [];
+    const activeTeam = teams.length > 0 && editingReportTeamId ? teams.find(t => t.id === editingReportTeamId) : undefined;
+
+    const existingIovs = activeTarget.iov_items || [];
+    const otherIovs = existingIovs.filter(i => {
+      if (isPlanningSyncDoc(i)) return true;
+      if (!activeTeam) return false;
+      if (i.team_id) return i.team_id !== activeTeam.id;
+      return teams.length > 1;
+    });
+
+    const taggedAttachments = reportForm.attachments.map(a => ({
+      ...a,
+      team_id: activeTeam ? activeTeam.id : a.team_id,
+      team_name: activeTeam ? activeTeam.name : a.team_name,
+    }));
+    const taggedPhotos = reportForm.photos.map(p => ({
+      ...p,
+      team_id: activeTeam ? activeTeam.id : p.team_id,
+      team_name: activeTeam ? activeTeam.name : p.team_name,
+    }));
+    const updatedIovs = [...otherIovs, ...taggedAttachments, ...taggedPhotos];
+    const newPhotosCount = updatedIovs.filter(i => i.type === 'PHOTO').length;
+
+    let updated: FieldMission;
+
+    if (activeTeam && teams.length > 0) {
+      const teamReportPayload: MissionTeamReport = {
+        report_status: reportForm.report_status,
+        mission_report_summary: reportForm.mission_report_summary,
+        methodology: reportForm.methodology,
+        key_findings: reportForm.key_findings,
+        difficulties_encountered: reportForm.difficulties_encountered,
+        next_steps: reportForm.next_steps,
+        progress_pct: reportForm.progress_pct,
+        recommendations: reportForm.recommendations,
+        report_author_id: authorId,
+        report_author_name: authorName,
+        report_date: todayStr,
+      };
+
+      const updatedTeams = teams.map(t => (t.id === activeTeam.id ? { ...t, report: teamReportPayload } : t));
+      const progress = getMissionReportProgress({ ...activeTarget, teams: updatedTeams });
+
+      let consolidatedSummary = reportForm.mission_report_summary;
+      let consolidatedMethodology = reportForm.methodology;
+      let consolidatedFindings = reportForm.key_findings;
+      let consolidatedDifficulties = reportForm.difficulties_encountered;
+      let consolidatedNextSteps = reportForm.next_steps;
+      let consolidatedProgress = reportForm.progress_pct;
+      let consolidatedRecs = [...reportForm.recommendations];
+
+      if (updatedTeams.length > 1) {
+        const joinSections = (getter: (r: MissionTeamReport) => string | undefined) =>
+          updatedTeams
+            .map(t => {
+              const val = t.report ? (getter(t.report) || '').trim() : '';
+              return val ? `[${t.name}]\n${val}` : '';
+            })
+            .filter(Boolean)
+            .join('\n\n');
+
+        consolidatedSummary = joinSections(r => r.mission_report_summary) || reportForm.mission_report_summary;
+        consolidatedMethodology = joinSections(r => r.methodology);
+        consolidatedFindings = joinSections(r => r.key_findings);
+        consolidatedDifficulties = joinSections(r => r.difficulties_encountered);
+        consolidatedNextSteps = joinSections(r => r.next_steps);
+
+        const pctValues = updatedTeams
+          .map(t => t.report?.progress_pct)
+          .filter((v): v is number => typeof v === 'number');
+        consolidatedProgress = pctValues.length > 0
+          ? Math.round(pctValues.reduce((s, n) => s + n, 0) / pctValues.length)
+          : reportForm.progress_pct;
+
+        const recMap = new Map<string, MissionRecommendation>();
+        updatedTeams.forEach(t => {
+          (t.report?.recommendations || []).forEach(rec => {
+            const key = `${rec.id}::${rec.text.trim().toLowerCase()}`;
+            if (!recMap.has(key)) recMap.set(key, rec);
+          });
+        });
+        consolidatedRecs = Array.from(recMap.values());
+      }
+
+      updated = {
+        ...activeTarget,
+        teams: updatedTeams,
+        mission_report_summary: consolidatedSummary,
+        methodology: consolidatedMethodology,
+        key_findings: consolidatedFindings,
+        difficulties_encountered: consolidatedDifficulties,
+        next_steps: consolidatedNextSteps,
+        report_status: progress.overallStatus,
+        report_author_id: authorId,
+        report_author_name: authorName,
+        report_date: todayStr,
+        progress_pct: consolidatedProgress,
+        recommendations: consolidatedRecs,
+        iov_items: updatedIovs,
+        photos_count: newPhotosCount,
+        status:
+          progress.overallStatus === 'VALIDE'
+            ? 'CLOTUREE'
+            : progress.overallStatus === 'SOUMIS'
+            ? 'REALISEE'
+            : activeTarget.status,
+      };
+    } else {
+      updated = {
+        ...activeTarget,
+        mission_report_summary: reportForm.mission_report_summary,
+        methodology: reportForm.methodology,
+        key_findings: reportForm.key_findings,
+        difficulties_encountered: reportForm.difficulties_encountered,
+        next_steps: reportForm.next_steps,
+        report_status: reportForm.report_status,
+        report_author_id: authorId,
+        report_author_name: authorName,
+        report_date: todayStr,
+        progress_pct: reportForm.progress_pct,
+        recommendations: reportForm.recommendations,
+        iov_items: updatedIovs,
+        photos_count: newPhotosCount,
+        status:
+          reportForm.report_status === 'VALIDE'
+            ? 'CLOTUREE'
+            : reportForm.report_status === 'SOUMIS'
+            ? 'REALISEE'
+            : activeTarget.status,
+      };
+    }
 
     updateMission(updated);
     setReportModalOpen(false);
@@ -1168,38 +1564,77 @@ export default function MissionsPage() {
     doc.text(splitObj, 14, currentY + 3);
     currentY += splitObj.length * 4 + 6;
 
-    // Section 2: Synthèse du rapport
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(13, 148, 136);
-    doc.text('2. SYNTHÈSE EXÉCUTIVE DU RAPPORT', 14, currentY);
-    currentY += 4;
-
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(51, 65, 85);
-    const splitSummary = doc.splitTextToSize(m.mission_report_summary || 'Rapport en cours de rédaction.', 182);
-    doc.text(splitSummary, 14, currentY + 3);
-    currentY += splitSummary.length * 4 + 6;
-
-    // Section 3: Méthodologie & Constats
-    if (m.key_findings || m.methodology) {
+    // Section 2 & 3: Rapports par Équipe ou Synthèse & Constats consolidés
+    const pdfTeams = m.teams || [];
+    const hasTeamReportsInPdf = pdfTeams.length > 1 && pdfTeams.some(t => Boolean(t.report));
+    if (hasTeamReportsInPdf) {
       doc.setFontSize(10);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(13, 148, 136);
-      doc.text('3. CONSTATS CLÉS & ACTIVITÉS RÉALISÉES', 14, currentY);
+      doc.text(`2. RAPPORTS PAR ÉQUIPE DE TERRAIN (${pdfTeams.length})`, 14, currentY);
+      currentY += 5;
+
+      pdfTeams.forEach((tm) => {
+        if (currentY > 250) {
+          doc.addPage();
+          currentY = 20;
+        }
+        const tLead = users.find(u => u.id === tm.lead_expert_id)?.full_name || 'Non assigné';
+        const tr = tm.report;
+        doc.setFontSize(9);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(15, 23, 42);
+        doc.text(`${tm.name} (Lead : ${tLead}) — Statut : ${tr?.report_status || 'NON_REMPLI'}`, 14, currentY);
+        currentY += 4;
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(51, 65, 85);
+        const bodyText = tr
+          ? [tr.mission_report_summary, tr.key_findings ? `Constats : ${tr.key_findings}` : ''].filter(Boolean).join('\n')
+          : 'Rapport non encore rédigé pour cette équipe.';
+        const splitTeam = doc.splitTextToSize(bodyText || '—', 180);
+        doc.text(splitTeam, 16, currentY);
+        currentY += splitTeam.length * 4 + 4;
+      });
+    } else {
+      // Section 2: Synthèse du rapport
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(13, 148, 136);
+      doc.text('2. SYNTHÈSE EXÉCUTIVE DU RAPPORT', 14, currentY);
       currentY += 4;
 
       doc.setFontSize(8);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(51, 65, 85);
-      const splitFindings = doc.splitTextToSize(m.key_findings || m.methodology || '-', 182);
-      doc.text(splitFindings, 14, currentY + 3);
-      currentY += splitFindings.length * 4 + 6;
+      const splitSummary = doc.splitTextToSize(m.mission_report_summary || 'Rapport en cours de rédaction.', 182);
+      doc.text(splitSummary, 14, currentY + 3);
+      currentY += splitSummary.length * 4 + 6;
+
+      // Section 3: Méthodologie & Constats
+      if (m.key_findings || m.methodology) {
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(13, 148, 136);
+        doc.text('3. CONSTATS CLÉS & ACTIVITÉS RÉALISÉES', 14, currentY);
+        currentY += 4;
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(51, 65, 85);
+        const splitFindings = doc.splitTextToSize(m.key_findings || m.methodology || '-', 182);
+        doc.text(splitFindings, 14, currentY + 3);
+        currentY += splitFindings.length * 4 + 6;
+      }
     }
 
     // Section 4: Recommandations Table
     if (m.recommendations && m.recommendations.length > 0) {
+      if (currentY > 245) {
+        doc.addPage();
+        currentY = 20;
+      }
       doc.setFontSize(10);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(13, 148, 136);
@@ -1221,6 +1656,10 @@ export default function MissionsPage() {
 
     // Section 5: IOV Table (Documents & Photos)
     const iovs = m.iov_items || [];
+    if (currentY > 245) {
+      doc.addPage();
+      currentY = 20;
+    }
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(13, 148, 136);
@@ -1231,7 +1670,7 @@ export default function MissionsPage() {
       autoTable(doc, {
         startY: currentY + 2,
         head: [['Type', 'Titre de la Pièce / Preuve', 'Fichier Original', 'Déposé Par', 'Date']],
-        body: iovs.map(i => [i.type, i.title, i.file_name, i.uploaded_by, i.uploaded_at]),
+        body: iovs.map(i => [i.type, i.team_name ? `[${i.team_name}] ${i.title}` : i.title, i.file_name, i.uploaded_by, i.uploaded_at]),
         theme: 'striped',
         headStyles: { fillColor: [13, 148, 136], fontSize: 8 },
         bodyStyles: { fontSize: 8 },
@@ -1548,7 +1987,7 @@ export default function MissionsPage() {
                   )}
                 </div>
               ) : (
-                <div className="overflow-x-auto no-scrollbar">
+                <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse min-w-[850px]">
                     <thead>
                       <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-300 font-bold text-[10px] uppercase tracking-wider">
@@ -1564,7 +2003,19 @@ export default function MissionsPage() {
                     <tbody className="divide-y divide-slate-200">
                       {filteredPlannedMissions.map((m) => {
                         const lead = users.find(u => u.id === m.lead_expert_id);
-                        const isMine = currentUser?.id ? (m.lead_expert_id === currentUser.id || m.author_id === currentUser.id) : false;
+                        const isMine = currentUser?.id
+                          ? (m.lead_expert_id === currentUser.id ||
+                             m.author_id === currentUser.id ||
+                             (m.teams || []).some(t => t.lead_expert_id === currentUser.id))
+                          : false;
+                        const rp = getMissionReportProgress(m);
+                        const canDoReport = canEditMissionReport(m);
+                        const isTeamLeadOnly = Boolean(
+                          canDoReport &&
+                          currentUser?.role !== 'direction' &&
+                          m.lead_expert_id !== currentUser?.id &&
+                          m.author_id !== currentUser?.id
+                        );
 
                         return (
                           <tr key={m.id} className="hover:bg-teal-50/40 transition even:bg-slate-50/50 group">
@@ -1614,6 +2065,11 @@ export default function MissionsPage() {
                             {/* Lead */}
                             <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
                               <div className="font-medium text-slate-800">{lead?.full_name || 'Non assigné'}</div>
+                              {(m.teams || []).length > 1 && (
+                                <div className="text-[10px] text-slate-500 font-medium">
+                                  {m.teams!.length} équipes mobilisées
+                                </div>
+                              )}
                               {isMine && (
                                 <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                   Ma mission
@@ -1634,20 +2090,52 @@ export default function MissionsPage() {
                               </span>
                             </td>
 
-                            {/* Status */}
+                            {/* Status & Report Alert/Green Indicator */}
                             <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                m.status === 'CLOTUREE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                m.status === 'REALISEE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                m.status === 'EN_COURS' ? 'bg-blue-50 text-blue-800 border-blue-200' :
-                                m.status === 'VALIDEE' ? 'bg-teal-50 text-teal-800 border-teal-200' :
-                                'bg-slate-100 text-slate-700 border-slate-200'
-                              }`}>
-                                {m.status.replace('_', ' ')}
-                              </span>
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                  m.status === 'CLOTUREE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
+                                  m.status === 'REALISEE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
+                                  m.status === 'EN_COURS' ? 'bg-blue-50 text-blue-800 border-blue-200' :
+                                  m.status === 'VALIDEE' ? 'bg-teal-50 text-teal-800 border-teal-200' :
+                                  'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}>
+                                  {m.status.replace('_', ' ')}
+                                </span>
+
+                                {rp.isComplete ? (
+                                  <span
+                                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                    title="Rapport(s) de mission soumis/validé(s)"
+                                  >
+                                    <span>✓</span>
+                                    <span>
+                                      {rp.totalTeams > 1 ? `Rapports ${rp.doneTeams}/${rp.totalTeams}` : 'Rapport fait'}
+                                    </span>
+                                  </span>
+                                ) : rp.isEnded ? (
+                                  <span
+                                    className={`inline-flex items-center space-x-1.5 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                      rp.doneTeams === 0
+                                        ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                        : 'bg-amber-100 text-amber-900 border-amber-300'
+                                    }`}
+                                    title={`En attente : ${rp.missingTeamNames.join(', ')}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-600' : 'bg-amber-600'}`} />
+                                    <span>
+                                      {rp.totalTeams > 1 ? `⚠ Rapports ${rp.doneTeams}/${rp.totalTeams}` : '⚠ Rapport non fait'}
+                                    </span>
+                                  </span>
+                                ) : (rp.doneTeams > 0 || rp.draftTeams > 0) ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                                    {rp.totalTeams > 1 ? `Rapports ${rp.doneTeams}/${rp.totalTeams}` : 'Brouillon rapport'}
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
 
-                            {/* Action Buttons: Voir, Modifier, Supprimer */}
+                            {/* Action Buttons: Voir, Rapport, Modifier, Supprimer */}
                             <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
                               <div className="inline-flex items-center space-x-1.5">
                                 {/* Bouton VOIR */}
@@ -1658,6 +2146,31 @@ export default function MissionsPage() {
                                 >
                                   <span>Voir</span>
                                 </button>
+
+                                {/* Bouton RAPPORT */}
+                                {canDoReport ? (
+                                  <button
+                                    onClick={() => handleOpenEditReport(m)}
+                                    className={`px-2.5 py-1 rounded text-xs font-bold border transition flex items-center space-x-1 shadow-2xs ${
+                                      rp.isComplete
+                                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : rp.isEnded
+                                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300'
+                                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-300'
+                                    }`}
+                                    title={rp.isComplete ? 'Mettre à jour le rapport de mission' : 'Rédiger le rapport de mission'}
+                                  >
+                                    <span>{isTeamLeadOnly ? 'Mon rapport' : 'Rapport'}</span>
+                                  </button>
+                                ) : rp.isAnyDone ? (
+                                  <button
+                                    onClick={() => openViewReportModal(m.id)}
+                                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
+                                    title="Consulter le rapport de mission"
+                                  >
+                                    <span>Voir rapport</span>
+                                  </button>
+                                ) : null}
 
                                 {/* Bouton MODIFIER & SUPPRIMER */}
                                 {!isPartner && (
@@ -1827,7 +2340,7 @@ export default function MissionsPage() {
                   </button>
                 </div>
               ) : (
-                <div className="overflow-x-auto no-scrollbar">
+                <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse min-w-[850px]">
                     <thead>
                       <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-300 font-bold text-[10px] uppercase tracking-wider">
@@ -1843,11 +2356,16 @@ export default function MissionsPage() {
                     <tbody className="divide-y divide-slate-200">
                       {filteredReportMissions.map((m) => {
                         const lead = users.find(u => u.id === m.lead_expert_id);
-                        const isMine = currentUser?.id ? (m.lead_expert_id === currentUser.id || m.author_id === currentUser.id) : false;
+                        const isMine = currentUser?.id
+                          ? (m.lead_expert_id === currentUser.id ||
+                             m.author_id === currentUser.id ||
+                             (m.teams || []).some(t => t.lead_expert_id === currentUser?.id))
+                          : false;
                         const iovs = m.iov_items || [];
                         const docsCount = iovs.filter(i => i.type === 'DOCUMENT').length;
                         const photosCount = iovs.filter(i => i.type === 'PHOTO').length;
-                        const rStatus = m.report_status || 'NON_REMPLI';
+                        const rp = getMissionReportProgress(m);
+                        const rStatus = rp.overallStatus;
                         const canEdit = canEditMissionReport(m);
 
                         return (
@@ -1888,6 +2406,11 @@ export default function MissionsPage() {
                             {/* Lead */}
                             <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
                               <div className="font-medium text-slate-800">{lead?.full_name || 'Non assigné'}</div>
+                              {(m.teams || []).length > 1 && (
+                                <div className="text-[10px] text-slate-500 font-medium">
+                                  {m.teams!.length} équipes
+                                </div>
+                              )}
                               {isMine && (
                                 <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                   Ma mission
@@ -1903,16 +2426,43 @@ export default function MissionsPage() {
 
                             {/* Statut du rapport */}
                             <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
-                              <span className={`px-2.5 py-1 rounded text-[10px] font-bold border inline-block ${
-                                rStatus === 'VALIDE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                rStatus === 'SOUMIS' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' :
-                                rStatus === 'BROUILLON' ? 'bg-blue-50 text-blue-800 border-blue-200' :
-                                'bg-amber-50 text-amber-900 border-amber-200'
-                              }`}>
-                                {rStatus === 'NON_REMPLI' ? 'À rédiger' :
-                                 rStatus === 'BROUILLON' ? 'Brouillon en cours' :
-                                 rStatus === 'SOUMIS' ? 'Soumis Direction' : 'Validé Direction'}
-                              </span>
+                              {rp.isComplete ? (
+                                <span className="px-2.5 py-1 rounded text-[10px] font-bold border inline-flex items-center space-x-1 bg-emerald-100 text-emerald-800 border-emerald-300">
+                                  <span>✓</span>
+                                  <span>
+                                    {rStatus === 'VALIDE'
+                                      ? 'Validé Direction'
+                                      : rp.totalTeams > 1
+                                      ? `Rapports ${rp.doneTeams}/${rp.totalTeams}`
+                                      : 'Soumis / Fait'}
+                                  </span>
+                                </span>
+                              ) : rp.isEnded ? (
+                                <span
+                                  className={`px-2.5 py-1 rounded text-[10px] font-bold border inline-flex items-center space-x-1.5 ${
+                                    rp.doneTeams === 0
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : 'bg-amber-100 text-amber-900 border-amber-300'
+                                  }`}
+                                  title={`En attente : ${rp.missingTeamNames.join(', ')}`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-600' : 'bg-amber-600'}`} />
+                                  <span>
+                                    {rp.totalTeams > 1 ? `⚠ Rapports ${rp.doneTeams}/${rp.totalTeams}` : '⚠ Rapport en retard'}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className={`px-2.5 py-1 rounded text-[10px] font-bold border inline-block ${
+                                  rStatus === 'BROUILLON' ? 'bg-blue-50 text-blue-800 border-blue-200' :
+                                  'bg-amber-50 text-amber-900 border-amber-200'
+                                }`}>
+                                  {rp.totalTeams > 1 && (rp.doneTeams > 0 || rp.draftTeams > 0)
+                                    ? `Rapports ${rp.doneTeams}/${rp.totalTeams}`
+                                    : rStatus === 'BROUILLON'
+                                    ? 'Brouillon en cours'
+                                    : 'À rédiger'}
+                                </span>
+                              )}
                             </td>
 
                             {/* Preuves / IOV count */}
@@ -1932,7 +2482,7 @@ export default function MissionsPage() {
                               <div className="inline-flex items-center space-x-1.5">
                                 {/* Bouton VOIR */}
                                 <button
-                                  onClick={() => setViewingReportMissionId(m.id)}
+                                  onClick={() => openViewReportModal(m.id)}
                                   className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
                                   title="Consulter le rapport complet et les IOV"
                                 >
@@ -1986,14 +2536,49 @@ export default function MissionsPage() {
         {/* MODAL : VOIR LE RAPPORT DE MISSION & LES IOV */}
         {/* (C'EST QUAND ON FAIT VOIR QU'ON VOIT LE CONTENU) */}
         {/* ==================================================== */}
-        {viewingReportMission && (
+        {viewingReportMission && (() => {
+          const viewProgress = getMissionReportProgress(viewingReportMission);
+          const viewTeams = viewingReportMission.teams || [];
+          const selectedViewTeam = viewingReportTeamFilter !== 'ALL'
+            ? viewTeams.find(t => t.id === viewingReportTeamFilter) || null
+            : null;
+          const matchesTeamFilter = (item: MissionIOVItem) => {
+            if (viewingReportTeamFilter === 'ALL') return true;
+            if (item.team_id) return item.team_id === viewingReportTeamFilter;
+            return viewTeams.length <= 1;
+          };
+          const viewDocs = (viewingReportMission.iov_items || []).filter(i => i.type === 'DOCUMENT' && matchesTeamFilter(i));
+          const viewPhotos = (viewingReportMission.iov_items || []).filter(i => i.type === 'PHOTO' && matchesTeamFilter(i));
+
+          const activeTeamSingleFallback = selectedViewTeam && !selectedViewTeam.report && viewTeams.length === 1;
+          const displaySummary = selectedViewTeam
+            ? (selectedViewTeam.report?.mission_report_summary || (activeTeamSingleFallback ? viewingReportMission.mission_report_summary : ''))
+            : viewingReportMission.mission_report_summary;
+          const displayMethodology = selectedViewTeam
+            ? (selectedViewTeam.report?.methodology || (activeTeamSingleFallback ? viewingReportMission.methodology : ''))
+            : viewingReportMission.methodology;
+          const displayFindings = selectedViewTeam
+            ? (selectedViewTeam.report?.key_findings || (activeTeamSingleFallback ? viewingReportMission.key_findings : ''))
+            : viewingReportMission.key_findings;
+          const displayDifficulties = selectedViewTeam
+            ? (selectedViewTeam.report?.difficulties_encountered || (activeTeamSingleFallback ? viewingReportMission.difficulties_encountered : ''))
+            : viewingReportMission.difficulties_encountered;
+          const displayNextSteps = selectedViewTeam
+            ? (selectedViewTeam.report?.next_steps || (activeTeamSingleFallback ? viewingReportMission.next_steps : ''))
+            : viewingReportMission.next_steps;
+          const displayRecs = selectedViewTeam
+            ? (selectedViewTeam.report?.recommendations || (activeTeamSingleFallback ? viewingReportMission.recommendations : [])) || []
+            : viewingReportMission.recommendations || [];
+          const hasAnyTeamReport = viewTeams.some(t => Boolean(t.report && (t.report.mission_report_summary || t.report.key_findings || t.report.methodology)));
+
+          return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5">
             <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-150">
               
               {/* Header Modal */}
               <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-bold text-xs bg-teal-500/20 text-teal-300 border border-teal-500/40 px-2 py-0.5 rounded">
                       {viewingReportMission.code || 'MIS'}
                     </span>
@@ -2001,14 +2586,15 @@ export default function MissionsPage() {
                       {viewingReportMission.department} &bull; {viewingReportMission.zone_sanitaire}
                     </span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      viewingReportMission.report_status === 'VALIDE' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
-                      viewingReportMission.report_status === 'SOUMIS' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40' :
-                      viewingReportMission.report_status === 'BROUILLON' ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40' :
+                      viewProgress.overallStatus === 'VALIDE' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
+                      viewProgress.overallStatus === 'SOUMIS' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
+                      viewProgress.overallStatus === 'BROUILLON' ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40' :
+                      viewProgress.isEnded ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40' :
                       'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                     }`}>
-                      {viewingReportMission.report_status === 'NON_REMPLI' ? 'À rédiger' :
-                       viewingReportMission.report_status === 'BROUILLON' ? 'Brouillon' :
-                       viewingReportMission.report_status === 'SOUMIS' ? 'Soumis' : 'Validé'}
+                      {viewProgress.overallStatus === 'NON_REMPLI' ? (viewProgress.isEnded ? '⚠ En retard' : 'À rédiger') :
+                       viewProgress.overallStatus === 'BROUILLON' ? 'Brouillon' :
+                       viewProgress.overallStatus === 'SOUMIS' ? '✓ Soumis' : '✓ Validé'}
                     </span>
                   </div>
                   <h3 className="text-sm sm:text-base font-bold text-white mt-1 line-clamp-2">
@@ -2031,8 +2617,9 @@ export default function MissionsPage() {
                     <button
                       onClick={() => {
                         const m = viewingReportMission;
+                        const tId = selectedViewTeam?.id;
                         setViewingReportMissionId(null);
-                        handleOpenEditReport(m);
+                        handleOpenEditReport(m, tId);
                       }}
                       className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded text-xs font-bold transition"
                     >
@@ -2054,21 +2641,35 @@ export default function MissionsPage() {
 
                 {/* Status Box */}
                 <div className={`p-4 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  viewingReportMission.report_status === 'VALIDE' ? 'bg-emerald-50 border-emerald-300 text-emerald-900' :
-                  viewingReportMission.report_status === 'SOUMIS' ? 'bg-indigo-50 border-indigo-300 text-indigo-900' :
-                  viewingReportMission.report_status === 'BROUILLON' ? 'bg-blue-50 border-blue-300 text-blue-900' :
+                  viewProgress.isComplete ? 'bg-emerald-50 border-emerald-300 text-emerald-900' :
+                  viewProgress.isEnded ? 'bg-rose-50 border-rose-300 text-rose-900' :
+                  viewProgress.overallStatus === 'BROUILLON' ? 'bg-blue-50 border-blue-300 text-blue-900' :
                   'bg-amber-50 border-amber-300 text-amber-900'
                 }`}>
                   <div>
                     <div className="font-bold uppercase tracking-wider text-[10px]">
-                      État d’avancement & Validation du Rapport :
+                      État d’avancement &amp; Validation du Rapport :
                     </div>
                     <div className="font-bold text-sm mt-0.5">
-                      {viewingReportMission.report_status === 'VALIDE' ? 'Rapport Validé & Clôturé par la Direction' :
-                       viewingReportMission.report_status === 'SOUMIS' ? 'Rapport Soumis pour Validation Direction' :
-                       viewingReportMission.report_status === 'BROUILLON' ? 'Rapport en Cours de Rédaction (Brouillon)' :
+                      {viewProgress.overallStatus === 'VALIDE' ? '✓ Rapport Validé & Clôturé par la Direction' :
+                       viewProgress.isComplete ? (
+                         viewProgress.totalTeams > 1
+                           ? `✓ Rapports des ${viewProgress.totalTeams} équipes soumis`
+                           : '✓ Rapport fait et soumis pour Validation Direction'
+                       ) :
+                       viewProgress.isEnded ? (
+                         viewProgress.totalTeams > 1
+                           ? `⚠ Mission terminée — Rapports incomplets (${viewProgress.doneTeams}/${viewProgress.totalTeams})`
+                           : '⚠ Mission terminée — Rapport non encore rédigé'
+                       ) :
+                       viewProgress.overallStatus === 'BROUILLON' ? 'Rapport en Cours de Rédaction (Brouillon)' :
                        'Rapport non encore rédigé pour cette mission'}
                     </div>
+                    {viewProgress.missingTeamNames.length > 0 && viewProgress.totalTeams > 1 && (
+                      <div className="text-[11px] font-semibold mt-0.5">
+                        Équipe(s) en attente : {viewProgress.missingTeamNames.join(', ')}
+                      </div>
+                    )}
                     {viewingReportMission.report_date && (
                       <div className="text-[11px] opacity-80 mt-0.5">
                         Dernière mise à jour le {viewingReportMission.report_date} par {viewingReportMission.report_author_name || 'le responsable de mission'}.
@@ -2077,13 +2678,186 @@ export default function MissionsPage() {
                   </div>
                 </div>
 
+                {/* Onglets par Équipe (si équipes mobilisées) */}
+                {viewTeams.length > 0 && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700 block">
+                      Rapports par Équipe ({viewProgress.doneTeams}/{viewTeams.length} soumis) :
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setViewingReportTeamFilter('ALL')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                          viewingReportTeamFilter === 'ALL'
+                            ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Vue consolidée ({viewTeams.length} équipe{viewTeams.length > 1 ? 's' : ''})
+                      </button>
+                      {viewTeams.map(tm => {
+                        const st = getTeamReportStatus(viewingReportMission, tm);
+                        const isDone = st === 'SOUMIS' || st === 'VALIDE';
+                        const isSel = viewingReportTeamFilter === tm.id;
+                        const tLead = users.find(u => u.id === tm.lead_expert_id)?.full_name || 'Non assigné';
+                        return (
+                          <button
+                            key={tm.id}
+                            type="button"
+                            onClick={() => setViewingReportTeamFilter(tm.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition flex items-center space-x-1.5 ${
+                              isSel
+                                ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
+                                : 'bg-white text-slate-800 border-slate-300 hover:bg-teal-50'
+                            }`}
+                          >
+                            <span
+                              className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
+                                isDone
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : st === 'BROUILLON'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : viewProgress.isEnded
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {isDone ? '✓' : st === 'BROUILLON' ? '✎' : viewProgress.isEnded ? '⚠' : '•'}
+                            </span>
+                            <span>{tm.name}</span>
+                            <span className={`text-[10px] font-normal ${isSel ? 'text-teal-200' : 'text-slate-500'}`}>
+                              ({tLead})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {selectedViewTeam && (
+                  <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-teal-950 text-xs">{selectedViewTeam.name}</span>
+                      <span className="text-slate-600 ml-2 text-[11px]">
+                        Responsable : {users.find(u => u.id === selectedViewTeam.lead_expert_id)?.full_name || 'Non assigné'}
+                      </span>
+                      {selectedViewTeam.report?.report_date && (
+                        <span className="text-slate-500 ml-2 text-[11px]">
+                          &bull; Mis à jour le {selectedViewTeam.report.report_date} par {selectedViewTeam.report.report_author_name}
+                        </span>
+                      )}
+                    </div>
+                    {canEditTeamReport(viewingReportMission, selectedViewTeam) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const m = viewingReportMission;
+                          setViewingReportMissionId(null);
+                          handleOpenEditReport(m, selectedViewTeam.id);
+                        }}
+                        className="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold transition"
+                      >
+                        Modifier le rapport de cette équipe
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Affichage consolidé multi-équipes quand Vue consolidée est active */}
+                {viewingReportTeamFilter === 'ALL' && viewTeams.length > 1 && hasAnyTeamReport ? (
+                  <div className="space-y-4">
+                    {viewTeams.map(tm => {
+                      const tr = tm.report;
+                      const st = getTeamReportStatus(viewingReportMission, tm);
+                      const isDone = st === 'SOUMIS' || st === 'VALIDE';
+                      const tLead = users.find(u => u.id === tm.lead_expert_id)?.full_name || 'Non assigné';
+                      const canEditThis = canEditTeamReport(viewingReportMission, tm);
+
+                      return (
+                        <div key={tm.id} className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-2xs">
+                          <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center space-x-2">
+                              <span className="font-bold text-slate-900">{tm.name}</span>
+                              <span className="text-[11px] text-slate-500">Lead : {tLead}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                  isDone
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    : st === 'BROUILLON'
+                                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                    : viewProgress.isEnded
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                    : 'bg-slate-200 text-slate-700 border-slate-300'
+                                }`}
+                              >
+                                {isDone ? '✓ Fait' : st === 'BROUILLON' ? 'Brouillon' : viewProgress.isEnded ? '⚠ En attente' : 'À rédiger'}
+                              </span>
+                            </div>
+                            {canEditThis && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const m = viewingReportMission;
+                                  setViewingReportMissionId(null);
+                                  handleOpenEditReport(m, tm.id);
+                                }}
+                                className="px-2.5 py-1 bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 rounded text-[11px] font-bold transition"
+                              >
+                                {tr ? 'Modifier' : 'Faire le rapport'}
+                              </button>
+                            )}
+                          </div>
+                          {tr ? (
+                            <div className="p-4 space-y-2.5 text-xs">
+                              <div>
+                                <span className="font-bold text-[10px] uppercase text-teal-800 block">Synthèse Exécutive</span>
+                                <p className="text-slate-700 whitespace-pre-wrap mt-0.5">{tr.mission_report_summary || '—'}</p>
+                              </div>
+                              {tr.methodology && (
+                                <div>
+                                  <span className="font-bold text-[10px] uppercase text-teal-800 block">Méthodologie</span>
+                                  <p className="text-slate-700 whitespace-pre-wrap mt-0.5">{tr.methodology}</p>
+                                </div>
+                              )}
+                              {tr.key_findings && (
+                                <div>
+                                  <span className="font-bold text-[10px] uppercase text-teal-800 block">Constats Clés &amp; Activités</span>
+                                  <p className="text-slate-700 whitespace-pre-wrap mt-0.5">{tr.key_findings}</p>
+                                </div>
+                              )}
+                              {(tr.difficulties_encountered || tr.next_steps) && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                  <div>
+                                    <span className="font-bold text-[10px] uppercase text-rose-800 block">Difficultés</span>
+                                    <p className="text-slate-700 whitespace-pre-wrap mt-0.5">{tr.difficulties_encountered || 'Aucune'}</p>
+                                  </div>
+                                  <div>
+                                    <span className="font-bold text-[10px] uppercase text-indigo-800 block">Prochaines Étapes</span>
+                                    <p className="text-slate-700 whitespace-pre-wrap mt-0.5">{tr.next_steps || '—'}</p>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="p-4 text-slate-400 italic text-center">
+                              Cette équipe n’a pas encore soumis son rapport.
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <>
                 {/* Section 1 : Synthèse Exécutive */}
                 <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-2">
                   <span className="font-bold uppercase text-[10px] text-teal-800 tracking-wide block">
                     1. Synthèse Exécutive de la Mission
                   </span>
                   <div className="text-slate-700 leading-relaxed text-xs whitespace-pre-wrap">
-                    {viewingReportMission.mission_report_summary || (
+                    {displaySummary || (
                       <span className="text-slate-400 italic">Aucune synthèse rédigée pour le moment. Cliquez sur &laquo; Modifier &raquo; pour compléter.</span>
                     )}
                   </div>
@@ -2092,10 +2866,10 @@ export default function MissionsPage() {
                 {/* Section 2 : Méthodologie & Approche Terrain */}
                 <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-2">
                   <span className="font-bold uppercase text-[10px] text-teal-800 tracking-wide block">
-                    2. Déroulement & Méthodologie Terrain
+                    2. Déroulement &amp; Méthodologie Terrain
                   </span>
                   <div className="text-slate-700 leading-relaxed text-xs whitespace-pre-wrap">
-                    {viewingReportMission.methodology || (
+                    {displayMethodology || (
                       <span className="text-slate-400 italic">Non renseignée.</span>
                     )}
                   </div>
@@ -2104,10 +2878,10 @@ export default function MissionsPage() {
                 {/* Section 3 : Constats Clés & Réalisations */}
                 <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-2">
                   <span className="font-bold uppercase text-[10px] text-teal-800 tracking-wide block">
-                    3. Constats Clés & Activités Réalisées
+                    3. Constats Clés &amp; Activités Réalisées
                   </span>
                   <div className="text-slate-700 leading-relaxed text-xs whitespace-pre-wrap">
-                    {viewingReportMission.key_findings || (
+                    {displayFindings || (
                       <span className="text-slate-400 italic">Non renseignés.</span>
                     )}
                   </div>
@@ -2117,10 +2891,10 @@ export default function MissionsPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-2">
                     <span className="font-bold uppercase text-[10px] text-rose-800 tracking-wide block">
-                      4. Difficultés & Goulots d’étranglement
+                      4. Difficultés &amp; Goulots d’étranglement
                     </span>
                     <div className="text-slate-700 leading-relaxed text-xs whitespace-pre-wrap">
-                      {viewingReportMission.difficulties_encountered || (
+                      {displayDifficulties || (
                         <span className="text-slate-400 italic">Aucune difficulté majeure signalée.</span>
                       )}
                     </div>
@@ -2131,28 +2905,30 @@ export default function MissionsPage() {
                       5. Prochaines Étapes
                     </span>
                     <div className="text-slate-700 leading-relaxed text-xs whitespace-pre-wrap">
-                      {viewingReportMission.next_steps || (
+                      {displayNextSteps || (
                         <span className="text-slate-400 italic">Non renseignées.</span>
                       )}
                     </div>
                   </div>
                 </div>
+                  </>
+                )}
 
                 {/* Section 5 : Recommandations */}
                 <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
                   <div className="flex justify-between items-center">
                     <span className="font-bold uppercase text-[10px] text-teal-800 tracking-wide block">
-                      6. Plan de Suivi des Recommandations ({viewingReportMission.recommendations?.length || 0})
+                      6. Plan de Suivi des Recommandations ({displayRecs.length})
                     </span>
                   </div>
 
-                  {(!viewingReportMission.recommendations || viewingReportMission.recommendations.length === 0) ? (
+                  {displayRecs.length === 0 ? (
                     <div className="text-slate-400 italic text-center py-4">
                       Aucune recommandation formulée dans ce rapport.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto no-scrollbar">
-                      <table className="w-full text-left text-xs border-collapse">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse min-w-[520px]">
                         <thead>
                           <tr className="bg-slate-100 text-slate-700 font-semibold text-[10px] uppercase">
                             <th className="py-2 px-3">Recommandation Opérationnelle</th>
@@ -2162,7 +2938,7 @@ export default function MissionsPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {viewingReportMission.recommendations.map(r => (
+                          {displayRecs.map(r => (
                             <tr key={r.id} className="hover:bg-slate-50">
                               <td className="py-2 px-3 text-slate-800 font-medium">{r.text}</td>
                               <td className="py-2 px-3 text-slate-600">{r.target_entity}</td>
@@ -2189,7 +2965,7 @@ export default function MissionsPage() {
                   <div className="flex justify-between items-center pb-2 border-b border-slate-100">
                     <div>
                       <span className="font-bold uppercase text-[10px] text-teal-800 tracking-wide block">
-                        7. Pièces Justificatives (IOV - Documents)
+                        7. Pièces Justificatives (IOV - Documents) ({viewDocs.length})
                       </span>
                       <p className="text-[11px] text-slate-500">
                         Ordres de mission visés, listes d’émargement, fiches de supervision signées.
@@ -2206,19 +2982,26 @@ export default function MissionsPage() {
                     )}
                   </div>
 
-                  {(!viewingReportMission.iov_items || viewingReportMission.iov_items.filter(i => i.type === 'DOCUMENT').length === 0) ? (
+                  {viewDocs.length === 0 ? (
                     <div className="text-slate-400 italic text-center py-4 bg-slate-50 rounded border border-dashed border-slate-200">
                       Aucun document justificatif attaché.
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {viewingReportMission.iov_items.filter(i => i.type === 'DOCUMENT').map(doc => (
+                      {viewDocs.map(doc => (
                         <div key={doc.id} className="p-3 bg-slate-50 rounded border border-slate-200 flex flex-col justify-between space-y-2">
                           <div>
-                            <div className="flex justify-between items-start gap-1">
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-100 text-teal-900 uppercase">
-                                {doc.category}
-                              </span>
+                            <div className="flex flex-wrap justify-between items-start gap-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-100 text-teal-900 uppercase">
+                                  {doc.category}
+                                </span>
+                                {viewingReportTeamFilter === 'ALL' && doc.team_name && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-100 text-indigo-800">
+                                    {doc.team_name}
+                                  </span>
+                                )}
+                              </div>
                               <span className="font-mono text-[10px] text-slate-400">{doc.file_size_kb} KB</span>
                             </div>
                             <div className="font-bold text-slate-800 mt-1 line-clamp-1">{doc.title}</div>
@@ -2260,7 +3043,7 @@ export default function MissionsPage() {
                   <div className="flex justify-between items-center pb-2 border-b border-slate-100">
                     <div>
                       <span className="font-bold uppercase text-[10px] text-teal-800 tracking-wide block">
-                        8. Galerie Photos de Terrain (IOV - Photos)
+                        8. Galerie Photos de Terrain (IOV - Photos) ({viewPhotos.length})
                       </span>
                       <p className="text-[11px] text-slate-500">
                         Clichés géolocalisés des formations, supervisions et séances de coaching. Cliquez sur une photo pour l’agrandir.
@@ -2277,13 +3060,13 @@ export default function MissionsPage() {
                     )}
                   </div>
 
-                  {(!viewingReportMission.iov_items || viewingReportMission.iov_items.filter(i => i.type === 'PHOTO').length === 0) ? (
+                  {viewPhotos.length === 0 ? (
                     <div className="text-slate-400 italic text-center py-4 bg-slate-50 rounded border border-dashed border-slate-200">
                       Aucune photo de terrain déposée pour cette mission.
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                      {viewingReportMission.iov_items.filter(i => i.type === 'PHOTO').map(photo => (
+                      {viewPhotos.map(photo => (
                         <div
                           key={photo.id}
                           className="group relative rounded-lg border border-slate-200 overflow-hidden bg-slate-100 flex flex-col hover:border-teal-600 transition shadow-2xs"
@@ -2310,6 +3093,11 @@ export default function MissionsPage() {
 
                           <div className="p-2 bg-white flex flex-col justify-between flex-1 text-[11px]">
                             <div className="font-semibold text-slate-800 line-clamp-1">{photo.title}</div>
+                            {viewingReportTeamFilter === 'ALL' && photo.team_name && (
+                              <span className="inline-block self-start mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-100 text-indigo-800">
+                                {photo.team_name}
+                              </span>
+                            )}
                             <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100">
                               <span>{photo.uploaded_at}</span>
                               {canEditMissionReport(viewingReportMission) && (
@@ -2349,7 +3137,8 @@ export default function MissionsPage() {
 
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ==================================================== */}
         {/* MODAL : VOIR LA PLANIFICATION D'UNE MISSION */}
@@ -2446,7 +3235,13 @@ export default function MissionsPage() {
                     </div>
 
                     <div className="space-y-3">
-                      {viewingPlanMission.teams.map((tm, tIdx) => (
+                      {viewingPlanMission.teams.map((tm, tIdx) => {
+                        const teamStatus = getTeamReportStatus(viewingPlanMission, tm);
+                        const teamDone = teamStatus === 'SOUMIS' || teamStatus === 'VALIDE';
+                        const ended = isMissionEnded(viewingPlanMission);
+                        const canEditThisTeam = canEditTeamReport(viewingPlanMission, tm);
+
+                        return (
                         <div key={tm.id || tIdx} className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-2xs">
                           <div className="p-2.5 bg-slate-900 text-white flex justify-between items-center text-xs">
                             <span className="font-bold flex items-center space-x-2">
@@ -2526,9 +3321,47 @@ export default function MissionsPage() {
                                 </div>
                               </div>
                             )}
+
+                            {/* Rapport d'équipe */}
+                            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                              {teamDone ? (
+                                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                  <span>✓</span>
+                                  <span>{teamStatus === 'VALIDE' ? 'Rapport validé' : 'Rapport fait'}</span>
+                                </span>
+                              ) : teamStatus === 'BROUILLON' ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                                  Brouillon en cours
+                                </span>
+                              ) : ended ? (
+                                <span className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse" />
+                                  <span>⚠ Rapport en attente</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                                  Rapport non rédigé
+                                </span>
+                              )}
+
+                              {canEditThisTeam && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const targetMission = viewingPlanMission;
+                                    setViewingPlanMissionId(null);
+                                    handleOpenEditReport(targetMission, tm.id);
+                                  }}
+                                  className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 rounded text-[11px] font-bold transition"
+                                >
+                                  {teamDone || teamStatus === 'BROUILLON' ? 'Modifier le rapport' : 'Faire le rapport'}
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
@@ -3465,19 +4298,28 @@ export default function MissionsPage() {
         {/* ==================================================== */}
         {/* MODAL : RÉDIGER / MODIFIER LE RAPPORT DE MISSION */}
         {/* ==================================================== */}
-        {reportModalOpen && (
+        {reportModalOpen && (() => {
+          const editingReportMission = missions.find(m => m.id === editingReportMissionId) || null;
+          if (!editingReportMission) return null;
+          const modalTeams = editingReportMission.teams || [];
+          const activeModalTeam = editingReportTeamId ? modalTeams.find(t => t.id === editingReportTeamId) || null : null;
+          const modalMissionEnded = isMissionEnded(editingReportMission);
+
+          return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
             <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-150">
               <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-teal-900 text-white rounded-t-xl shrink-0">
                 <div>
                   <h3 className="font-bold text-xs uppercase tracking-wide text-white">
-                    Compte-Rendu Officiel de Mission & Recommandations
+                    Compte-Rendu Officiel de Mission &amp; Recommandations
                   </h3>
-                  <p className="text-[11px] text-teal-200">
-                    Saisie du rapport d’exécution et préparation de l’audit ready
+                  <p className="text-[11px] text-teal-200 truncate max-w-xl">
+                    {editingReportMission.code || 'MIS'} &bull; {editingReportMission.title}
+                    {activeModalTeam ? ` • ${activeModalTeam.name}` : ''}
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setReportModalOpen(false)}
                   className="text-teal-200 hover:text-white text-sm font-bold p-1 rounded"
                 >
@@ -3486,6 +4328,74 @@ export default function MissionsPage() {
               </div>
 
               <form onSubmit={handleSaveReport} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto">
+                {/* Sélecteur d'équipe (si mission multi-équipes) */}
+                {modalTeams.length > 0 && (
+                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[11px] uppercase tracking-wider text-slate-800">
+                        Sélection de l’équipe ({modalTeams.length} équipe{modalTeams.length > 1 ? 's' : ''}) :
+                      </span>
+                      {activeModalTeam && (
+                        <span className="text-[11px] text-teal-800 font-semibold">
+                          Responsable : {users.find(u => u.id === activeModalTeam.lead_expert_id)?.full_name || 'Non assigné'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {modalTeams.map(tm => {
+                        const tStatus = getTeamReportStatus(editingReportMission, tm);
+                        const isDone = tStatus === 'SOUMIS' || tStatus === 'VALIDE';
+                        const isSelected = editingReportTeamId === tm.id;
+                        const canEditThis = canEditTeamReport(editingReportMission, tm);
+                        const tLead = users.find(u => u.id === tm.lead_expert_id)?.full_name || 'Non assigné';
+
+                        return (
+                          <button
+                            key={tm.id}
+                            type="button"
+                            disabled={!canEditThis}
+                            onClick={() => handleSwitchReportTeam(editingReportMission, tm.id)}
+                            title={
+                              canEditThis
+                                ? `Saisir / consulter le rapport de ${tm.name} (${tLead})`
+                                : `Réservé à ${tLead} ou à la Direction`
+                            }
+                            className={`px-3 py-1.5 rounded-lg border text-left transition flex items-center space-x-2 ${
+                              !canEditThis
+                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                : isSelected
+                                ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
+                                : 'bg-white hover:bg-teal-50 text-slate-800 border-slate-300'
+                            }`}
+                          >
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                isDone
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : tStatus === 'BROUILLON'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : modalMissionEnded
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {isDone ? '✓' : tStatus === 'BROUILLON' ? '✎' : modalMissionEnded ? '⚠' : '•'}
+                            </span>
+                            <div>
+                              <div className="font-bold text-[11px] leading-tight">
+                                {tm.name} {!canEditThis ? '🔒' : ''}
+                              </div>
+                              <div className={`text-[10px] leading-tight ${isSelected ? 'text-teal-200' : 'text-slate-500'}`}>
+                                {tLead}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Statut du Rapport *</label>
@@ -3605,7 +4515,7 @@ export default function MissionsPage() {
                       type="text"
                       value={newRecText}
                       onChange={(e) => setNewRecText(e.target.value)}
-                      placeholder=""
+                      placeholder="Intitulé de la recommandation..."
                       className="w-full border border-slate-300 rounded p-1.5 outline-none bg-white"
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3613,7 +4523,7 @@ export default function MissionsPage() {
                         type="text"
                         value={newRecEntity}
                         onChange={(e) => setNewRecEntity(e.target.value)}
-                        placeholder=""
+                        placeholder="Entité responsable (ex: DDS / HZ)"
                         className="w-full border border-slate-300 rounded p-1.5 outline-none bg-white"
                       />
                       <input
@@ -3631,6 +4541,154 @@ export default function MissionsPage() {
                       Ajouter au Rapport
                     </button>
                   </div>
+                </div>
+
+                {/* Section 7 : Pièces Jointes (Documents) */}
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="block font-semibold text-slate-700">
+                        7. Pièces Jointes au Rapport ({reportForm.attachments.length})
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        Formats : PDF, Word, Excel, Images (max 3 Mo/fichier)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={reportDocCategory}
+                        onChange={(e) => setReportDocCategory(e.target.value as MissionIOVItem['category'])}
+                        className="border border-slate-300 rounded px-2 py-1.5 text-[11px] font-semibold bg-white outline-none focus:border-teal-700"
+                      >
+                        <option value="RAPPORT_SIGNE">Rapport signé</option>
+                        <option value="PRESENCE">Liste de présence</option>
+                        <option value="FICHE_SUPERVISION">Fiche supervision</option>
+                        <option value="AUTRE">Autre pièce jointe</option>
+                      </select>
+                      <label className="px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded font-bold text-[11px] cursor-pointer transition">
+                        <span>+ Joindre des fichiers</span>
+                        <input
+                          type="file"
+                          multiple
+                          accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+                          className="hidden"
+                          onChange={handleReportDocUpload}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {reportForm.attachments.length === 0 ? (
+                    <div className="p-3 bg-slate-50 rounded border border-dashed border-slate-200 text-slate-400 italic text-center">
+                      Aucune pièce jointe ajoutée pour ce rapport.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {reportForm.attachments.map(att => (
+                        <div key={att.id} className="p-2 bg-slate-50 rounded border border-slate-200 flex items-center justify-between gap-2">
+                          <div className="flex items-center space-x-2 truncate">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-100 text-teal-900 uppercase shrink-0">
+                              {att.category}
+                            </span>
+                            <div className="truncate">
+                              <div className="font-semibold text-slate-800 truncate">{att.title || att.file_name}</div>
+                              <div className="text-[10px] text-slate-500 font-mono truncate">
+                                {att.file_name} {att.file_size_kb ? `(${att.file_size_kb} Ko)` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center space-x-2 shrink-0">
+                            {att.data_url && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadFile(att.file_name, att.data_url)}
+                                className="text-teal-700 hover:underline font-bold text-[11px]"
+                              >
+                                Télécharger
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveReportAttachment(att.id)}
+                              className="text-rose-600 hover:text-rose-800 font-bold text-xs px-1"
+                              title="Retirer cette pièce jointe"
+                            >
+                              &times;
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Section 8 : Photos de Terrain */}
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="block font-semibold text-slate-700">
+                        8. Photos de Terrain ({reportForm.photos.length})
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        Compression automatique (max 1200 px) pour synchronisation cloud rapide
+                      </span>
+                    </div>
+                    <label className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 rounded font-bold text-[11px] cursor-pointer transition">
+                      <span>+ Ajouter des photos</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleReportPhotoUpload}
+                      />
+                    </label>
+                  </div>
+
+                  {reportForm.photos.length === 0 ? (
+                    <div className="p-3 bg-slate-50 rounded border border-dashed border-slate-200 text-slate-400 italic text-center">
+                      Aucune photo déposée pour ce rapport.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {reportForm.photos.map(photo => (
+                        <div key={photo.id} className="bg-slate-50 rounded-lg border border-slate-200 overflow-hidden flex flex-col">
+                          <div
+                            onClick={() => setPreviewPhoto(photo)}
+                            className="aspect-video w-full bg-slate-200 overflow-hidden cursor-pointer relative group"
+                          >
+                            {photo.data_url ? (
+                              <img src={photo.data_url} alt={photo.title} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-slate-400 text-xl">&#128247;</div>
+                            )}
+                            <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-[10px] font-bold">
+                              Agrandir
+                            </div>
+                          </div>
+                          <div className="p-1.5 space-y-1 bg-white">
+                            <input
+                              type="text"
+                              value={photo.title}
+                              onChange={(e) => handleUpdateReportPhotoCaption(photo.id, e.target.value)}
+                              placeholder="Légende..."
+                              className="w-full border border-slate-200 rounded px-1.5 py-0.5 text-[11px] outline-none focus:border-teal-600"
+                            />
+                            <div className="flex justify-between items-center text-[10px] text-slate-400">
+                              <span>{photo.file_size_kb ? `${photo.file_size_kb} Ko` : ''}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveReportPhoto(photo.id)}
+                                className="text-rose-600 hover:text-rose-800 font-bold"
+                              >
+                                Retirer
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex justify-end space-x-2">
@@ -3651,7 +4709,8 @@ export default function MissionsPage() {
               </form>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ==================================================== */}
         {/* MODAL : AJOUTER UN IOV (DOCUMENT OU PHOTO) */}

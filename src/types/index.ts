@@ -342,6 +342,8 @@ export interface MissionIOVItem {
   uploaded_by: string;
   data_url?: string;
   category: 'ORDRE_MISSION' | 'TDR' | 'PRESENCE' | 'PHOTO_TERRAIN' | 'FICHE_SUPERVISION' | 'RAPPORT_SIGNE' | 'AUTRE';
+  team_id?: string;
+  team_name?: string;
 }
 
 export interface MissionRecommendation {
@@ -370,6 +372,20 @@ export interface MissionPersonOrder {
   uploaded_at?: string;
 }
 
+export interface MissionTeamReport {
+  report_status: 'NON_REMPLI' | 'BROUILLON' | 'SOUMIS' | 'VALIDE';
+  mission_report_summary: string;
+  methodology?: string;
+  key_findings?: string;
+  difficulties_encountered?: string;
+  next_steps?: string;
+  progress_pct?: number;
+  recommendations?: MissionRecommendation[];
+  report_author_id?: string;
+  report_author_name?: string;
+  report_date?: string;
+}
+
 export interface MissionTeam {
   id: string;
   name: string; // Nom de l'équipe (ex: "Équipe 1 - Atacora", "Équipe 2 - Donga")
@@ -380,6 +396,7 @@ export interface MissionTeam {
   zones_sanitaires: string[]; // Zones sanitaires affectées à cette équipe (cases à cocher en cascade)
   visited_facilities?: string[]; // Structures à visiter par cette équipe
   person_orders?: MissionPersonOrder[]; // Ordres de mission spécifiques pour cette équipe
+  report?: MissionTeamReport;
 }
 
 export interface FieldMission {
