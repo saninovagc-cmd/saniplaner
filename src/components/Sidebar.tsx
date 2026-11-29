@@ -18,7 +18,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'dashboard', label: 'Tableau de Bord', href: '/', badge: 'Général' },
   { id: 'work_plan', label: 'Work Plan', href: '/work-plan', badge: 'Activités' },
   { id: 'planning_hebdo', label: 'Planning Hebdo', href: '/planning-hebdo', badge: 'Semaine' },
-  { id: 'timesheets', label: 'Timesheets Mensuels', href: '/timesheets', badge: 'Temps' },
+  { id: 'timesheets', label: 'Timesheet & Rapport', href: '/timesheets', badge: 'Temps & Rap.' },
   { id: 'budget', label: 'Budget & Finances PSI', href: '/budget', badge: '406,9M' },
   { id: 'b09', label: 'Complétude B09 (eSIGL)', href: '/b09', badge: '>= 70%' },
   { id: 'b13', label: 'Suivi B13 (Quantif)', href: '/b13', badge: 'Unités B13' },
@@ -34,22 +34,26 @@ const NAV_ITEMS: NavItemDef[] = [
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const { currentUser, mobileSidebarOpen, setMobileSidebarOpen, timesheets, users } = useApp();
+  const { currentUser, mobileSidebarOpen, setMobileSidebarOpen, timesheets, monthlyReports, users } = useApp();
 
-  // Calcul du nombre de feuilles de temps nécessitant la validation ou le visa de l'utilisateur connecté
+  // Calcul du nombre de feuilles de temps & rapports mensuels nécessitant la validation de l'utilisateur connecté
   const pendingTimesheetsCount = useMemo(() => {
-    if (!currentUser || !timesheets || !Array.isArray(timesheets)) return 0;
-    return timesheets.filter(t => {
+    if (!currentUser || !Array.isArray(timesheets)) return 0;
+    const isSE = currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se' || currentUser?.role === 'direction';
+    const pendingSheets = timesheets.filter(t => {
       if (!t || !t.expert_id || t.expert_id === currentUser?.id) return false;
-      // 1. Visa S&E : Spécialiste S&E ou Direction pour les fiches SOUMIS
-      const isSE = currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se' || currentUser?.role === 'direction';
       const needsSEVisa = isSE && t.status === 'SOUMIS';
-      // 2. Approbation Superviseur hiérarchique désigné
       const canApprove = canUserApproveTimesheet(currentUser?.id || '', t.expert_id, currentUser?.role || '', users || []);
       const needsSupervisorApproval = canApprove && (t.status === 'VERIFIE_SE' || t.status === 'SOUMIS');
       return needsSEVisa || needsSupervisorApproval;
     }).length;
-  }, [timesheets, currentUser, users]);
+    const pendingReps = (monthlyReports || []).filter(r => {
+      if (!r || !r.expert_id || r.expert_id === currentUser?.id || r.status !== 'SOUMIS') return false;
+      const canApprove = canUserApproveTimesheet(currentUser?.id || '', r.expert_id, currentUser?.role || '', users || []);
+      return isSE || canApprove;
+    }).length;
+    return pendingSheets + pendingReps;
+  }, [timesheets, monthlyReports, currentUser, users]);
 
   // Filter modules based on user's authorized modules
   const visibleItems = NAV_ITEMS.filter((item) => {
@@ -91,7 +95,7 @@ export default function Sidebar() {
                 <span className="truncate">{item.label}</span>
               </div>
               {item.id === 'timesheets' && pendingTimesheetsCount > 0 ? (
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500 text-slate-950 animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${pendingTimesheetsCount} feuille(s) de temps en attente de votre validation`}>
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500 text-slate-950 animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${pendingTimesheetsCount} élément(s) (timesheets & rapports) en attente de votre validation`}>
                   <span>{pendingTimesheetsCount} à valider</span>
                 </span>
               ) : item.badge ? (
@@ -131,6 +135,38 @@ export default function Sidebar() {
                   className="block px-2.5 py-1 text-[11px] rounded text-teal-200 hover:text-white hover:bg-slate-800/80 transition font-medium"
                 >
                   &bull; Suivi Sous-Activités / WP
+                </Link>
+              </div>
+            )}
+
+            {/* Sous-menu pour Timesheet & Rapport */}
+            {item.id === 'timesheets' && isActive && (
+              <div className="pl-4 pr-1 py-1 space-y-0.5">
+                <Link
+                  href="/timesheets"
+                  onClick={() => {
+                    setMobileSidebarOpen(false);
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState({}, '', '/timesheets');
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }
+                  }}
+                  className="block px-2.5 py-1 text-[11px] rounded text-teal-200 hover:text-white hover:bg-slate-800/80 transition font-medium"
+                >
+                  &bull; Timesheet Mensuel
+                </Link>
+                <Link
+                  href="/timesheets?tab=rapports"
+                  onClick={() => {
+                    setMobileSidebarOpen(false);
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState({}, '', '/timesheets?tab=rapports');
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }
+                  }}
+                  className="block px-2.5 py-1 text-[11px] rounded text-teal-200 hover:text-white hover:bg-slate-800/80 transition font-medium"
+                >
+                  &bull; Rapport d&apos;activité mensuel
                 </Link>
               </div>
             )}
@@ -196,7 +232,7 @@ export default function Sidebar() {
 
         {/* Slide-in Navigation Sheet */}
         <aside
-          className={`fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col shadow-2xl border-r border-slate-800 transition-transform duration-300 ease-in-out ${
+          className={`fixed inset-y-0 left-0 h-full w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col shadow-2xl border-r border-slate-800 transition-transform duration-300 ease-in-out ${
             mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
@@ -233,6 +269,26 @@ export default function Sidebar() {
               </svg>
             </button>
           </div>
+
+          {/* User summary card on mobile */}
+          {currentUser && (
+            <div className="mx-3 mt-3 p-2.5 rounded-lg bg-slate-800/70 border border-slate-700/70 flex items-center space-x-2.5">
+              <div className="w-8 h-8 rounded bg-teal-700 text-white font-bold flex items-center justify-center text-xs shrink-0">
+                {currentUser.full_name ? currentUser.full_name.charAt(0).toUpperCase() : 'U'}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                  <span className="truncate">{currentUser.full_name}</span>
+                  <span className="font-mono text-[9px] text-teal-300 bg-teal-950/80 px-1 rounded border border-teal-800 shrink-0">
+                    @{currentUser.username}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                  {currentUser.title ? currentUser.title.split('—')[0].trim() : currentUser.role}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Nav List */}
           {renderNavList()}

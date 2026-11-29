@@ -293,6 +293,7 @@ export const CLOUD_MODULE_KEYS = {
   GALERIE: '11111111-9999-0000-0000-000000000013',
   // Registre partagé des suppressions définitives (tombstones) commun à tous les postes
   TOMBSTONES: '11111111-9999-0000-0000-000000000014',
+  MONTHLY_REPORTS: '11111111-9999-0000-0000-000000000015',
 } as const;
 
 // Modules volumineux (missions avec pièces jointes base64 ~4.6 Mo) synchronisés en tâche de fond séparée
@@ -658,7 +659,10 @@ export async function saveModuleToCloud<T>(
             existingList.forEach(item => {
               if (item && item.id && item.id !== deletedId) itemMap.set(item.id, item);
             });
-            const useNewestWins = key === CLOUD_MODULE_KEYS.MEETINGS || key === CLOUD_MODULE_KEYS.BUDGET;
+            const useNewestWins =
+              key === CLOUD_MODULE_KEYS.MEETINGS ||
+              key === CLOUD_MODULE_KEYS.BUDGET ||
+              key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS;
             cleanIncoming.forEach(item => {
               if (item && item.id && item.id !== deletedId) {
                 if (useNewestWins) {
@@ -688,6 +692,13 @@ export async function saveModuleToCloud<T>(
         const tombstones = await fetchCloudTombstones('budget');
         if (deletedId) tombstones.add(deletedId);
         finalData = (finalData as any[]).filter((e: any) => e && e.id && !tombstones.has(e.id)) as T;
+      }
+
+      // Rapports d'activité mensuels : appliquer les suppressions partagées (tombstones)
+      if (key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS && Array.isArray(finalData)) {
+        const tombstones = await fetchCloudTombstones('monthly_reports');
+        if (deletedId) tombstones.add(deletedId);
+        finalData = (finalData as any[]).filter((r: any) => r && r.id && !tombstones.has(r.id)) as T;
       }
 
       // Sauvegarde assainie pour MISSIONS et DELIVERABLES (exclut les mocks tests)
@@ -732,7 +743,10 @@ export async function saveModuleToCloud<T>(
       // DUAL-WRITE : Synchroniser le slot miroir 8888 (y compris si suppression complète des séances ou du budget)
       const shouldSyncBackup =
         (finalData && (!Array.isArray(finalData) || finalData.length > 0)) ||
-        ((key === CLOUD_MODULE_KEYS.MEETINGS || key === CLOUD_MODULE_KEYS.BUDGET) && options?.isDeleteAction);
+        ((key === CLOUD_MODULE_KEYS.MEETINGS ||
+          key === CLOUD_MODULE_KEYS.BUDGET ||
+          key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS) &&
+          options?.isDeleteAction);
       if (shouldSyncBackup) {
         try {
           await supabase.from('profiles').upsert({
@@ -804,8 +818,12 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
   }
   try {
     const storeIdSet = new Set(keys);
-    // Toujours inclure TOMBSTONES lors de lectures ciblées de MEETINGS ou BUDGET pour filtrer les suppressions
-    if (storeIdSet.has(CLOUD_MODULE_KEYS.MEETINGS) || storeIdSet.has(CLOUD_MODULE_KEYS.BUDGET)) {
+    // Toujours inclure TOMBSTONES lors de lectures ciblées de MEETINGS, BUDGET ou MONTHLY_REPORTS pour filtrer les suppressions
+    if (
+      storeIdSet.has(CLOUD_MODULE_KEYS.MEETINGS) ||
+      storeIdSet.has(CLOUD_MODULE_KEYS.BUDGET) ||
+      storeIdSet.has(CLOUD_MODULE_KEYS.MONTHLY_REPORTS)
+    ) {
       storeIdSet.add(CLOUD_MODULE_KEYS.TOMBSTONES);
     }
     const storeIds = Array.from(storeIdSet);
@@ -877,6 +895,10 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
     if (tomb && Array.isArray(tomb.budget) && Array.isArray(map[CLOUD_MODULE_KEYS.BUDGET])) {
       const deadBudget = new Set<string>(tomb.budget);
       map[CLOUD_MODULE_KEYS.BUDGET] = map[CLOUD_MODULE_KEYS.BUDGET].filter((e: any) => e && !deadBudget.has(e.id));
+    }
+    if (tomb && Array.isArray(tomb.monthly_reports) && Array.isArray(map[CLOUD_MODULE_KEYS.MONTHLY_REPORTS])) {
+      const deadReports = new Set<string>(tomb.monthly_reports);
+      map[CLOUD_MODULE_KEYS.MONTHLY_REPORTS] = map[CLOUD_MODULE_KEYS.MONTHLY_REPORTS].filter((r: any) => r && !deadReports.has(r.id));
     }
     // Auto-récupération par module : uniquement pour les modules critiques inclus dans cette requête
     const criticalKeys = [

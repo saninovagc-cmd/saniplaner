@@ -52,7 +52,7 @@ export const ALL_MODULES: { id: AppModuleId; label: string; href: string; num: s
   { id: 'dashboard', label: 'Tableau de Bord', href: '/', num: '01' },
   { id: 'work_plan', label: 'Work Plan', href: '/work-plan', num: '02' },
   { id: 'planning_hebdo', label: 'Planning Hebdo', href: '/planning-hebdo', num: '03' },
-  { id: 'timesheets', label: 'Timesheets Mensuels', href: '/timesheets', num: '04' },
+  { id: 'timesheets', label: 'Timesheet & Rapport', href: '/timesheets', num: '04' },
   { id: 'budget', label: 'Budget & Finances PSI', href: '/budget', num: '05' },
   { id: 'b09', label: 'Suivi B09 (eSIGL)', href: '/b09', num: '06' },
   { id: 'b13', label: 'Suivi B13 (Quantif)', href: '/b13', num: '07' },
@@ -691,6 +691,87 @@ export interface MonthlyTimesheet {
   rejection_reason?: string;
   comments?: string;
   entries: TimesheetEntry[];
+}
+
+// ----------------------------------------------------
+// 2B. RAPPORTS MENSUELS D'ACTIVITÉS INDIVIDUELS (AFGHS B09 / B13)
+// Modèle officiel Saninova_AFGHS_v2
+// ----------------------------------------------------
+export type MonthlyReportStatus =
+  | 'BROUILLON'
+  | 'SOUMIS'
+  | 'VALIDE'
+  | 'REJETE';
+
+export interface MonthlyReportActivityRow {
+  id: string;
+  code_pta: string;
+  activity: string;
+  location_zone: string;
+  dates: string;
+  result_output: string;
+}
+
+export interface MonthlyReportB09A7Row {
+  id: string;
+  department: string;
+  health_zone: string;
+  structure: string;
+  expected_reports: number | '';
+  on_time_reports: number | '';
+  comment: string;
+}
+
+export interface MonthlyReportB13DeliverableRow {
+  id: string;
+  deliverable: string;
+  planned_date: string;
+  actual_date: string;
+  timeliness_status: 'A_TEMPS' | 'EN_RETARD' | '';
+  proof: string;
+}
+
+export interface MonthlyReportOperationalIndicatorRow {
+  code: string;
+  group: 'B09' | 'B13' | 'AUTRE';
+  label: string;
+  target: string;
+  realized_month: string;
+  cumulative: string;
+  comment_proof: string;
+}
+
+export interface MonthlyReportDifficultyRow {
+  id: string;
+  difficulty: string;
+  effect: string;
+  solution: string;
+  support_needed: string;
+}
+
+export interface MonthlyActivityReport {
+  id: string;
+  expert_id: string;
+  expert_name?: string;
+  expert_title?: string;
+  zone_or_department?: string;
+  period_month: number;
+  period_year: number;
+  month_name: string;
+  quarter?: 'T1' | 'T2' | 'T3' | 'T4';
+  status: MonthlyReportStatus;
+  submission_date?: string;
+  validated_by?: string;
+  validation_date?: string;
+  rejection_reason?: string;
+  highlights: string; // Section 1 : Faits marquants du mois
+  activities: MonthlyReportActivityRow[]; // Section 2 : Activités réalisées
+  b09_a7_rows: MonthlyReportB09A7Row[]; // Section 3.1 : Indicateur B09 Rapports A7 à temps
+  b13_deliverable_rows: MonthlyReportB13DeliverableRow[]; // Section 3.2 : Indicateur B13 Livrables dans les délais
+  operational_indicators: MonthlyReportOperationalIndicatorRow[]; // Section 3.3 : Suivi opérationnel (5 B09, 10 B13, Autre)
+  difficulties: MonthlyReportDifficultyRow[]; // Section 4 : Difficultés rencontrées et appuis nécessaires
+  created_at: string;
+  updated_at: string;
 }
 
 // ----------------------------------------------------

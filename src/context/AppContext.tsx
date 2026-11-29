@@ -20,6 +20,7 @@ import {
   WeeklyActivity,
   WeeklySubmission,
   MonthlyTimesheet,
+  MonthlyActivityReport,
   ProjectRisk,
   BudgetExpenditure,
   MeetingSession,
@@ -209,6 +210,48 @@ function clearPendingExpenditures(ids: Set<string>): void {
   }
 }
 
+// ====================================================================
+// RAPPORTS MENSUELS D'ACTIVITÉS : persistance robuste (anti-disparition)
+// ====================================================================
+const REPORTS_LS_KEY = 'saniplaner_monthly_reports';
+const REPORTS_PENDING_LS_KEY = 'saniplaner_monthly_reports_pending';
+const REPORTS_DELETED_LS_KEY = 'saniplaner_deleted_monthly_report_ids';
+
+function readDeletedReportIds(): Set<string> {
+  return new Set(readLocalArray<string>(REPORTS_DELETED_LS_KEY));
+}
+
+function addLocalDeletedReportId(id: string): void {
+  const existing = readLocalArray<string>(REPORTS_DELETED_LS_KEY);
+  if (!existing.includes(id)) {
+    safeLocalSet(REPORTS_DELETED_LS_KEY, [...existing, id]);
+  }
+  const pending = readLocalArray<MonthlyActivityReport>(REPORTS_PENDING_LS_KEY);
+  const nextPending = pending.filter(p => p && p.id !== id);
+  if (nextPending.length !== pending.length) {
+    safeLocalSet(REPORTS_PENDING_LS_KEY, nextPending);
+  }
+}
+
+function savePendingReport(r: MonthlyActivityReport): void {
+  const pending = readLocalArray<MonthlyActivityReport>(REPORTS_PENDING_LS_KEY).filter(p => p && p.id !== r.id);
+  safeLocalSet(REPORTS_PENDING_LS_KEY, [r, ...pending]);
+}
+
+function clearPendingReport(id: string, savedUpdatedAt?: string): void {
+  const pending = readLocalArray<MonthlyActivityReport>(REPORTS_PENDING_LS_KEY);
+  const savedTs = savedUpdatedAt ? Date.parse(savedUpdatedAt) : Infinity;
+  const remaining = pending.filter(p => {
+    if (!p) return false;
+    if (p.id !== id) return true;
+    const pTs = meetingTs(p);
+    return Number.isFinite(savedTs) && pTs > savedTs;
+  });
+  if (remaining.length !== pending.length) {
+    safeLocalSet(REPORTS_PENDING_LS_KEY, remaining);
+  }
+}
+
 interface AppContextType {
   currentUser: UserProfile;
   setCurrentUser: (user: UserProfile) => void;
@@ -234,6 +277,12 @@ interface AppContextType {
   verifyTimesheet: (id: string, verifierName: string) => void;
   validateTimesheet: (id: string, validatorName: string) => void;
   rejectTimesheet: (id: string, reason: string) => void;
+  monthlyReports: MonthlyActivityReport[];
+  createOrUpdateMonthlyReport: (report: MonthlyActivityReport) => void;
+  submitMonthlyReport: (id: string) => void;
+  validateMonthlyReport: (id: string, validatorName: string) => void;
+  rejectMonthlyReport: (id: string, reason: string) => void;
+  deleteMonthlyReport: (id: string) => void;
   projectRisks: ProjectRisk[];
   updateProjectRisk: (risk: ProjectRisk) => void;
   b09Metrics: B09MonthlyMetric[];
@@ -537,6 +586,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return MOCK_TIMESHEETS;
   });
+
+  const [monthlyReports, setMonthlyReports] = useState<MonthlyActivityReport[]>(() => {
+    if (typeof window !== 'undefined') {
+      const deletedIds = readDeletedReportIds();
+      const map = new Map<string, MonthlyActivityReport>();
+      readLocalArray<MonthlyActivityReport>(REPORTS_LS_KEY).forEach(r => {
+        if (r && r.id && !deletedIds.has(r.id)) map.set(r.id, r);
+      });
+      readLocalArray<MonthlyActivityReport>(REPORTS_PENDING_LS_KEY).forEach(r => {
+        if (r && r.id && !deletedIds.has(r.id)) {
+          const cur = map.get(r.id);
+          if (!cur || meetingTs(r) >= meetingTs(cur)) map.set(r.id, r);
+        }
+      });
+      return Array.from(map.values());
+    }
+    return [];
+  });
+  const monthlyReportsRef = useRef<MonthlyActivityReport[]>(monthlyReports);
+  const activeMonthlyReportWritesRef = useRef(0);
+
+  useEffect(() => {
+    monthlyReportsRef.current = monthlyReports;
+    safeLocalSet(REPORTS_LS_KEY, monthlyReports);
+  }, [monthlyReports]);
 
   const weeklyActivitiesRef = useRef<WeeklyActivity[]>(weeklyActivities);
   const weeklySubmissionsRef = useRef<WeeklySubmission[]>(weeklySubmissions);
@@ -874,7 +948,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isSyncingRef.current = true;
     const isTargeted = hasExplicitKeys;
     const targetKeySet = isTargeted ? new Set(requestedFastKeys) : null;
-    if (targetKeySet && (targetKeySet.has(CLOUD_MODULE_KEYS.MEETINGS) || targetKeySet.has(CLOUD_MODULE_KEYS.BUDGET))) {
+    if (targetKeySet && (targetKeySet.has(CLOUD_MODULE_KEYS.MEETINGS) || targetKeySet.has(CLOUD_MODULE_KEYS.BUDGET) || targetKeySet.has(CLOUD_MODULE_KEYS.MONTHLY_REPORTS))) {
       targetKeySet.add(CLOUD_MODULE_KEYS.TOMBSTONES);
     }
     const shouldApply = (key: string) => !targetKeySet || targetKeySet.has(key);
@@ -1158,6 +1232,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const list = cloudStore[CLOUD_MODULE_KEYS.TIMESHEETS];
             setTimesheets(list);
             try { localStorage.setItem('saniplaner_timesheets', JSON.stringify(list)); } catch {}
+          }
+
+          if (shouldApply(CLOUD_MODULE_KEYS.MONTHLY_REPORTS) && activeMonthlyReportWritesRef.current === 0) {
+            const cloudReportTombArr: string[] = Array.isArray(cloudStore[CLOUD_MODULE_KEYS.TOMBSTONES]?.monthly_reports)
+              ? cloudStore[CLOUD_MODULE_KEYS.TOMBSTONES].monthly_reports
+              : [];
+            const allDeletedReportIds = new Set<string>([
+              ...cloudReportTombArr,
+              ...readDeletedReportIds(),
+            ]);
+            safeLocalSet(REPORTS_DELETED_LS_KEY, Array.from(allDeletedReportIds));
+
+            const cloudReportTombSet = new Set<string>(cloudReportTombArr);
+            const missingReportDeletes = Array.from(allDeletedReportIds).filter(id => !cloudReportTombSet.has(id));
+            if (missingReportDeletes.length > 0) {
+              addCloudTombstones('monthly_reports', missingReportDeletes).catch(() => {});
+            }
+
+            const pendingReports = readLocalArray<MonthlyActivityReport>(REPORTS_PENDING_LS_KEY)
+              .filter((r: any) => r && r.id && !allDeletedReportIds.has(r.id));
+
+            if (Array.isArray(cloudStore[CLOUD_MODULE_KEYS.MONTHLY_REPORTS])) {
+              const rawCloudReports: any[] = cloudStore[CLOUD_MODULE_KEYS.MONTHLY_REPORTS];
+              const cloudReports: MonthlyActivityReport[] = rawCloudReports
+                .filter((r: any) => r && r.id && !allDeletedReportIds.has(r.id));
+              const hadDirtyCloudReports = rawCloudReports.length !== cloudReports.length;
+
+              const repMap = new Map<string, MonthlyActivityReport>();
+              cloudReports.forEach(r => repMap.set(r.id, r));
+
+              let needsCloudPush = false;
+              pendingReports.forEach(p => {
+                const cur = repMap.get(p.id);
+                if (!cur || meetingTs(p) > meetingTs(cur)) {
+                  repMap.set(p.id, p);
+                  needsCloudPush = true;
+                }
+              });
+
+              const mergedReports = Array.from(repMap.values()).sort((a, b) => {
+                const yDiff = (b.period_year || 0) - (a.period_year || 0);
+                if (yDiff !== 0) return yDiff;
+                const mDiff = (b.period_month || 0) - (a.period_month || 0);
+                if (mDiff !== 0) return mDiff;
+                return meetingTs(b) - meetingTs(a);
+              });
+
+              monthlyReportsRef.current = mergedReports;
+              setMonthlyReports(mergedReports);
+              safeLocalSet(REPORTS_LS_KEY, mergedReports);
+
+              if (needsCloudPush || hadDirtyCloudReports) {
+                saveModuleToCloud(CLOUD_MODULE_KEYS.MONTHLY_REPORTS, 'monthly_reports', mergedReports, {
+                  isDeleteAction: mergedReports.length === 0,
+                })
+                  .then(ok => {
+                    if (ok) safeLocalSet(REPORTS_PENDING_LS_KEY, []);
+                  })
+                  .catch(() => {});
+              } else if (pendingReports.length > 0) {
+                safeLocalSet(REPORTS_PENDING_LS_KEY, []);
+              }
+            }
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.B13) && cloudStore[CLOUD_MODULE_KEYS.B13] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.B13])) {
@@ -1461,6 +1598,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncNowInternal([CLOUD_MODULE_KEYS.MEETINGS]).catch(() => {});
       } else if (e.key === BUDGET_LS_KEY || e.key === BUDGET_DELETED_LS_KEY) {
         syncNowInternal([CLOUD_MODULE_KEYS.BUDGET]).catch(() => {});
+      } else if (e.key === REPORTS_LS_KEY || e.key === REPORTS_DELETED_LS_KEY) {
+        syncNowInternal([CLOUD_MODULE_KEYS.MONTHLY_REPORTS]).catch(() => {});
       } else if (
         e.key === 'saniplaner_users' ||
         e.key === 'saniplaner_sync_trigger'
@@ -1978,6 +2117,140 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
     addAuditLog('REJET_TIMESHEET', 'TIMESHEETS', `${id} (Raison: ${reason})`);
+  };
+
+  // --- RAPPORTS MENSUELS D'ACTIVITÉS INDIVIDUELS ---
+  const persistMonthlyReportList = async (
+    nextList: MonthlyActivityReport[],
+    stampedReport: MonthlyActivityReport,
+    eventType: string
+  ) => {
+    monthlyReportsRef.current = nextList;
+    setMonthlyReports(nextList);
+    safeLocalSet(REPORTS_LS_KEY, nextList);
+    savePendingReport(stampedReport);
+
+    activeMonthlyReportWritesRef.current += 1;
+    try {
+      const ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.MONTHLY_REPORTS, 'monthly_reports', nextList);
+      if (ok) {
+        clearPendingReport(stampedReport.id, stampedReport.updated_at);
+        broadcastSync(eventType, stampedReport);
+      }
+    } finally {
+      activeMonthlyReportWritesRef.current = Math.max(0, activeMonthlyReportWritesRef.current - 1);
+    }
+  };
+
+  const createOrUpdateMonthlyReport = (report: MonthlyActivityReport) => {
+    const nowIso = new Date().toISOString();
+    const curList = monthlyReportsRef.current;
+    const existingMatch = curList.find(
+      r =>
+        r.id === report.id ||
+        (r.expert_id === report.expert_id &&
+          r.period_year === report.period_year &&
+          r.period_month === report.period_month)
+    );
+    const resolvedReport: MonthlyActivityReport = {
+      ...report,
+      id: existingMatch ? existingMatch.id : report.id,
+      created_at: existingMatch?.created_at || report.created_at || nowIso,
+      updated_at: nowIso,
+    };
+    const deduped = curList.filter(
+      r =>
+        !(
+          r.expert_id === resolvedReport.expert_id &&
+          r.period_year === resolvedReport.period_year &&
+          r.period_month === resolvedReport.period_month &&
+          r.id !== resolvedReport.id
+        )
+    );
+    const updated = existingMatch
+      ? deduped.map(r => (r.id === resolvedReport.id ? resolvedReport : r))
+      : [resolvedReport, ...deduped];
+
+    persistMonthlyReportList(updated, resolvedReport, 'MONTHLY_REPORTS_UPDATED');
+    addAuditLog('EDITION_RAPPORT_MENSUEL', 'TIMESHEETS', `${resolvedReport.month_name} - ${resolvedReport.expert_name || resolvedReport.expert_id}`);
+  };
+
+  const submitMonthlyReport = (id: string) => {
+    const today = new Date().toISOString().substring(0, 10);
+    const nowIso = new Date().toISOString();
+    const target = monthlyReportsRef.current.find(r => r.id === id);
+    if (!target) return;
+    const stamped: MonthlyActivityReport = {
+      ...target,
+      status: 'SOUMIS',
+      submission_date: today,
+      rejection_reason: undefined,
+      updated_at: nowIso,
+    };
+    const updated = monthlyReportsRef.current.map(r => (r.id === id ? stamped : r));
+    persistMonthlyReportList(updated, stamped, 'MONTHLY_REPORTS_SUBMITTED');
+    addAuditLog('SOUMISSION_RAPPORT_MENSUEL', 'TIMESHEETS', `${stamped.month_name} - ${stamped.expert_name || stamped.expert_id}`);
+  };
+
+  const validateMonthlyReport = (id: string, validatorName: string) => {
+    const today = new Date().toISOString().substring(0, 10);
+    const nowIso = new Date().toISOString();
+    const target = monthlyReportsRef.current.find(r => r.id === id);
+    if (!target) return;
+    const stamped: MonthlyActivityReport = {
+      ...target,
+      status: 'VALIDE',
+      validated_by: validatorName,
+      validation_date: today,
+      rejection_reason: undefined,
+      updated_at: nowIso,
+    };
+    const updated = monthlyReportsRef.current.map(r => (r.id === id ? stamped : r));
+    persistMonthlyReportList(updated, stamped, 'MONTHLY_REPORTS_VALIDATED');
+    addAuditLog('VALIDATION_RAPPORT_MENSUEL', 'TIMESHEETS', `${stamped.month_name} - ${validatorName}`);
+  };
+
+  const rejectMonthlyReport = (id: string, reason: string) => {
+    const nowIso = new Date().toISOString();
+    const target = monthlyReportsRef.current.find(r => r.id === id);
+    if (!target) return;
+    const stamped: MonthlyActivityReport = {
+      ...target,
+      status: 'REJETE',
+      rejection_reason: reason,
+      updated_at: nowIso,
+    };
+    const updated = monthlyReportsRef.current.map(r => (r.id === id ? stamped : r));
+    persistMonthlyReportList(updated, stamped, 'MONTHLY_REPORTS_REJECTED');
+    addAuditLog('REJET_RAPPORT_MENSUEL', 'TIMESHEETS', `${id} (Raison: ${reason})`);
+  };
+
+  const deleteMonthlyReport = (id: string) => {
+    const target = monthlyReportsRef.current.find(r => r.id === id);
+    addLocalDeletedReportId(id);
+    const nextList = monthlyReportsRef.current.filter(r => r.id !== id);
+    monthlyReportsRef.current = nextList;
+    setMonthlyReports(nextList);
+    safeLocalSet(REPORTS_LS_KEY, nextList);
+
+    activeMonthlyReportWritesRef.current += 1;
+    (async () => {
+      try {
+        await addCloudTombstones('monthly_reports', [id]);
+        const ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.MONTHLY_REPORTS, 'monthly_reports', nextList, {
+          deletedId: id,
+          isDeleteAction: true,
+        });
+        if (ok) {
+          broadcastSync('MONTHLY_REPORTS_DELETED', id);
+        }
+        if (target) {
+          addAuditLog('SUPPRESSION_RAPPORT_MENSUEL', 'TIMESHEETS', `${target.month_name} - ${target.expert_name || target.expert_id}`);
+        }
+      } finally {
+        activeMonthlyReportWritesRef.current = Math.max(0, activeMonthlyReportWritesRef.current - 1);
+      }
+    })();
   };
 
   const resetDemoData = () => {
@@ -2894,6 +3167,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       verifyTimesheet,
       validateTimesheet,
       rejectTimesheet,
+      monthlyReports,
+      createOrUpdateMonthlyReport,
+      submitMonthlyReport,
+      validateMonthlyReport,
+      rejectMonthlyReport,
+      deleteMonthlyReport,
       projectRisks,
       updateProjectRisk,
       b09Metrics,

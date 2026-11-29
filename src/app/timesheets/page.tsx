@@ -13,7 +13,9 @@ import {
   getTimesheetApprover,
   canUserApproveTimesheet,
 } from '@/lib/timesheet-export';
-import { FISCAL_MONTHS } from '@/lib/fiscal-weeks';
+import { FISCAL_MONTHS, FISCAL_QUARTERS } from '@/lib/fiscal-weeks';
+import { getFiscalQuarterFromMonth } from '@/lib/monthly-report-export';
+import MonthlyActivityReportSection from '@/components/timesheets/MonthlyActivityReportSection';
 import ModuleGuard from '@/components/ModuleGuard';
 
 const DAY_NAMES_HEADER = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
@@ -21,6 +23,7 @@ const DAY_NAMES_HEADER = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 export default function TimesheetsPage() {
   const {
     timesheets,
+    monthlyReports,
     createOrUpdateTimesheet,
     submitTimesheet,
     verifyTimesheet,
@@ -30,7 +33,32 @@ export default function TimesheetsPage() {
     currentUser,
   } = useApp();
 
+  // Sous-module actif : Timesheet Mensuel | Rapport d'activité mensuel (synchronisé avec ?tab=rapports)
+  const [activeSubModule, setActiveSubModule] = useState<'TIMESHEET' | 'RAPPORT'>('TIMESHEET');
+
+  useEffect(() => {
+    const syncSubFromUrl = () => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get('tab');
+      setActiveSubModule(t === 'rapports' || t === 'rapport' ? 'RAPPORT' : 'TIMESHEET');
+    };
+    syncSubFromUrl();
+    window.addEventListener('popstate', syncSubFromUrl);
+    return () => window.removeEventListener('popstate', syncSubFromUrl);
+  }, []);
+
+  const switchSubModule = (next: 'TIMESHEET' | 'RAPPORT') => {
+    setActiveSubModule(next);
+    if (typeof window !== 'undefined') {
+      const targetUrl = next === 'RAPPORT' ? '/timesheets?tab=rapports' : '/timesheets';
+      window.history.replaceState({}, '', targetUrl);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  };
+
   const [selectedMonthId, setSelectedMonthId] = useState<string>('2026-11');
+  const [selectedQuarter, setSelectedQuarter] = useState<string>('ALL');
   const [selectedExpert, setSelectedExpert] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -55,8 +83,42 @@ export default function TimesheetsPage() {
   const [calendarComments, setCalendarComments] = useState<string>('');
   const [validationAlert, setValidationAlert] = useState<string>('');
 
-  const isDirection = currentUser?.role === 'direction';
-  const isSE = currentUser?.role === 'se_specialist' || isDirection;
+  const isDirection =
+    currentUser?.role === 'direction' ||
+    currentUser?.id === 'usr-dir' ||
+    currentUser?.is_super_admin === true;
+  const isSE = currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se' || isDirection;
+
+  const staffMembers = useMemo(
+    () =>
+      users.filter(
+        u => u && u.is_active !== false && u.role !== 'partenaire' && !u.is_hidden
+      ),
+    [users]
+  );
+
+  const canFilterByPersonnel = useMemo(() => {
+    if (!currentUser) return false;
+    if (isDirection || currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se') {
+      return true;
+    }
+    return staffMembers.some(
+      u =>
+        u.id !== currentUser.id &&
+        canUserApproveTimesheet(currentUser.id, u.id, currentUser.role, users)
+    );
+  }, [currentUser, isDirection, staffMembers, users]);
+
+  const pendingReportsForMeCount = useMemo(() => {
+    if (!currentUser || !canFilterByPersonnel) return 0;
+    return (monthlyReports || []).filter(r => {
+      if (!r || r.status !== 'SOUMIS' || r.expert_id === currentUser.id) return false;
+      return (
+        isSE ||
+        canUserApproveTimesheet(currentUser.id, r.expert_id, currentUser.role, users)
+      );
+    }).length;
+  }, [monthlyReports, currentUser, canFilterByPersonnel, isSE, users]);
 
   // Extraction mois / année courants depuis `selectedMonthId`
   const [curYear, curMonth] = useMemo(() => {
@@ -131,6 +193,8 @@ export default function TimesheetsPage() {
     }
 
     return list.filter(t => {
+      const matchQuarter =
+        selectedQuarter === 'ALL' || getFiscalQuarterFromMonth(t.period_month) === selectedQuarter;
       const matchExpert = selectedExpert === 'ALL' || t.expert_id === selectedExpert;
       const matchStatus = selectedStatus === 'ALL' || t.status === selectedStatus;
 
@@ -141,9 +205,9 @@ export default function TimesheetsPage() {
         (t.comments && t.comments.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (t.month_name && t.month_name.toLowerCase().includes(searchQuery.toLowerCase()));
 
-      return matchExpert && matchStatus && matchSearch;
+      return matchQuarter && matchExpert && matchStatus && matchSearch;
     });
-  }, [activeTab, pendingForMe, monthScope, timesheets, currentUser, curMonth, curYear, selectedExpert, selectedStatus, users, searchQuery]);
+  }, [activeTab, pendingForMe, monthScope, timesheets, currentUser, curMonth, curYear, selectedQuarter, selectedExpert, selectedStatus, users, searchQuery]);
 
   // Indicateurs statistiques sur la vue actuelle
   const totalDeclared = filteredTimesheets.length;
@@ -157,6 +221,14 @@ export default function TimesheetsPage() {
     setActiveTab(tab);
     setSelectedExpert('ALL');
     setSelectedStatus('ALL');
+  };
+
+  const handleResetTimesheetFilters = () => {
+    setMonthScope('ALL');
+    setSelectedQuarter('ALL');
+    setSelectedExpert('ALL');
+    setSelectedStatus('ALL');
+    setSearchQuery('');
   };
 
   // ----------------------------------------------------
@@ -488,7 +560,7 @@ export default function TimesheetsPage() {
           <div>
             <div className="flex items-center space-x-2">
               <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Temps & Imputation
+                Temps &amp; Rapports
               </span>
               <span className="text-xs text-slate-500 font-medium">AFGHS-PSI Bénin</span>
               <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
@@ -496,62 +568,221 @@ export default function TimesheetsPage() {
               </span>
             </div>
             <h1 className="text-xl font-bold text-slate-900 mt-1 uppercase tracking-tight">
-              Gestion des Feuilles de Temps Mensuelles (Timesheets)
+              Timesheet &amp; Rapport
             </h1>
             <p className="text-xs text-slate-500">
-              Calendrier mensuel d’imputation journalière (limite stricte 8h/j) entre les deux Milestones B09 & B13, jours fériés et congés.
+              Module unifié : feuilles de temps mensuelles (imputation B09/B13 à 8h/j) et rapports d&apos;activité mensuels individuels.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Sélecteur de mois de l'Année Fiscale FY27 */}
-            <select
-              value={selectedMonthId}
-              onChange={(e) => {
-                setSelectedMonthId(e.target.value);
-                setMonthScope('CURRENT');
-              }}
-              className="text-xs border border-slate-300 font-bold rounded px-3 py-1.5 bg-slate-50 text-slate-900 outline-none focus:border-teal-700"
-            >
-              {FISCAL_MONTHS.filter(m => m.id !== 'ALL').map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.quarter})
-                </option>
-              ))}
-            </select>
+          {activeSubModule === 'TIMESHEET' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => {
+                  const data = filteredTimesheets.map(t => {
+                    const expert = users.find(u => u.id === t.expert_id);
+                    return {
+                      Période: t.month_name,
+                      Expert: expert?.full_name || 'Non assigné',
+                      Rôle: expert?.title || '',
+                      'Heures B09': t.total_hours_b09 || 0,
+                      'Heures B13': t.total_hours_b13 || 0,
+                      'Heures Fériées': t.total_hours_holiday || 0,
+                      'Heures Congés': t.total_hours_leave || 0,
+                      'Total Heures': t.grand_total_hours || (t.total_days_worked * 8),
+                      'Total Jours': t.total_days_worked,
+                      Statut: t.status,
+                      'Date Soumission': t.submission_date || 'Non soumis',
+                    };
+                  });
+                  exportToExcel(
+                    data,
+                    `SANINOVA_Recapitulatif_Timesheets_${monthScope === 'ALL' ? 'FY27' : selectedMonthId}`
+                  );
+                }}
+                className="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 rounded text-slate-700 text-xs font-semibold transition"
+                title="Exporter la liste récapitulative"
+              >
+                Export Excel Liste
+              </button>
 
-            <button
-              onClick={() => {
-                const data = filteredTimesheets.map(t => {
-                  const expert = users.find(u => u.id === t.expert_id);
-                  return {
-                    Période: t.month_name,
-                    Expert: expert?.full_name || 'Non assigné',
-                    Rôle: expert?.title || '',
-                    'Heures B09': t.total_hours_b09 || 0,
-                    'Heures B13': t.total_hours_b13 || 0,
-                    'Heures Fériées': t.total_hours_holiday || 0,
-                    'Heures Congés': t.total_hours_leave || 0,
-                    'Total Heures': t.grand_total_hours || (t.total_days_worked * 8),
-                    'Total Jours': t.total_days_worked,
-                    Statut: t.status,
-                    'Date Soumission': t.submission_date || 'Non soumis',
-                  };
-                });
-                exportToExcel(data, `SANINOVA_Recapitulatif_Timesheets_${selectedMonthId}`);
-              }}
-              className="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 rounded text-slate-700 text-xs font-semibold transition"
-              title="Exporter la liste récapitulative"
-            >
-              Export Excel Liste
-            </button>
+              <button
+                onClick={() => handleOpenCalendar()}
+                className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
+              >
+                <span>+ Renseigner ma Feuille de Temps</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
 
-            <button
-              onClick={() => handleOpenCalendar()}
-              className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
-            >
-              <span>+ Renseigner ma Feuille de Temps</span>
-            </button>
+        {/* SÉLECTEUR DE SOUS-MODULES : TIMESHEET MENSUEL | RAPPORT D'ACTIVITÉ MENSUEL */}
+        <div className="bg-slate-100/90 p-1.5 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => switchSubModule('TIMESHEET')}
+            className={`px-4 py-2.5 rounded-lg text-xs font-bold transition flex items-center justify-between ${
+              activeSubModule === 'TIMESHEET'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-teal-600" />
+              <span>Timesheet Mensuel</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              {pendingForMe.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                  {pendingForMe.length} à valider
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+                {timesheets.length}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchSubModule('RAPPORT')}
+            className={`px-4 py-2.5 rounded-lg text-xs font-bold transition flex items-center justify-between ${
+              activeSubModule === 'RAPPORT'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-indigo-600" />
+              <span>Rapport d&apos;activité mensuel</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              {pendingReportsForMeCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                  {pendingReportsForMeCount} à valider
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+                {(monthlyReports || []).length}
+              </span>
+            </span>
+          </button>
+        </div>
+
+        {activeSubModule === 'TIMESHEET' ? (
+          <>
+        {/* BARRE DE FILTRES EN HAUT — TIMESHEET MENSUEL */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
+            {/* Filtre Mois (FY27) */}
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                Mois (FY27)
+              </label>
+              <select
+                value={monthScope === 'ALL' ? 'ALL' : selectedMonthId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'ALL') {
+                    setMonthScope('ALL');
+                  } else {
+                    setSelectedMonthId(val);
+                    setMonthScope('CURRENT');
+                  }
+                }}
+                className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 font-semibold text-slate-900 outline-none focus:border-teal-700"
+              >
+                {FISCAL_MONTHS.map(m => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} {m.quarter !== 'ALL' ? `(${m.quarter})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filtre Trimestre */}
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                Trimestre
+              </label>
+              <select
+                value={selectedQuarter}
+                onChange={(e) => setSelectedQuarter(e.target.value)}
+                className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800 outline-none focus:border-teal-700"
+              >
+                {FISCAL_QUARTERS.map(q => (
+                  <option key={q.id} value={q.id}>
+                    {q.id === 'ALL' ? 'Tous les trimestres' : q.label.split('(')[0].trim()}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filtre Personnel (Chef de projet / Direction / S&E / Superviseurs) */}
+            {canFilterByPersonnel && activeTab !== 'MES_TIMESHEETS' && (
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Personnel
+                </label>
+                <select
+                  value={selectedExpert}
+                  onChange={(e) => setSelectedExpert(e.target.value)}
+                  className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-900 outline-none focus:border-teal-700"
+                >
+                  <option value="ALL">Tout le personnel ({staffMembers.length})</option>
+                  {staffMembers.map(u => (
+                    <option key={u.id} value={u.id}>
+                      {u.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Filtre Circuit / Statut */}
+            {activeTab !== 'VALIDES' && activeTab !== 'A_VALIDER' && (
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Circuit / Statut
+                </label>
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800 outline-none focus:border-teal-700"
+                >
+                  <option value="ALL">Toutes les étapes</option>
+                  <option value="BROUILLON">Brouillon</option>
+                  <option value="SOUMIS">Soumis (Attente approbation)</option>
+                  <option value="VERIFIE_SE">Visé S&amp;E</option>
+                  <option value="VALIDE_DIRECTION">Validé / Approuvé (Final)</option>
+                  <option value="REJETE">Rejeté / À corriger</option>
+                </select>
+              </div>
+            )}
+
+            {/* Recherche + Réinitialiser */}
+            <div className="flex items-center gap-1.5">
+              <div className="flex-1">
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Recherche
+                </label>
+                <input
+                  type="text"
+                  placeholder="Expert, notes, mois..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-teal-700 font-medium bg-white"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleResetTimesheetFilters}
+                className="mt-4 px-2.5 py-1.5 border border-slate-300 hover:bg-slate-100 rounded-lg text-[11px] font-bold text-slate-600 transition shrink-0"
+                title="Réinitialiser tous les filtres"
+              >
+                Réinit.
+              </button>
+            </div>
           </div>
         </div>
 
@@ -753,58 +984,6 @@ export default function TimesheetsPage() {
             <p className="text-[11px] text-slate-500 mt-2">
               Nécessite action de l’expert ou du S&E
             </p>
-          </div>
-        </div>
-
-        {/* BARRE DE FILTRAGE */}
-        <div className="bg-slate-50/90 p-4 rounded-xl border-2 border-slate-200/90 shadow-2xs flex flex-col md:flex-row gap-3 items-center justify-between">
-          <div className="w-full md:w-80">
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Recherche mot-clé :</label>
-            <input
-              type="text"
-              placeholder="Rechercher par expert ou notes..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs border-2 border-slate-300 rounded-lg outline-none focus:border-teal-700 font-medium bg-white"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-            {activeTab !== 'MES_TIMESHEETS' && (
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Personnel :</label>
-              <select
-                value={selectedExpert}
-                onChange={(e) => setSelectedExpert(e.target.value)}
-                className="text-xs border-2 border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none max-w-[220px]"
-              >
-                <option value="ALL">Tout le staff ({users.length} membres)</option>
-                {users.map(u => (
-                  <option key={u.id} value={u.id}>
-                    {u.full_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            )}
-
-            {activeTab !== 'VALIDES' && activeTab !== 'A_VALIDER' && (
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Circuit / Statut :</label>
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="text-xs border-2 border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none"
-              >
-                <option value="ALL">Toutes les étapes</option>
-                <option value="BROUILLON">Brouillon</option>
-                <option value="SOUMIS">Soumis (En attente d’approbation)</option>
-                <option value="VERIFIE_SE">Visé S&E</option>
-                <option value="VALIDE_DIRECTION">Validé / Approuvé (Final)</option>
-                <option value="REJETE">Rejeté / À corriger</option>
-              </select>
-            </div>
-            )}
           </div>
         </div>
 
@@ -1073,6 +1252,20 @@ export default function TimesheetsPage() {
             })
           )}
         </div>
+          </>
+        ) : (
+          <MonthlyActivityReportSection
+            selectedMonthId={monthScope === 'ALL' ? 'ALL' : selectedMonthId}
+            onSelectMonthId={(val) => {
+              if (val === 'ALL') {
+                setMonthScope('ALL');
+              } else {
+                setSelectedMonthId(val);
+                setMonthScope('CURRENT');
+              }
+            }}
+          />
+        )}
 
         {/* ==================================================== */}
         {/* MODAL DU CALENDRIER DU MOIS : RENSEIGNER MON TIMESHEET */}
@@ -1208,7 +1401,7 @@ export default function TimesheetsPage() {
               <div className="p-4 sm:p-5 flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* COLONNE GAUCHE (7 cols) : GRILLE MENSUELLE */}
                 <div className="lg:col-span-7 xl:col-span-8 space-y-3">
-                  <div className="flex justify-between items-center">
+                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1">
                     <span className="font-bold text-xs uppercase tracking-wide text-slate-700">
                       Calendrier &bull; {FISCAL_MONTHS.find(m => m.id === calendarMonthId)?.label}
                     </span>
@@ -1217,17 +1410,19 @@ export default function TimesheetsPage() {
                     </span>
                   </div>
 
-                  {/* Header des jours de la semaine (Lun .. Dim) */}
-                  <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-slate-500 uppercase tracking-wider py-1 bg-slate-100 rounded">
-                    {DAY_NAMES_HEADER.map(name => (
-                      <div key={name} className="py-1">
-                        {name}
+                  <div className="overflow-x-auto pb-1">
+                    <div className="min-w-[520px] space-y-1.5">
+                      {/* Header des jours de la semaine (Lun .. Dim) */}
+                      <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-slate-500 uppercase tracking-wider py-1 bg-slate-100 rounded">
+                        {DAY_NAMES_HEADER.map(name => (
+                          <div key={name} className="py-1">
+                            {name}
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
 
-                  {/* Cases du Calendrier */}
-                  <div className="grid grid-cols-7 gap-1.5">
+                      {/* Cases du Calendrier */}
+                      <div className="grid grid-cols-7 gap-1.5">
                     {/* Cases vides pour le décalage du 1er jour du mois */}
                     {Array.from({ length: monthFirstDayOfWeek }).map((_, i) => (
                       <div key={`empty-${i}`} className="min-h-[72px] bg-slate-50/40 rounded border border-dashed border-slate-200" />
@@ -1309,6 +1504,8 @@ export default function TimesheetsPage() {
                         </div>
                       );
                     })}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
