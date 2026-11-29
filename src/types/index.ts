@@ -193,6 +193,7 @@ export interface BudgetExpenditure {
   payment_method: ExpensePaymentMethod;
   receipt_file_name?: string; // Nom du justificatif chargé
   receipt_file_url?: string;
+  receipt_file_size_kb?: number;
   status: ExpenseStatus;
   recorded_by_id?: string;
   recorded_by_name: string; // Nom de la personne ayant saisi (ex: "Afia Sandrine KOUSSAHOUE")

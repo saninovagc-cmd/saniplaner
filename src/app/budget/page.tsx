@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { 
   MOCK_BUDGET_METRICS, 
@@ -17,6 +17,7 @@ import {
 } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
+import jsPDF from 'jspdf';
 
 const RUBRIQUES_CONFIG: {
   code: BudgetRubriqueCode;
@@ -101,6 +102,7 @@ export default function BudgetPage() {
 
   // Modal d'aperçu du justificatif
   const [receiptModalExpense, setReceiptModalExpense] = useState<BudgetExpenditure | null>(null);
+  const [receiptBlobUrl, setReceiptBlobUrl] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
@@ -115,8 +117,48 @@ export default function BudgetPage() {
   const [formInvoiceRef, setFormInvoiceRef] = useState('');
   const [formPaymentMethod, setFormPaymentMethod] = useState<ExpensePaymentMethod>('VIREMENT');
   const [formReceiptFileName, setFormReceiptFileName] = useState('');
+  const [formReceiptFileUrl, setFormReceiptFileUrl] = useState('');
+  const [formReceiptFileSizeKb, setFormReceiptFileSizeKb] = useState<number | undefined>(undefined);
   const [formStatus, setFormStatus] = useState<ExpenseStatus>('JUSTIFIE');
   const [formNotes, setFormNotes] = useState('');
+
+  const dataUrlToBlob = (dataUrl: string): Blob | null => {
+    try {
+      const parts = dataUrl.split(',');
+      if (parts.length < 2) return null;
+      const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+      const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+      const byteStr = atob(parts[1]);
+      const bytes = new Uint8Array(byteStr.length);
+      for (let i = 0; i < byteStr.length; i++) {
+        bytes[i] = byteStr.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    const fileUrl = receiptModalExpense?.receipt_file_url;
+    if (!fileUrl) {
+      setReceiptBlobUrl(null);
+      return;
+    }
+    if (fileUrl.startsWith('data:')) {
+      const blob = dataUrlToBlob(fileUrl);
+      if (!blob) {
+        setReceiptBlobUrl(null);
+        return;
+      }
+      const objUrl = URL.createObjectURL(blob);
+      setReceiptBlobUrl(objUrl);
+      return () => {
+        URL.revokeObjectURL(objUrl);
+      };
+    }
+    setReceiptBlobUrl(fileUrl);
+  }, [receiptModalExpense?.receipt_file_url]);
 
   // Format monétaire FCFA
   const fmt = (num?: number) => {
@@ -209,6 +251,8 @@ export default function BudgetPage() {
     setFormInvoiceRef('');
     setFormPaymentMethod('VIREMENT');
     setFormReceiptFileName('');
+    setFormReceiptFileUrl('');
+    setFormReceiptFileSizeKb(undefined);
     setFormStatus('JUSTIFIE');
     setFormNotes('');
     setExpenseModalOpen(true);
@@ -226,6 +270,8 @@ export default function BudgetPage() {
     setFormInvoiceRef(exp.invoice_ref || '');
     setFormPaymentMethod(exp.payment_method);
     setFormReceiptFileName(exp.receipt_file_name || '');
+    setFormReceiptFileUrl(exp.receipt_file_url || '');
+    setFormReceiptFileSizeKb(exp.receipt_file_size_kb);
     setFormStatus(exp.status);
     setFormNotes(exp.notes || '');
     setExpenseModalOpen(true);
@@ -249,6 +295,189 @@ export default function BudgetPage() {
       return n > max ? n : max;
     }, 0);
     return `DEP-2026-${String(maxNum + 1 + offset).padStart(3, '0')}`;
+  };
+
+  const handleReceiptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 3 * 1024 * 1024) {
+      alert('Le fichier dépasse 3 Mo. Veuillez choisir un fichier plus léger (< 3 Mo).');
+      e.target.value = '';
+      return;
+    }
+
+    const applyRawRead = () => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (result) {
+          setFormReceiptFileName(file.name);
+          setFormReceiptFileUrl(result);
+          setFormReceiptFileSizeKb(Math.max(1, Math.round(file.size / 1024)));
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawUrl) return;
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1400;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            setFormReceiptFileName(file.name);
+            setFormReceiptFileUrl(rawUrl);
+            setFormReceiptFileSizeKb(Math.max(1, Math.round(file.size / 1024)));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressedUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const approxBytes = Math.round((compressedUrl.length * 3) / 4);
+          setFormReceiptFileName(file.name);
+          setFormReceiptFileUrl(compressedUrl);
+          setFormReceiptFileSizeKb(Math.max(1, Math.round(approxBytes / 1024)));
+        };
+        img.onerror = applyRawRead;
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    } else {
+      applyRawRead();
+    }
+
+    e.target.value = '';
+  };
+
+  const handleDownloadAttachment = (fileName: string, fileUrl?: string) => {
+    if (!fileUrl) return;
+    const downloadName = fileName || 'piece_justificative';
+    const link = document.createElement('a');
+    if (fileUrl.startsWith('data:')) {
+      const blob = dataUrlToBlob(fileUrl);
+      if (!blob) return;
+      const objUrl = URL.createObjectURL(blob);
+      link.href = objUrl;
+      link.download = downloadName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    } else {
+      link.href = fileUrl;
+      link.download = downloadName;
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  };
+
+  const handleDownloadVoucherPdf = (exp: BudgetExpenditure) => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    doc.setFillColor(15, 118, 110);
+    doc.rect(0, 0, 210, 26, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('SANINOVA EXPERTISE | PROJET AFGHS - PSI BENIN', 14, 9);
+    doc.setFontSize(13);
+    doc.text('FICHE JUSTIFICATIVE DE PAIEMENT', 14, 18);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(`Ref: ${exp.expense_code || exp.id}`, 160, 18);
+
+    let y = 34;
+    const rows: [string, string][] = [
+      ['Date & Trimestre :', `${exp.date || '-'} (${exp.quarter || '-'})`],
+      ['Statut :', exp.status || '-'],
+      ['Milestone / Activite :', `${exp.milestone}${exp.activity_code ? ` (${exp.activity_code})` : ''}`],
+      ['Rubrique budgetaire :', exp.category_name || exp.category_code],
+      ['Montant decaisse :', fmt(exp.amount_fcfa)],
+      ['Objet de la depense :', exp.description || '-'],
+      ['Beneficiaire :', exp.beneficiary || '-'],
+      ['N° Facture / Piece :', exp.invoice_ref || 'Non renseigne'],
+      ['Mode de reglement :', exp.payment_method || '-'],
+      ['Piece justificative :', exp.receipt_file_name || 'Aucune piece jointe'],
+      ['Enregistre par :', exp.recorded_by_name || '-'],
+    ];
+
+    if (exp.notes) {
+      rows.push(['Observations :', exp.notes]);
+    }
+
+    doc.setDrawColor(226, 232, 240);
+    doc.setFillColor(248, 250, 252);
+
+    rows.forEach(([label, value]) => {
+      const wrapped = doc.splitTextToSize(String(value), 125);
+      const rowHeight = Math.max(7, wrapped.length * 4.5 + 2.5);
+      if (y + rowHeight > 275) {
+        doc.addPage();
+        y = 18;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(label, 14, y + 4.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(15, 23, 42);
+      doc.text(wrapped, 66, y + 4.5);
+
+      doc.setDrawColor(226, 232, 240);
+      doc.line(14, y + rowHeight, 196, y + rowHeight);
+      y += rowHeight + 1;
+    });
+
+    if (exp.receipt_file_url && /^data:image\/(png|jpeg|jpg)/i.test(exp.receipt_file_url)) {
+      try {
+        const format = /^data:image\/png/i.test(exp.receipt_file_url) ? 'PNG' : 'JPEG';
+        const props = doc.getImageProperties(exp.receipt_file_url);
+        const maxW = 178;
+        let imgW = maxW;
+        let imgH = (props.height * imgW) / props.width;
+        if (imgH > 120) {
+          imgH = 120;
+          imgW = (props.width * imgH) / props.height;
+        }
+        if (y + imgH + 16 > 282) {
+          doc.addPage();
+          y = 18;
+        } else {
+          y += 6;
+        }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 118, 110);
+        doc.text('APERCU DE LA PIECE JUSTIFICATIVE :', 14, y);
+        y += 4;
+        doc.addImage(exp.receipt_file_url, format, 14, y, imgW, imgH);
+      } catch {
+        // Ne pas bloquer la génération du PDF si l'image ne peut pas être intégrée
+      }
+    }
+
+    doc.save(`Fiche_Justificative_${exp.expense_code || exp.id}.pdf`);
   };
 
   const handleSaveExpense = async (e: React.FormEvent) => {
@@ -292,6 +521,8 @@ export default function BudgetPage() {
           invoice_ref: formInvoiceRef.trim() || undefined,
           payment_method: formPaymentMethod,
           receipt_file_name: formReceiptFileName.trim() || undefined,
+          receipt_file_url: formReceiptFileUrl || undefined,
+          receipt_file_size_kb: formReceiptFileUrl ? formReceiptFileSizeKb : undefined,
           status: formStatus,
           notes: formNotes.trim() || undefined,
           updated_at: new Date().toISOString(),
@@ -316,7 +547,9 @@ export default function BudgetPage() {
           beneficiary: formBeneficiary.trim(),
           invoice_ref: formInvoiceRef.trim() || undefined,
           payment_method: formPaymentMethod,
-          receipt_file_name: formReceiptFileName.trim() || `justificatif_${newRef.toLowerCase()}.pdf`,
+          receipt_file_name: formReceiptFileName.trim() || undefined,
+          receipt_file_url: formReceiptFileUrl || undefined,
+          receipt_file_size_kb: formReceiptFileUrl ? formReceiptFileSizeKb : undefined,
           status: formStatus,
           recorded_by_id: currentUser?.id,
           recorded_by_name: currentUser?.full_name ? `${currentUser.full_name} (Comptabilité)` : 'Afia Sandrine KOUSSAHOUE (Comptable)',
@@ -1001,8 +1234,21 @@ export default function BudgetPage() {
                             </td>
 
                             <td className="py-2.5 px-3 text-center border-r border-slate-200">
-                              {exp.receipt_file_name ? (
+                              {exp.receipt_file_url ? (
                                 <button
+                                  type="button"
+                                  onClick={() => setReceiptModalExpense(exp)}
+                                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer transition"
+                                  title="Visualiser et télécharger la pièce jointe"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                  </svg>
+                                  <span className="truncate max-w-[90px]">Pièce jointe</span>
+                                </button>
+                              ) : exp.receipt_file_name ? (
+                                <button
+                                  type="button"
                                   onClick={() => setReceiptModalExpense(exp)}
                                   className="inline-flex items-center space-x-1 text-teal-700 hover:text-teal-900 hover:underline text-[11px] font-medium cursor-pointer"
                                   title="Consulter la pièce justificative"
@@ -1020,6 +1266,19 @@ export default function BudgetPage() {
                             <td className="py-2.5 px-3 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end space-x-1.5">
                                 <button
+                                  type="button"
+                                  onClick={() => setReceiptModalExpense(exp)}
+                                  className="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-2 py-1 rounded text-[11px] font-bold inline-flex items-center space-x-1 transition cursor-pointer"
+                                  title="Voir les détails et télécharger la pièce justificative"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                  </svg>
+                                  <span>Voir</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => openEditExpenseModal(exp)}
                                   className="p-1 rounded text-slate-500 hover:text-teal-700 hover:bg-slate-100 transition"
                                   title="Modifier cette dépense"
@@ -1029,6 +1288,7 @@ export default function BudgetPage() {
                                   </svg>
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => handleDeleteExpense(exp)}
                                   className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                                   title="Supprimer cette dépense"
@@ -1699,23 +1959,52 @@ export default function BudgetPage() {
                       type="text"
                       value={formReceiptFileName}
                       onChange={(e) => setFormReceiptFileName(e.target.value)}
-                      placeholder=""
+                      placeholder="Ex: facture_042.pdf"
                       className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:border-teal-500 font-mono"
                     />
-                    <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer transition">
+                    <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer transition shrink-0">
                       <span>Parcourir...</span>
                       <input
                         type="file"
+                        accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"
                         className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            setFormReceiptFileName(file.name);
-                          }
-                        }}
+                        onChange={handleReceiptFileChange}
                       />
                     </label>
                   </div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Formats acceptés : PDF, JPG, PNG, Word, Excel (max 3 Mo)
+                  </p>
+                  {formReceiptFileUrl && (
+                    <div className="mt-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-2 text-xs">
+                      <div className="truncate text-emerald-900 font-medium">
+                        <span className="font-bold">Fichier chargé :</span>{' '}
+                        <span className="font-mono">{formReceiptFileName || 'piece_justificative'}</span>
+                        {formReceiptFileSizeKb ? <span className="text-emerald-700 ml-1.5">({formReceiptFileSizeKb} Ko)</span> : null}
+                      </div>
+                      <div className="flex items-center space-x-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadAttachment(formReceiptFileName || 'piece_justificative', formReceiptFileUrl)}
+                          className="px-2 py-1 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded font-semibold text-[11px] transition cursor-pointer"
+                        >
+                          Télécharger
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormReceiptFileUrl('');
+                            setFormReceiptFileSizeKb(undefined);
+                          }}
+                          className="px-2 py-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[11px] transition cursor-pointer"
+                          title="Retirer le fichier attaché"
+                          aria-label="Retirer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1836,93 +2125,237 @@ export default function BudgetPage() {
         {/* ========================================================= */}
         {/* MODAL 3: APERÇU FICHE JUSTIFICATIVE / REÇU */}
         {/* ========================================================= */}
-        {receiptModalExpense && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center space-x-2">
-                  <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center font-bold text-xs">
-                    SN
+        {receiptModalExpense && (() => {
+          const fileUrl = receiptModalExpense.receipt_file_url || '';
+          const fileName = receiptModalExpense.receipt_file_name || 'piece_justificative';
+          const isImagePreview = /^data:image\//i.test(fileUrl) || /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(fileName || fileUrl);
+          const isPdfPreview = /^data:application\/pdf/i.test(fileUrl) || /\.pdf(\?.*)?$/i.test(fileName || fileUrl);
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+              <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                {/* Pinned Header */}
+                <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200 bg-slate-50 shrink-0">
+                  <div className="flex items-center space-x-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center font-bold text-xs">
+                      SN
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm text-slate-900 uppercase tracking-tight">
+                        Fiche Justificative de Paiement
+                      </h3>
+                      <p className="text-[11px] text-slate-500 font-mono">
+                        Réf. {receiptModalExpense.expense_code} &bull; {receiptModalExpense.date} ({receiptModalExpense.quarter}) &bull; AFGHS-PSI Bénin
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-slate-900 uppercase tracking-tight">
-                      Fiche Justificative de Paiement
-                    </h3>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      Réf. {receiptModalExpense.expense_code} &bull; AFGHS-PSI Bénin
-                    </p>
+                  <button
+                    type="button"
+                    onClick={() => setReceiptModalExpense(null)}
+                    className="p-1 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
+                    aria-label="Fermer"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                {/* Scrollable Body */}
+                <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        receiptModalExpense.milestone === 'B09'
+                          ? 'bg-teal-100 text-teal-800'
+                          : receiptModalExpense.milestone === 'B13'
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-purple-100 text-purple-800'
+                      }`}>
+                        {receiptModalExpense.milestone}{receiptModalExpense.activity_code ? ` • ${receiptModalExpense.activity_code}` : ''}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        receiptModalExpense.status === 'JUSTIFIE'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : receiptModalExpense.status === 'PAYE'
+                          ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                          : receiptModalExpense.status === 'ENGAGE'
+                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                      }`}>
+                        {receiptModalExpense.status}
+                      </span>
+                    </div>
+                    <div className="font-bold font-mono text-teal-800 text-base">
+                      {fmt(receiptModalExpense.amount_fcfa)}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-2 text-xs">
+                    <div className="flex justify-between gap-4 border-b border-slate-200 pb-2">
+                      <span className="text-slate-500 shrink-0">Objet de la dépense :</span>
+                      <span className="font-semibold text-slate-900 text-right">{receiptModalExpense.description}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 border-b border-slate-200 pb-2">
+                      <span className="text-slate-500 shrink-0">Bénéficiaire :</span>
+                      <span className="font-medium text-slate-900 text-right">{receiptModalExpense.beneficiary}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 border-b border-slate-200 pb-2">
+                      <span className="text-slate-500 shrink-0">Ligne budgétaire :</span>
+                      <span className="font-mono font-bold text-slate-800 text-right">{receiptModalExpense.category_name}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 border-b border-slate-200 pb-2">
+                      <span className="text-slate-500 shrink-0">N° Facture / Quittance :</span>
+                      <span className="font-mono text-slate-800 text-right">{receiptModalExpense.invoice_ref || 'Non renseigné'}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 border-b border-slate-200 pb-2">
+                      <span className="text-slate-500 shrink-0">Mode de paiement :</span>
+                      <span className="font-mono text-slate-800 text-right">{receiptModalExpense.payment_method}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 pt-1">
+                      <span className="text-slate-500 shrink-0">Enregistré par :</span>
+                      <span className="font-medium text-slate-700 text-right">{receiptModalExpense.recorded_by_name}</span>
+                    </div>
+                  </div>
+
+                  {receiptModalExpense.notes && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
+                      <span className="font-bold block uppercase text-[10px]">Observation comptable :</span>
+                      <p className="mt-0.5 whitespace-pre-wrap">{receiptModalExpense.notes}</p>
+                    </div>
+                  )}
+
+                  {/* Dedicated Pièce Justificative Viewer & Download Box */}
+                  <div className="rounded-lg border border-slate-200 overflow-hidden bg-slate-50">
+                    <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                        Pièce Justificative Attachée
+                      </span>
+                      {fileUrl && (
+                        <div className="flex items-center space-x-2">
+                          <a
+                            href={receiptBlobUrl || fileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded text-[11px] font-semibold transition"
+                          >
+                            Ouvrir
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadAttachment(fileName, fileUrl)}
+                            className="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold transition cursor-pointer"
+                          >
+                            Télécharger la pièce
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-4 space-y-3">
+                      {fileUrl ? (
+                        <>
+                          <div className="text-xs text-slate-700 flex items-center justify-between">
+                            <span className="font-mono font-semibold text-teal-800 truncate">{fileName}</span>
+                            {receiptModalExpense.receipt_file_size_kb ? (
+                              <span className="text-[11px] text-slate-500 shrink-0 ml-2">
+                                {receiptModalExpense.receipt_file_size_kb} Ko
+                              </span>
+                            ) : null}
+                          </div>
+                          {isImagePreview ? (
+                            <img
+                              src={fileUrl}
+                              alt={fileName}
+                              className="max-h-80 w-full object-contain rounded border border-slate-200 bg-white"
+                            />
+                          ) : isPdfPreview ? (
+                            <iframe
+                              src={receiptBlobUrl || fileUrl}
+                              className="w-full h-80 rounded border border-slate-200 bg-white"
+                              title="Aperçu PDF"
+                            />
+                          ) : (
+                            <div className="p-4 bg-white rounded border border-slate-200 text-xs text-slate-600 text-center">
+                              Aperçu direct indisponible pour ce format. Utilisez « Télécharger la pièce » ci-dessus pour l’ouvrir.
+                            </div>
+                          )}
+                        </>
+                      ) : receiptModalExpense.receipt_file_name ? (
+                        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2">
+                          <div>
+                            <span className="font-bold">Référence fichier : </span>
+                            <span className="font-mono">{receiptModalExpense.receipt_file_name}</span>
+                          </div>
+                          <p className="text-[11px] text-amber-800">
+                            Seul le nom/référence du fichier a été saisi précédemment sans téléverser le document complet.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const expToEdit = receiptModalExpense;
+                              setReceiptModalExpense(null);
+                              openEditExpenseModal(expToEdit);
+                            }}
+                            className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded text-[11px] font-bold transition cursor-pointer"
+                          >
+                            Joindre le fichier
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-white border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <span>Aucune pièce justificative attachée à cette écriture.</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const expToEdit = receiptModalExpense;
+                              setReceiptModalExpense(null);
+                              openEditExpenseModal(expToEdit);
+                            }}
+                            className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold transition cursor-pointer self-start sm:self-auto"
+                          >
+                            Ajouter une pièce
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => setReceiptModalExpense(null)}
-                  className="p-1 rounded text-slate-400 hover:text-slate-600"
-                >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
 
-              <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-2 text-xs">
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">Objet de la dépense :</span>
-                  <span className="font-semibold text-slate-900 text-right max-w-xs">{receiptModalExpense.description}</span>
+                {/* Pinned Footer */}
+                <div className="px-6 py-3.5 bg-slate-50 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadVoucherPdf(receiptModalExpense)}
+                    className="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded text-xs font-bold transition cursor-pointer"
+                  >
+                    Télécharger Fiche (PDF)
+                  </button>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const expToEdit = receiptModalExpense;
+                        setReceiptModalExpense(null);
+                        openEditExpenseModal(expToEdit);
+                      }}
+                      className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-semibold transition cursor-pointer"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReceiptModalExpense(null)}
+                      className="px-4 py-1.5 bg-slate-900 text-white rounded text-xs font-semibold hover:bg-slate-800 transition cursor-pointer"
+                    >
+                      Fermer
+                    </button>
+                  </div>
                 </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">Montant décaissé :</span>
-                  <span className="font-bold font-mono text-teal-800 text-sm">{fmt(receiptModalExpense.amount_fcfa)}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">Bénéficiaire :</span>
-                  <span className="font-medium text-slate-900">{receiptModalExpense.beneficiary}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">Ligne budgétaire :</span>
-                  <span className="font-mono font-bold text-slate-800">{receiptModalExpense.category_name}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">N° Facture / Quittance :</span>
-                  <span className="font-mono text-slate-800">{receiptModalExpense.invoice_ref || 'Non renseigné'}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">Mode de paiement :</span>
-                  <span className="font-mono text-slate-800">{receiptModalExpense.payment_method}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span className="text-slate-500">Pièce justificative attachée :</span>
-                  <span className="font-mono text-teal-700 font-semibold">{receiptModalExpense.receipt_file_name}</span>
-                </div>
-                <div className="flex justify-between pt-1">
-                  <span className="text-slate-500">Enregistré par :</span>
-                  <span className="font-medium text-slate-700">{receiptModalExpense.recorded_by_name}</span>
-                </div>
-              </div>
-
-              {receiptModalExpense.notes && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900">
-                  <span className="font-bold block uppercase text-[10px]">Observation comptable :</span>
-                  <p className="mt-0.5">{receiptModalExpense.notes}</p>
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                <span className="text-[10px] text-emerald-700 font-bold uppercase flex items-center space-x-1">
-                  <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span>Certifié conforme au référentiel FAA PSI</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setReceiptModalExpense(null)}
-                  className="px-4 py-1.5 bg-slate-900 text-white rounded text-xs font-semibold hover:bg-slate-800 transition"
-                >
-                  Fermer
-                </button>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </ModuleGuard>
   );
