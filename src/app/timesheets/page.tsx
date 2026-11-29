@@ -12,6 +12,7 @@ import {
   KNOWN_BENIN_HOLIDAYS,
   getTimesheetApprover,
   canUserApproveTimesheet,
+  isSoleTimesheetValidator,
 } from '@/lib/timesheet-export';
 import { FISCAL_MONTHS, FISCAL_QUARTERS } from '@/lib/fiscal-weeks';
 import { getFiscalQuarterFromMonth } from '@/lib/monthly-report-export';
@@ -26,7 +27,6 @@ export default function TimesheetsPage() {
     monthlyReports,
     createOrUpdateTimesheet,
     submitTimesheet,
-    verifyTimesheet,
     validateTimesheet,
     rejectTimesheet,
     users,
@@ -83,11 +83,9 @@ export default function TimesheetsPage() {
   const [calendarComments, setCalendarComments] = useState<string>('');
   const [validationAlert, setValidationAlert] = useState<string>('');
 
-  const isDirection =
-    currentUser?.role === 'direction' ||
-    currentUser?.id === 'usr-dir' ||
-    currentUser?.is_super_admin === true;
-  const isSE = currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se' || isDirection;
+  const isValidator = isSoleTimesheetValidator(currentUser);
+  const isDirection = isValidator || currentUser?.is_super_admin === true;
+  const canViewAllStaff = isValidator || currentUser?.is_super_admin === true;
 
   const staffMembers = useMemo(
     () =>
@@ -99,26 +97,16 @@ export default function TimesheetsPage() {
 
   const canFilterByPersonnel = useMemo(() => {
     if (!currentUser) return false;
-    if (isDirection || currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se') {
-      return true;
-    }
-    return staffMembers.some(
-      u =>
-        u.id !== currentUser.id &&
-        canUserApproveTimesheet(currentUser.id, u.id, currentUser.role, users)
-    );
-  }, [currentUser, isDirection, staffMembers, users]);
+    return isValidator || currentUser?.is_super_admin === true;
+  }, [currentUser, isValidator]);
 
   const pendingReportsForMeCount = useMemo(() => {
-    if (!currentUser || !canFilterByPersonnel) return 0;
+    if (!currentUser || !isValidator) return 0;
     return (monthlyReports || []).filter(r => {
       if (!r || r.status !== 'SOUMIS' || r.expert_id === currentUser.id) return false;
-      return (
-        isSE ||
-        canUserApproveTimesheet(currentUser.id, r.expert_id, currentUser.role, users)
-      );
+      return true;
     }).length;
-  }, [monthlyReports, currentUser, canFilterByPersonnel, isSE, users]);
+  }, [monthlyReports, currentUser, isValidator]);
 
   // Extraction mois / année courants depuis `selectedMonthId`
   const [curYear, curMonth] = useMemo(() => {
@@ -130,39 +118,50 @@ export default function TimesheetsPage() {
     return FISCAL_MONTHS.find(m => m.id === selectedMonthId) || FISCAL_MONTHS[2];
   }, [selectedMonthId]);
 
-  // Feuilles de temps en attente directe de validation / visa par l'utilisateur connecté (CROSS-MONTH: tous les mois)
-  const pendingForMe = useMemo(() => {
+  // Portée visible : Dr Hope AKOHOUVI AMOU voit tout le personnel ; chaque agent voit ses propres feuilles
+  const accessibleTimesheets = useMemo(() => {
     if (!currentUser) return [];
-    return timesheets.filter(t => {
-      if (t.expert_id === currentUser.id) return false;
+    if (canViewAllStaff) return timesheets;
+    return timesheets.filter(t => t.expert_id === currentUser.id);
+  }, [timesheets, currentUser, canViewAllStaff]);
 
-      // 1. Visa S&E : Spécialiste S&E ou Direction si status === 'SOUMIS'
-      const isSEUser = currentUser.role === 'se_specialist' || currentUser.id === 'usr-se' || currentUser.role === 'direction';
-      const needsSEVisa = isSEUser && t.status === 'SOUMIS';
+  // Instances de validation : strictement Dr Hope AKOHOUVI AMOU pour tout le personnel
+  const pendingForMe = useMemo(() => {
+    if (!currentUser || !isValidator) return [];
+    return timesheets.filter(
+      t => t.status === 'SOUMIS' || t.status === 'VERIFIE_SE'
+    );
+  }, [timesheets, currentUser, isValidator]);
 
-      // 2. Approbation Superviseur hiérarchique désigné
-      const canApprove = canUserApproveTimesheet(currentUser.id, t.expert_id, currentUser.role, users);
-      const needsSupervisorApproval = canApprove && (t.status === 'VERIFIE_SE' || t.status === 'SOUMIS');
+  // Feuilles de l'agent connecté renvoyées à corriger
+  const myCorrectionsNeeded = useMemo(() => {
+    if (!currentUser) return [];
+    return timesheets.filter(
+      t => t.expert_id === currentUser.id && t.status === 'REJETE'
+    );
+  }, [timesheets, currentUser]);
 
-      return needsSEVisa || needsSupervisorApproval;
-    });
-  }, [timesheets, currentUser, users]);
-
-  // Basculement automatique vers l'onglet "A_VALIDER" au changement de profil ou au chargement initial
+  // Basculement automatique vers l'onglet adapté selon le profil (validateur vs personnel)
   const prevUserRef = useRef(currentUser?.id || '');
   useEffect(() => {
     const currentId = currentUser?.id || '';
     if (prevUserRef.current !== currentId) {
       prevUserRef.current = currentId;
-      if (pendingForMe.length > 0) {
+      if (isValidator && pendingForMe.length > 0) {
         setActiveTab('A_VALIDER');
+      } else if (!canViewAllStaff) {
+        setActiveTab('MES_TIMESHEETS');
+      } else {
+        setActiveTab('TOUS');
       }
     }
-  }, [currentUser?.id, pendingForMe.length]);
+  }, [currentUser?.id, isValidator, canViewAllStaff, pendingForMe.length]);
 
   useEffect(() => {
-    if (pendingForMe.length > 0) {
+    if (isValidator && pendingForMe.length > 0) {
       setActiveTab('A_VALIDER');
+    } else if (!canViewAllStaff) {
+      setActiveTab('MES_TIMESHEETS');
     }
   }, []); // Run on initial mount
 
@@ -176,27 +175,31 @@ export default function TimesheetsPage() {
         list = list.filter(t => t.period_month === curMonth && t.period_year === curYear);
       }
     } else if (activeTab === 'MES_TIMESHEETS') {
-      list = timesheets.filter(t => t.expert_id === (currentUser?.id || ''));
+      list = accessibleTimesheets.filter(t => t.expert_id === (currentUser?.id || ''));
       if (monthScope === 'CURRENT') {
         list = list.filter(t => t.period_month === curMonth && t.period_year === curYear);
       }
     } else if (activeTab === 'VALIDES') {
-      list = timesheets.filter(t => t.status === 'VALIDE_DIRECTION');
+      list = accessibleTimesheets.filter(t => t.status === 'VALIDE_DIRECTION');
       if (monthScope === 'CURRENT') {
         list = list.filter(t => t.period_month === curMonth && t.period_year === curYear);
       }
     } else {
       // TOUS
       list = monthScope === 'ALL'
-        ? timesheets
-        : timesheets.filter(t => t.period_month === curMonth && t.period_year === curYear);
+        ? accessibleTimesheets
+        : accessibleTimesheets.filter(t => t.period_month === curMonth && t.period_year === curYear);
     }
 
     return list.filter(t => {
       const matchQuarter =
         selectedQuarter === 'ALL' || getFiscalQuarterFromMonth(t.period_month) === selectedQuarter;
       const matchExpert = selectedExpert === 'ALL' || t.expert_id === selectedExpert;
-      const matchStatus = selectedStatus === 'ALL' || t.status === selectedStatus;
+      const matchStatus =
+        selectedStatus === 'ALL' ||
+        (selectedStatus === 'SOUMIS'
+          ? t.status === 'SOUMIS' || t.status === 'VERIFIE_SE'
+          : t.status === selectedStatus);
 
       const expertObj = users.find(u => u.id === t.expert_id);
       const matchSearch =
@@ -207,14 +210,16 @@ export default function TimesheetsPage() {
 
       return matchQuarter && matchExpert && matchStatus && matchSearch;
     });
-  }, [activeTab, pendingForMe, monthScope, timesheets, currentUser, curMonth, curYear, selectedQuarter, selectedExpert, selectedStatus, users, searchQuery]);
+  }, [activeTab, pendingForMe, monthScope, accessibleTimesheets, currentUser, curMonth, curYear, selectedQuarter, selectedExpert, selectedStatus, users, searchQuery]);
 
   // Indicateurs statistiques sur la vue actuelle
   const totalDeclared = filteredTimesheets.length;
   const validatedCount = filteredTimesheets.filter(t => t.status === 'VALIDE_DIRECTION').length;
-  const verifiedCount = filteredTimesheets.filter(t => t.status === 'VERIFIE_SE').length;
-  const pendingCount = filteredTimesheets.filter(t => t.status === 'SOUMIS').length;
-  const draftCount = filteredTimesheets.filter(t => t.status === 'BROUILLON' || t.status === 'REJETE').length;
+  const submittedCount = filteredTimesheets.filter(
+    t => t.status === 'SOUMIS' || t.status === 'VERIFIE_SE'
+  ).length;
+  const rejectedCount = filteredTimesheets.filter(t => t.status === 'REJETE').length;
+  const draftOnlyCount = filteredTimesheets.filter(t => t.status === 'BROUILLON').length;
   const totalDays = filteredTimesheets.reduce((s, t) => s + t.total_days_worked, 0);
 
   const handleSelectTab = (tab: 'A_VALIDER' | 'TOUS' | 'MES_TIMESHEETS' | 'VALIDES') => {
@@ -502,10 +507,17 @@ export default function TimesheetsPage() {
       total_hours_leave: calendarTotals.totalLeave,
       grand_total_hours: calendarTotals.grandTotalHours,
       daily_records: calendarDays,
-      status: andSubmit ? 'SOUMIS' : activeTimesheet ? activeTimesheet.status : 'BROUILLON',
+      status: andSubmit
+        ? 'SOUMIS'
+        : activeTimesheet?.status === 'REJETE'
+          ? 'REJETE'
+          : activeTimesheet
+            ? activeTimesheet.status
+            : 'BROUILLON',
       submission_date: andSubmit
         ? new Date().toISOString().substring(0, 10)
         : activeTimesheet?.submission_date,
+      rejection_reason: andSubmit ? undefined : activeTimesheet?.rejection_reason,
       comments: calendarComments,
       entries: [
         {
@@ -739,23 +751,22 @@ export default function TimesheetsPage() {
               </div>
             )}
 
-            {/* Filtre Circuit / Statut */}
+            {/* Filtre Statut */}
             {activeTab !== 'VALIDES' && activeTab !== 'A_VALIDER' && (
               <div>
                 <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Circuit / Statut
+                  Statut
                 </label>
                 <select
                   value={selectedStatus}
                   onChange={(e) => setSelectedStatus(e.target.value)}
                   className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800 outline-none focus:border-teal-700"
                 >
-                  <option value="ALL">Toutes les étapes</option>
+                  <option value="ALL">Tous les statuts</option>
                   <option value="BROUILLON">Brouillon</option>
-                  <option value="SOUMIS">Soumis (Attente approbation)</option>
-                  <option value="VERIFIE_SE">Visé S&amp;E</option>
-                  <option value="VALIDE_DIRECTION">Validé / Approuvé (Final)</option>
-                  <option value="REJETE">Rejeté / À corriger</option>
+                  <option value="SOUMIS">Soumis (En attente)</option>
+                  <option value="VALIDE_DIRECTION">Validé</option>
+                  <option value="REJETE">À corriger</option>
                 </select>
               </div>
             )}
@@ -786,8 +797,8 @@ export default function TimesheetsPage() {
           </div>
         </div>
 
-        {/* ALERTE HAUTE VISIBILITÉ POUR VALIDATIONS EN ATTENTE (affichée hors de l'onglet A_VALIDER pour éviter la redondance) */}
-        {pendingForMe.length > 0 && activeTab !== 'A_VALIDER' && (
+        {/* ALERTE POUR LE VALIDATEUR UNIQUE (Dr Hope AKOHOUVI AMOU) : INSTANCES EN ATTENTE */}
+        {isValidator && pendingForMe.length > 0 && activeTab !== 'A_VALIDER' && (
           <div className="bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/5 border-l-4 border-amber-600 rounded-r-lg p-4 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start space-x-3">
@@ -795,17 +806,17 @@ export default function TimesheetsPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="text-sm font-bold text-amber-950 uppercase tracking-wide">
-                      Action Requise : {pendingForMe.length} Feuille{pendingForMe.length > 1 ? 's' : ''} de Temps en Attente de Votre Validation
+                      Instances de validation : {pendingForMe.length} Feuille{pendingForMe.length > 1 ? 's' : ''} de Temps en Attente
                     </h4>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900 animate-pulse border border-amber-300">
-                      Prioritaire
+                      Validateur Unique
                     </span>
                   </div>
                   <p className="text-xs text-amber-900/90 mt-1">
-                    En tant que <strong>{currentUser?.title || 'Superviseur'}</strong>, vous avez des feuilles de temps soumises qui nécessitent votre visa S&E ou votre approbation hiérarchique.
+                    En tant que validateur unique (<strong>Dr Hope AKOHOUVI AMOU</strong>), vous pouvez valider chaque feuille soumise ou la renvoyer avec vos observations.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                    {pendingForMe.slice(0, 4).map(p => {
+                    {pendingForMe.slice(0, 5).map(p => {
                       const u = users.find(x => x.id === p.expert_id);
                       return (
                         <span key={p.id} className="text-[11px] px-2 py-0.5 rounded bg-white/90 border border-amber-300 text-amber-950 font-medium">
@@ -813,9 +824,9 @@ export default function TimesheetsPage() {
                         </span>
                       );
                     })}
-                    {pendingForMe.length > 4 && (
+                    {pendingForMe.length > 5 && (
                       <span className="text-[11px] text-amber-900 font-bold self-center">
-                        +{pendingForMe.length - 4} autre(s)
+                        +{pendingForMe.length - 5} autre(s)
                       </span>
                     )}
                   </div>
@@ -828,9 +839,48 @@ export default function TimesheetsPage() {
                 }}
                 className="px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold shadow-xs transition shrink-0 flex items-center space-x-1.5 self-start sm:self-auto"
               >
-                <span>Voir et Valider ({pendingForMe.length})</span>
+                <span>Voir les instances ({pendingForMe.length})</span>
                 <span>&rarr;</span>
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ALERTE POUR L'AGENT : FEUILLES RENVOYÉES À CORRIGER AVEC OBSERVATIONS */}
+        {myCorrectionsNeeded.length > 0 && (
+          <div className="bg-rose-50/90 border-l-4 border-rose-600 rounded-r-lg p-4 shadow-xs space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-sm font-bold text-rose-950 uppercase tracking-wide">
+                Action requise : {myCorrectionsNeeded.length} feuille{myCorrectionsNeeded.length > 1 ? 's' : ''} de temps à corriger
+              </h4>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-200 text-rose-950 border border-rose-300">
+                Observations du validateur
+              </span>
+            </div>
+            <div className="space-y-2">
+              {myCorrectionsNeeded.map(item => (
+                <div
+                  key={item.id}
+                  className="bg-white border border-rose-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <span className="font-bold text-rose-900 block">
+                      {item.month_name} &bull; Statut : À corriger
+                    </span>
+                    <p className="text-rose-800 mt-0.5">
+                      <strong>Observations de Dr Hope AKOHOUVI AMOU :</strong>{' '}
+                      {item.rejection_reason || 'Merci de vérifier et compléter votre feuille de temps avant nouvelle soumission.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCalendar(item, false)}
+                    className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold shadow-xs transition shrink-0 self-start sm:self-auto"
+                  >
+                    Corriger maintenant
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -838,41 +888,45 @@ export default function TimesheetsPage() {
         {/* BARRE D'ONGLETS PRINCIPALE & SCOPE MENSUEL */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => handleSelectTab('A_VALIDER')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-2 ${
-                activeTab === 'A_VALIDER'
-                  ? 'bg-amber-700 text-white shadow-xs'
-                  : pendingForMe.length > 0
-                  ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              <span>⏳ En Attente de Ma Validation</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                activeTab === 'A_VALIDER'
-                  ? 'bg-white text-amber-800'
-                  : pendingForMe.length > 0
-                  ? 'bg-amber-600 text-white animate-pulse'
-                  : 'bg-slate-200 text-slate-700'
-              }`}>
-                {pendingForMe.length}
-              </span>
-            </button>
+            {isValidator && (
+              <button
+                onClick={() => handleSelectTab('A_VALIDER')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-2 ${
+                  activeTab === 'A_VALIDER'
+                    ? 'bg-amber-700 text-white shadow-xs'
+                    : pendingForMe.length > 0
+                    ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <span>⏳ Instances de Validation</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeTab === 'A_VALIDER'
+                    ? 'bg-white text-amber-800'
+                    : pendingForMe.length > 0
+                    ? 'bg-amber-600 text-white animate-pulse'
+                    : 'bg-slate-200 text-slate-700'
+                }`}>
+                  {pendingForMe.length}
+                </span>
+              </button>
+            )}
 
-            <button
-              onClick={() => handleSelectTab('TOUS')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
-                activeTab === 'TOUS'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              <span> Toutes les Feuilles</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
-                {timesheets.length}
-              </span>
-            </button>
+            {canViewAllStaff && (
+              <button
+                onClick={() => handleSelectTab('TOUS')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+                  activeTab === 'TOUS'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <span>Toutes les Feuilles</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
+                  {accessibleTimesheets.length}
+                </span>
+              </button>
+            )}
 
             <button
               onClick={() => handleSelectTab('MES_TIMESHEETS')}
@@ -882,9 +936,14 @@ export default function TimesheetsPage() {
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
             >
-              <span> Mes Feuilles</span>
+              <span>Mes Feuilles</span>
+              {myCorrectionsNeeded.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                  {myCorrectionsNeeded.length} à corriger
+                </span>
+              )}
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
-                {timesheets.filter(t => t.expert_id === (currentUser?.id || '')).length}
+                {accessibleTimesheets.filter(t => t.expert_id === (currentUser?.id || '')).length}
               </span>
             </button>
 
@@ -896,9 +955,9 @@ export default function TimesheetsPage() {
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
             >
-              <span> Validées / Scellées</span>
+              <span>Validées</span>
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
-                {timesheets.filter(t => t.status === 'VALIDE_DIRECTION').length}
+                {accessibleTimesheets.filter(t => t.status === 'VALIDE_DIRECTION').length}
               </span>
             </button>
           </div>
@@ -944,60 +1003,63 @@ export default function TimesheetsPage() {
           </div>
 
           <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Validés Direction</p>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Validés</p>
             <div className="flex items-baseline justify-between mt-1">
               <h3 className="text-2xl font-bold text-emerald-700">{validatedCount}</h3>
               <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                Prêt Audit
+                Validé
               </span>
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
-              Scellés pour paiement bailleur AFGHS/PSI
+              Approuvés par Dr Hope AKOHOUVI AMOU
             </p>
           </div>
 
           <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Visés Suivi-Évaluation</p>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Soumis (En attente)</p>
             <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-2xl font-bold text-indigo-800">{verifiedCount}</h3>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                Attente Direction
+              <h3 className="text-2xl font-bold text-blue-700">{submittedCount}</h3>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                Soumis
               </span>
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
-              Contrôle de conformité documentaire effectué
+              En attente de validation Direction
             </p>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">En attente / Brouillon</p>
+          <div className={`bg-white p-4 rounded-lg border shadow-xs ${
+            rejectedCount > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-slate-200'
+          }`}>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">À corriger / Brouillon</p>
             <div className="flex items-baseline justify-between mt-1">
-              <h3 className={`text-2xl font-bold ${pendingCount + draftCount > 0 ? 'text-amber-700' : 'text-slate-700'}`}>
-                {pendingCount + draftCount}
+              <h3 className={`text-2xl font-bold ${
+                rejectedCount > 0 ? 'text-rose-700' : draftOnlyCount > 0 ? 'text-amber-700' : 'text-slate-700'
+              }`}>
+                {rejectedCount + draftOnlyCount}
               </h3>
               <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                pendingCount > 0 ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200'
+                rejectedCount > 0
+                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                  : 'bg-slate-100 text-slate-700 border-slate-200'
               }`}>
-                {pendingCount} soumis / {draftCount} brouillon
+                {rejectedCount} à corriger / {draftOnlyCount} brouillon
               </span>
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
-              Nécessite action de l’expert ou du S&E
+              À compléter ou corriger puis soumettre
             </p>
           </div>
         </div>
 
-        {/* LISTE DES TIMESHEETS AVEC BOUTONS CONFORMES À L'EXEMPLAIRE */}
+        {/* LISTE DES TIMESHEETS */}
         <div className="space-y-4">
           {filteredTimesheets.length === 0 ? (
             activeTab === 'A_VALIDER' ? (
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-10 text-center space-y-2">
-                <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl font-bold">
-                  
-                </div>
                 <h4 className="text-sm font-bold text-emerald-950">Toutes les validations sont à jour !</h4>
                 <p className="text-xs text-emerald-800/80 max-w-md mx-auto">
-                  Aucune feuille de temps n’attend actuellement votre visa ou approbation hiérarchique.
+                  Aucune feuille de temps n’est actuellement en instance de validation.
                 </p>
               </div>
             ) : (
@@ -1016,12 +1078,9 @@ export default function TimesheetsPage() {
               const expert = users.find(u => u.id === ts.expert_id);
               const isAuthor = (currentUser?.id || '') === ts.expert_id;
               const approver = getTimesheetApprover(ts.expert_id, users);
-              const canApprove = currentUser ? canUserApproveTimesheet(currentUser.id, ts.expert_id, currentUser.role, users) : false;
-              const isPendingApproval = ts.status === 'SOUMIS' || ts.status === 'VERIFIE_SE';
-              const isSEUser = currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se' || currentUser?.role === 'direction';
-              const needsMySEVisa = isSEUser && ts.status === 'SOUMIS' && !isAuthor;
-              const needsMySupervisorApproval = canApprove && isPendingApproval && !isAuthor;
-              const isPendingForMe = needsMySEVisa || needsMySupervisorApproval;
+              const isPendingValidation = ts.status === 'SOUMIS' || ts.status === 'VERIFIE_SE';
+              const isSubmitted = isPendingValidation;
+              const isPendingForMe = isValidator && isPendingValidation;
 
               const b09H = ts.total_hours_b09 ?? ts.entries.find(e => e.category === 'B09_ESIGL')?.hours_worked ?? 0;
               const b13H = ts.total_hours_b13 ?? ts.entries.find(e => e.category === 'B13_QUANTIFICATION')?.hours_worked ?? 0;
@@ -1033,30 +1092,30 @@ export default function TimesheetsPage() {
                 <div
                   key={ts.id}
                   className={`bg-white rounded-lg border shadow-xs p-5 space-y-4 hover:border-slate-300 transition ${
-                    isPendingForMe ? 'border-amber-400 ring-1 ring-amber-300' : 'border-slate-200'
+                    ts.status === 'REJETE' && isAuthor
+                      ? 'border-rose-400 ring-1 ring-rose-300'
+                      : isPendingForMe
+                      ? 'border-amber-400 ring-1 ring-amber-300'
+                      : 'border-slate-200'
                   }`}
                 >
-                  {/* Alerte action requise pour l'utilisateur connecté */}
+                  {/* Alerte action requise pour le Validateur Unique (Dr Hope AKOHOUVI AMOU) */}
                   {isPendingForMe && (
                     <div className="bg-gradient-to-r from-amber-50 to-amber-100/70 border border-amber-300 rounded-md p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                       <div className="flex items-center space-x-2">
-                        <span className="text-amber-700 text-sm font-bold">️</span>
+                        <span className="text-amber-700 text-sm font-bold">⏳</span>
                         <div>
                           <span className="text-amber-950 font-bold block">
-                            Votre action est requise pour cette feuille de temps :
+                            Instance de validation : cette feuille attend votre décision
                           </span>
                           <span className="text-amber-900 text-[11px]">
-                            {needsMySEVisa && needsMySupervisorApproval
-                              ? 'Visa S&E (conformité) et Approbation hiérarchique attendus de votre part.'
-                              : needsMySEVisa
-                              ? 'Visa S&E requis : vérifiez la conformité des heures déclarées par rapport aux activités du Work Plan.'
-                              : `Approbation requise en tant que superviseur hiérarchique désigné (${approver.name}).`}
+                            Validez si les heures déclarées sont conformes, ou renvoyez avec vos observations à {expert?.full_name || 'l’agent'}.
                           </span>
                         </div>
                       </div>
                       <div className="flex items-center space-x-2 shrink-0">
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900 border border-amber-300 animate-pulse">
-                          Action Requise
+                          À valider
                         </span>
                       </div>
                     </div>
@@ -1075,10 +1134,10 @@ export default function TimesheetsPage() {
                         <p className="text-[11px] text-slate-500">
                           {expert?.title} &bull; <span className="font-medium text-slate-700">{ts.month_name}</span> &bull; Base : {expert?.base_location || 'Cotonou'}
                         </p>
-                        {/* Superviseur habilité pour ce profil */}
+                        {/* Validateur unique pour tout le personnel */}
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           <span className="text-[10px] text-slate-400 font-semibold">
-                            Approbateur désigné :
+                            Validateur :
                           </span>
                           <span className="px-2 py-0.2 rounded text-[10px] font-bold bg-teal-50 text-teal-900 border border-teal-200">
                             {approver.name}
@@ -1097,24 +1156,26 @@ export default function TimesheetsPage() {
 
                       <span className={`px-2.5 py-1 rounded text-xs font-bold border ${
                         ts.status === 'VALIDE_DIRECTION' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
-                        ts.status === 'VERIFIE_SE' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' :
-                        ts.status === 'SOUMIS' ? 'bg-blue-50 text-blue-800 border-blue-200' :
-                        ts.status === 'REJETE' ? 'bg-rose-50 text-rose-800 border-rose-200' :
+                        isSubmitted ? 'bg-blue-50 text-blue-800 border-blue-200' :
+                        ts.status === 'REJETE' ? 'bg-rose-50 text-rose-800 border-rose-300' :
                         'bg-slate-100 text-slate-700 border-slate-200'
                       }`}>
-                        {ts.status === 'VALIDE_DIRECTION' ? 'Validé / Approuvé' :
-                         ts.status === 'VERIFIE_SE' ? 'Visé par le S&E' :
-                         ts.status === 'SOUMIS' ? 'Soumis (Attente Approbation)' :
-                         ts.status === 'REJETE' ? 'Rejeté / À corriger' : 'Brouillon'}
+                        {ts.status === 'VALIDE_DIRECTION' ? 'Validé' :
+                         isSubmitted ? 'Soumis' :
+                         ts.status === 'REJETE' ? 'À corriger' : 'Brouillon'}
                       </span>
                     </div>
                   </div>
 
-                  {/* Motif de rejet si rejeté */}
-                  {ts.status === 'REJETE' && ts.rejection_reason && (
-                    <div className="p-3 bg-rose-50 border border-rose-200 rounded text-xs text-rose-800">
-                      <span className="font-bold block uppercase text-[10px]">Motif du rejet / Corrections demandées :</span>
-                      {ts.rejection_reason}
+                  {/* Observations du validateur / Corrections à apporter */}
+                  {ts.status === 'REJETE' && (
+                    <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-lg text-xs text-rose-900 space-y-1">
+                      <span className="font-bold block uppercase text-[10px] tracking-wider text-rose-800">
+                        Observations de {approver.name} — Corrections à apporter :
+                      </span>
+                      <p className="font-medium leading-relaxed">
+                        {ts.rejection_reason || 'Des ajustements ont été demandés par le validateur. Veuillez corriger votre feuille de temps puis la resoumettre.'}
+                      </p>
                     </div>
                   )}
 
@@ -1155,14 +1216,9 @@ export default function TimesheetsPage() {
                       <div>
                         <span className="font-semibold text-slate-700">Soumis le :</span> {ts.submission_date || 'Non soumis'}
                       </div>
-                      {ts.verified_by && (
-                        <div>
-                          <span className="font-semibold text-slate-700">Visa S&E :</span> {ts.verified_by} ({ts.verification_date})
-                        </div>
-                      )}
                       {ts.validated_by && (
                         <div>
-                          <span className="font-semibold text-slate-700">Approuvé par :</span> {ts.validated_by} ({ts.validation_date})
+                          <span className="font-semibold text-slate-700">Validé par :</span> {ts.validated_by} ({ts.validation_date})
                         </div>
                       )}
                     </div>
@@ -1195,53 +1251,46 @@ export default function TimesheetsPage() {
                         <span>PDF Officiel</span>
                       </button>
 
-                      {/* Modifier (si Brouillon ou Rejeté) */}
+                      {/* Modifier / Corriger (si Brouillon ou À corriger) */}
                       {(isAuthor || isDirection) && (ts.status === 'BROUILLON' || ts.status === 'REJETE') && (
                         <button
                           onClick={() => handleOpenCalendar(ts, false)}
-                          className="px-2.5 py-1 text-slate-700 hover:text-slate-900 border border-slate-300 rounded text-xs font-bold transition"
+                          className={`px-2.5 py-1 rounded text-xs font-bold transition border ${
+                            ts.status === 'REJETE'
+                              ? 'text-rose-800 bg-rose-50 border-rose-300 hover:bg-rose-100'
+                              : 'text-slate-700 hover:text-slate-900 border-slate-300'
+                          }`}
                         >
-                          Modifier
+                          {ts.status === 'REJETE' ? 'Corriger' : 'Modifier'}
                         </button>
                       )}
 
-                      {/* Soumettre */}
+                      {/* Soumettre / Resoumettre */}
                       {(isAuthor || isDirection) && (ts.status === 'BROUILLON' || ts.status === 'REJETE') && (
                         <button
                           onClick={() => submitTimesheet(ts.id)}
                           className="px-3 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-xs font-bold transition"
                         >
-                          Soumettre
+                          {ts.status === 'REJETE' ? 'Resoumettre' : 'Soumettre'}
                         </button>
                       )}
 
-                      {/* Visa S&E */}
-                      {isSE && ts.status === 'SOUMIS' && (
-                        <button
-                          onClick={() => verifyTimesheet(ts.id, currentUser?.full_name || 'Direction')}
-                          className="px-3 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded text-xs font-bold transition"
-                          title="Apposer le visa de conformité documentaire S&E"
-                        >
-                          Apposer Visa S&E
-                        </button>
-                      )}
-
-                      {/* Approbation par le Superviseur Habilité ou la Direction */}
-                      {canApprove && isPendingApproval && (
+                      {/* Validation ou Renvoi avec observations par le Validateur Unique (Dr Hope AKOHOUVI AMOU) */}
+                      {isValidator && isPendingValidation && (
                         <>
                           <button
-                            onClick={() => validateTimesheet(ts.id, currentUser?.full_name || 'Superviseur')}
+                            onClick={() => validateTimesheet(ts.id, currentUser?.full_name || 'Dr Hope AKOHOUVI AMOU')}
                             className="px-3.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
-                            title={`Approuver la feuille de temps de ${expert?.full_name}`}
+                            title={`Valider la feuille de temps de ${expert?.full_name}`}
                           >
-                            <span>Approuver ({approver.name})</span>
+                            <span>Valider</span>
                           </button>
                           <button
                             onClick={() => handleOpenReject(ts)}
                             className="px-2.5 py-1 text-rose-700 hover:bg-rose-50 border border-rose-200 rounded text-xs font-bold transition"
-                            title="Demander des corrections à l'expert"
+                            title="Saisir des observations et renvoyer à corriger"
                           >
-                            Demander Correction
+                            Renvoyer à corriger
                           </button>
                         </>
                       )}
@@ -1313,6 +1362,16 @@ export default function TimesheetsPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Rappel des observations si feuille renvoyée à corriger */}
+              {activeTimesheet?.status === 'REJETE' && activeTimesheet?.rejection_reason && (
+                <div className="bg-rose-50 border-b border-rose-200 px-4 py-3 text-xs text-rose-900 shrink-0">
+                  <span className="font-bold uppercase text-[10px] tracking-wider text-rose-800 block">
+                    Observations de Dr Hope AKOHOUVI AMOU — Corrections à apporter :
+                  </span>
+                  <p className="font-medium mt-0.5">{activeTimesheet.rejection_reason}</p>
+                </div>
+              )}
 
               {/* Barre de synthèse & Raccourcis de pré-remplissage */}
               <div className="bg-slate-50 border-b border-slate-200 p-4 shrink-0 space-y-3">
@@ -1822,7 +1881,9 @@ export default function TimesheetsPage() {
                           onClick={() => handleSaveTimesheet(true)}
                           className="px-4 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition"
                         >
-                          Soumettre pour Visa S&E
+                          {activeTimesheet?.status === 'REJETE'
+                            ? 'Resoumettre pour Validation'
+                            : 'Soumettre pour Validation'}
                         </button>
                       </>
                     )}
@@ -1833,12 +1894,12 @@ export default function TimesheetsPage() {
           </div>
         )}
 
-        {/* MODAL: MOTIF DE REJET */}
+        {/* MODAL: OBSERVATIONS & RENVOI À CORRIGER */}
         {rejectModalOpen && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-lg shadow-xl border border-slate-300 w-full max-w-md">
               <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 rounded-t-lg">
-                <h3 className="font-bold text-xs uppercase tracking-wide text-slate-900">Demander une correction / Rejeter</h3>
+                <h3 className="font-bold text-xs uppercase tracking-wide text-slate-900">Observations &amp; Renvoi à corriger</h3>
                 <button
                   onClick={() => setRejectModalOpen(false)}
                   className="text-slate-500 hover:text-slate-800 text-xs font-bold"
@@ -1849,15 +1910,15 @@ export default function TimesheetsPage() {
 
               <form onSubmit={handleConfirmReject} className="p-5 space-y-3 text-xs">
                 <p className="text-slate-600">
-                  Veuillez indiquer les anomalies constatées ou les corrections attendues avant nouvelle soumission :
+                  Saisissez vos observations et les corrections attendues. L&apos;intéressé(e) verra directement ce message ainsi que le statut <strong>À corriger</strong> :
                 </p>
                 <textarea
                   required
                   rows={3}
-                  placeholder=""
+                  placeholder="Ex. : Merci de préciser la répartition B09 / B13 du 12 au 15 et de compléter les activités..."
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
-                  className="w-full border border-slate-200 rounded p-2 outline-none focus:border-red-600"
+                  className="w-full border border-slate-300 rounded p-2.5 outline-none focus:border-rose-600"
                 />
 
                 <div className="pt-3 border-t border-slate-100 flex justify-end space-x-2">
@@ -1872,7 +1933,7 @@ export default function TimesheetsPage() {
                     type="submit"
                     className="px-4 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded font-semibold"
                   >
-                    Confirmer le Rejet
+                    Renvoyer à l&apos;intéressé (À corriger)
                   </button>
                 </div>
               </form>

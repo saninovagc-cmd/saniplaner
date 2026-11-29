@@ -2041,7 +2041,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimesheets(prev => {
       const updated = prev.map(t => {
         if (t.id === id) {
-          const item = { ...t, status: 'SOUMIS' as const, submission_date: today };
+          const item = {
+            ...t,
+            status: 'SOUMIS' as const,
+            submission_date: today,
+            rejection_reason: undefined,
+          };
           syncTimesheetToCloud(item);
           return item;
         }
@@ -2084,7 +2089,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const item = {
             ...t,
             status: 'VALIDE_DIRECTION' as const,
-            validated_by: validatorName,
+            validated_by: validatorName || 'Dr Hope AKOHOUVI AMOU',
             validation_date: today,
             rejection_reason: undefined,
           };
@@ -2107,6 +2112,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ...t,
             status: 'REJETE' as const,
             rejection_reason: reason,
+            validated_by: undefined,
+            validation_date: undefined,
           };
           syncTimesheetToCloud(item);
           return item;
@@ -2116,7 +2123,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveTimesheetsState(updated);
       return updated;
     });
-    addAuditLog('REJET_TIMESHEET', 'TIMESHEETS', `${id} (Raison: ${reason})`);
+    addAuditLog('REJET_TIMESHEET', 'TIMESHEETS', `${id} (Observations: ${reason})`);
   };
 
   // --- RAPPORTS MENSUELS D'ACTIVITÉS INDIVIDUELS ---

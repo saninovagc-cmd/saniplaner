@@ -107,95 +107,39 @@ export function generateInitialMonthDays(year: number, month: number): Timesheet
 }
 
 /**
- * RÈGLE D'APPROBATION HIÉRARCHIQUE DES TIMESHEETS :
- * 1. Dr Abadji ADAHIN approuve les timesheets des 3 RSCO (Mohamed DJERIWO, KOUAGOU Soumari, IMOROU T. Arafath).
- * 2. Mylène ADIGOUN approuve le timesheet de Valentin TOSSE.
- * 3. Dr Hope AKOHOUVI AMOU approuve les timesheets de Mylène ADIGOUN, Nicolas AMEGAN et Dr Abadji ADAHIN.
- * 4. Dr Hope AKOHOUVI AMOU valide pour la Direction du Projet.
+ * RÈGLE D'APPROBATION DES TIMESHEETS :
+ * Validateur unique pour tout le personnel : Dr Hope AKOHOUVI AMOU (Direction du Projet / usr-dir).
  */
+export function isSoleTimesheetValidator(
+  user?: { id?: string; role?: string } | null
+): boolean {
+  if (!user) return false;
+  return user.id === 'usr-dir' || user.role === 'direction';
+}
+
 export function getTimesheetApprover(
-  expertId: string,
+  _expertId: string,
   users?: User[]
 ): { id: string; name: string; title: string } {
-  // 1. Les RSCOs sont supervisés et approuvés par Dr Abadji ADAHIN / DANHIN (usr-cs)
-  if (['usr-rsco-1', 'usr-rsco-2', 'usr-rsco-3'].includes(expertId)) {
-    const u = users?.find(x => x.id === 'usr-cs');
-    return {
-      id: 'usr-cs',
-      name: u?.full_name || 'Dr Abadji T. Edith DANHIN (ADAHIN)',
-      title: u?.title || 'Spécialiste FASP (Quantification & Approvisionnements)',
-    };
-  }
-
-  // 2. Valentin TOSSE (usr-sis-2) est supervisé et approuvé par Mylène ADIGOUN (usr-sis-1)
-  if (expertId === 'usr-sis-2') {
-    const u = users?.find(x => x.id === 'usr-sis-1');
-    return {
-      id: 'usr-sis-1',
-      name: u?.full_name || 'Mylène ADIGOUN',
-      title: u?.title || 'Spécialiste Systèmes d’Information Sanitaire (eSIGL)',
-    };
-  }
-
-  // 3. Mylène ADIGOUN (usr-sis-1) et Nicolas AMEGAN (usr-se) sont supervisés et approuvés par Dr Hope AKOHOUVI (usr-dir)
-  if (expertId === 'usr-sis-1' || expertId === 'usr-se') {
-    const u = users?.find(x => x.id === 'usr-dir');
-    return {
-      id: 'usr-dir',
-      name: u?.full_name || 'Dr Hope AKOHOUVI AMOU',
-      title: u?.title || 'Direction & Relations Institutionnelles',
-    };
-  }
-
-  // 4. Dr Abadji DANHIN / ADAHIN (usr-cs) est supervisée et approuvée par Dr Hope AKOHOUVI (usr-dir)
-  if (expertId === 'usr-cs') {
-    const u = users?.find(x => x.id === 'usr-dir');
-    return {
-      id: 'usr-dir',
-      name: u?.full_name || 'Dr Hope AKOHOUVI AMOU',
-      title: u?.title || 'Direction & Relations Institutionnelles',
-    };
-  }
-
-  // 5. Dr Hope AKOHOUVI (usr-dir) est la Direction du Projet SaniNova
-  if (expertId === 'usr-dir') {
-    const u = users?.find(x => x.id === 'usr-dir');
-    return {
-      id: 'usr-dir',
-      name: u?.full_name || 'Dr Hope AKOHOUVI AMOU',
-      title: u?.title || 'Direction du Projet (SaniNova)',
-    };
-  }
-
-  // Fallback Direction
+  const u = users?.find(x => x.id === 'usr-dir' || x.role === 'direction');
   return {
-    id: 'usr-dir',
-    name: 'Dr Hope AKOHOUVI AMOU',
-    title: 'Direction du Projet',
+    id: u?.id || 'usr-dir',
+    name: u?.full_name || 'Dr Hope AKOHOUVI AMOU',
+    title: u?.title || 'Direction du Projet (Validateur Unique)',
   };
 }
 
 /**
- * Vérifie si l'utilisateur actuellement connecté est habilité à approuver la fiche de temps donnée
+ * Vérifie si l'utilisateur actuellement connecté est habilité à valider la fiche de temps donnée.
+ * Seul Dr Hope AKOHOUVI AMOU (usr-dir / direction) est validateur pour tout le personnel.
  */
 export function canUserApproveTimesheet(
   currentUserId: string,
-  timesheetExpertId: string,
+  _timesheetExpertId: string,
   currentUserRole?: string,
-  users?: User[]
+  _users?: User[]
 ): boolean {
-  // On ne peut pas approuver sa propre fiche de temps
-  if (currentUserId === timesheetExpertId) return false;
-
-  const approver = getTimesheetApprover(timesheetExpertId, users);
-
-  // 1. Est le superviseur direct désigné
-  if (currentUserId === approver.id) return true;
-
-  // 2. Est la Direction Générale (supervision hiérarchique globale)
-  if (currentUserRole === 'direction') return true;
-
-  return false;
+  return isSoleTimesheetValidator({ id: currentUserId, role: currentUserRole });
 }
 
 /**
@@ -612,36 +556,33 @@ export function exportTechnicalTimesheetToPdf(
     : 'Aucun jour férié particulier sur cette période.';
   doc.text(notesText, 55, finalY);
 
-  // Bloc de signatures (Certification, Employé, S&E, Direction)
+  // Bloc de signatures (Employé & Validateur Unique Direction)
   const signY = finalY + 8;
-  doc.rect(10, signY, 88, 30);
+  doc.rect(10, signY, 135, 30);
+  doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('Signature de l’Employé :', 12, signY + 5);
+  doc.text('Signature de l’Employé :', 13, signY + 6);
   doc.setFont('helvetica', 'normal');
-  doc.text(expert?.full_name || '', 12, signY + 11);
-  doc.text(`Date : ${timesheet.submission_date || 'Non soumis'}`, 12, signY + 16);
-  doc.setFontSize(6);
-  doc.text('"Je certifie sincère et conforme le temps déclaré"', 12, signY + 22);
+  doc.text(expert?.full_name || '', 13, signY + 12);
+  doc.text(`Date de soumission : ${timesheet.submission_date || 'Non soumis'}`, 13, signY + 18);
+  doc.setFontSize(6.5);
+  doc.text('"Je certifie sincère et conforme le temps déclaré"', 13, signY + 24);
 
-  doc.rect(104, signY, 88, 30);
-  doc.setFontSize(7);
+  doc.rect(152, signY, 135, 30);
+  doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('Visa Suivi & Évaluation (S&E) :', 106, signY + 5);
+  doc.text('Validation — Direction du Projet (Validateur Unique) :', 155, signY + 6);
   doc.setFont('helvetica', 'normal');
-  doc.text(timesheet.verified_by || 'En attente de visa', 106, signY + 11);
-  doc.text(`Date : ${timesheet.verification_date || '-'}`, 106, signY + 16);
-  doc.setFontSize(6);
-  doc.text(timesheet.verified_by ? 'Statut : Conforme et vérifié' : 'Statut : Non vérifié', 106, signY + 22);
-
-  doc.rect(198, signY, 89, 30);
-  doc.setFontSize(7);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Approbation Superviseur / Direction :', 200, signY + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(timesheet.validated_by || effectiveSupervisor, 200, signY + 11);
-  doc.text(`Date : ${timesheet.validation_date || '-'}`, 200, signY + 16);
-  doc.setFontSize(6);
-  doc.text(timesheet.validated_by ? 'Statut : BON POUR PAIEMENT & AUDIT' : 'Statut : En attente d’approbation', 200, signY + 22);
+  doc.text(timesheet.validated_by || effectiveSupervisor, 155, signY + 12);
+  doc.text(`Date de validation : ${timesheet.validation_date || '-'}`, 155, signY + 18);
+  doc.setFontSize(6.5);
+  doc.text(
+    timesheet.validated_by
+      ? 'Statut : VALIDÉ — BON POUR PAIEMENT & AUDIT'
+      : 'Statut : En attente de validation',
+    155,
+    signY + 24
+  );
 
   // Pied de page
   doc.setFontSize(6.5);

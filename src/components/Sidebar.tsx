@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
-import { canUserApproveTimesheet } from '@/lib/timesheet-export';
+import { canUserApproveTimesheet, isSoleTimesheetValidator } from '@/lib/timesheet-export';
 
 interface NavItemDef {
   id: string;
@@ -36,17 +36,14 @@ export default function Sidebar() {
   const pathname = usePathname();
   const { currentUser, mobileSidebarOpen, setMobileSidebarOpen, timesheets, monthlyReports, users } = useApp();
 
-  // Calcul du nombre de feuilles de temps & rapports mensuels nécessitant la validation de l'utilisateur connecté
+  // Calcul des instances à valider (Dr Hope AKOHOUVI AMOU uniquement pour les timesheets) et corrections à apporter
   const pendingTimesheetsCount = useMemo(() => {
     if (!currentUser || !Array.isArray(timesheets)) return 0;
+    const isValidator = isSoleTimesheetValidator(currentUser);
+    const pendingSheets = isValidator
+      ? timesheets.filter(t => t && (t.status === 'SOUMIS' || t.status === 'VERIFIE_SE')).length
+      : 0;
     const isSE = currentUser?.role === 'se_specialist' || currentUser?.id === 'usr-se' || currentUser?.role === 'direction';
-    const pendingSheets = timesheets.filter(t => {
-      if (!t || !t.expert_id || t.expert_id === currentUser?.id) return false;
-      const needsSEVisa = isSE && t.status === 'SOUMIS';
-      const canApprove = canUserApproveTimesheet(currentUser?.id || '', t.expert_id, currentUser?.role || '', users || []);
-      const needsSupervisorApproval = canApprove && (t.status === 'VERIFIE_SE' || t.status === 'SOUMIS');
-      return needsSEVisa || needsSupervisorApproval;
-    }).length;
     const pendingReps = (monthlyReports || []).filter(r => {
       if (!r || !r.expert_id || r.expert_id === currentUser?.id || r.status !== 'SOUMIS') return false;
       const canApprove = canUserApproveTimesheet(currentUser?.id || '', r.expert_id, currentUser?.role || '', users || []);
@@ -54,6 +51,13 @@ export default function Sidebar() {
     }).length;
     return pendingSheets + pendingReps;
   }, [timesheets, monthlyReports, currentUser, users]);
+
+  const myTimesheetCorrectionsCount = useMemo(() => {
+    if (!currentUser || !Array.isArray(timesheets)) return 0;
+    return timesheets.filter(
+      t => t && t.expert_id === currentUser.id && t.status === 'REJETE'
+    ).length;
+  }, [timesheets, currentUser]);
 
   // Filter modules based on user's authorized modules
   const visibleItems = NAV_ITEMS.filter((item) => {
@@ -95,8 +99,12 @@ export default function Sidebar() {
                 <span className="truncate">{item.label}</span>
               </div>
               {item.id === 'timesheets' && pendingTimesheetsCount > 0 ? (
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500 text-slate-950 animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${pendingTimesheetsCount} élément(s) (timesheets & rapports) en attente de votre validation`}>
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-500 text-slate-950 animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${pendingTimesheetsCount} instance(s) en attente de votre validation`}>
                   <span>{pendingTimesheetsCount} à valider</span>
+                </span>
+              ) : item.id === 'timesheets' && myTimesheetCorrectionsCount > 0 ? (
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-rose-500 text-white animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${myTimesheetCorrectionsCount} feuille(s) de temps renvoyée(s) à corriger`}>
+                  <span>{myTimesheetCorrectionsCount} à corriger</span>
                 </span>
               ) : item.badge ? (
                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ml-1.5 ${
