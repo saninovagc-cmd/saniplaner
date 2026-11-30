@@ -13,6 +13,7 @@ import {
   getTimesheetApprover,
   canUserApproveTimesheet,
   isSoleTimesheetValidator,
+  sanitizeConsultantDays,
 } from '@/lib/timesheet-export';
 import { FISCAL_MONTHS, FISCAL_QUARTERS } from '@/lib/fiscal-weeks';
 import { getFiscalQuarterFromMonth } from '@/lib/monthly-report-export';
@@ -270,10 +271,11 @@ export default function TimesheetsPage() {
       setCalendarMonthId(monthStr);
       setCalendarComments(resolvedExisting.comments || '');
 
-      loadedDays =
+      loadedDays = sanitizeConsultantDays(
         resolvedExisting.daily_records && resolvedExisting.daily_records.length > 0
           ? resolvedExisting.daily_records
-          : generateInitialMonthDays(resolvedExisting.period_year, resolvedExisting.period_month, true);
+          : generateInitialMonthDays(resolvedExisting.period_year, resolvedExisting.period_month, true)
+      );
       setCalendarDays(loadedDays);
     } else {
       setActiveTimesheet(null);
@@ -302,10 +304,11 @@ export default function TimesheetsPage() {
     if (existingForNewMonth) {
       setActiveTimesheet(existingForNewMonth);
       setCalendarComments(existingForNewMonth.comments || '');
-      loadedDays =
+      loadedDays = sanitizeConsultantDays(
         existingForNewMonth.daily_records && existingForNewMonth.daily_records.length > 0
           ? existingForNewMonth.daily_records
-          : generateInitialMonthDays(y, m, true);
+          : generateInitialMonthDays(y, m, true)
+      );
     } else {
       setActiveTimesheet(null);
       setCalendarComments('');
@@ -367,14 +370,23 @@ export default function TimesheetsPage() {
 
   // ----------------------------------------------------
   // ÉDITION DU JOUR SÉLECTIONNÉ (VENTILATION PAR ACTIVITÉ BUDGÉTAIRE, MAX 8H STRICT)
+  // Contrat consultant : week-ends et jours fériés non payés et bloqués à 0h
   // ----------------------------------------------------
   const handleUpdateDayActivityHours = (activityCode: string, rawVal: number) => {
-    if (isViewOnly || !activeDayRecord) return;
+    if (
+      isViewOnly ||
+      !activeDayRecord ||
+      activeDayRecord.is_weekend ||
+      activeDayRecord.type === 'HOLIDAY'
+    ) {
+      return;
+    }
     const requested = Math.max(0, isNaN(rawVal) ? 0 : Math.round(rawVal * 2) / 2);
 
     setCalendarDays(prev => {
       const copy = [...prev];
       const day = { ...copy[selectedDayIndex] };
+      if (day.is_weekend || day.type === 'HOLIDAY') return prev;
       const nextActHours: Record<string, number> = { ...(day.activity_hours || {}) };
 
       const otherSum = Object.entries(nextActHours).reduce(
@@ -408,6 +420,8 @@ export default function TimesheetsPage() {
 
   const handleSetDayType = (type: TimesheetDayType) => {
     if (isViewOnly || !activeDayRecord) return;
+    // En contrat consultant, un week-end reste strictement non rémunéré (OFF ou HOLIDAY à 0h)
+    if (activeDayRecord.is_weekend && type !== 'OFF' && type !== 'HOLIDAY') return;
 
     setCalendarDays(prev => {
       const copy = [...prev];
@@ -416,13 +430,14 @@ export default function TimesheetsPage() {
       day.type = type;
 
       if (type === 'HOLIDAY') {
-        day.hours_holiday = 8;
+        // Jour férié non payé en contrat de consultant : 0h facturable, aucune imputation autorisée
+        day.hours_holiday = 0;
         day.hours_b09 = 0;
         day.hours_b13 = 0;
         day.hours_annual_leave = 0;
         day.hours_sick_leave = 0;
         day.hours_other_leave = 0;
-        day.total_hours = 8;
+        day.total_hours = 0;
         day.activity_hours = {};
         if (!day.note) {
           day.note = KNOWN_BENIN_HOLIDAYS[day.date] || 'Jour Férié';
@@ -496,7 +511,14 @@ export default function TimesheetsPage() {
 
   // Copie la ventilation d'activités du jour sélectionné sur tous les jours ouvrés du mois
   const handleApplyDayToAllWeekdays = () => {
-    if (isViewOnly || !activeDayRecord || activeDayRecord.type !== 'WORK') return;
+    if (
+      isViewOnly ||
+      !activeDayRecord ||
+      activeDayRecord.is_weekend ||
+      activeDayRecord.type !== 'WORK'
+    ) {
+      return;
+    }
     const templateActs: Record<string, number> = { ...(activeDayRecord.activity_hours || {}) };
     const templateHasActs = Object.keys(templateActs).length > 0;
     const derived = templateHasActs
@@ -573,27 +595,29 @@ export default function TimesheetsPage() {
     setCalendarDays(generateInitialMonthDays(y, m, true));
   };
 
-  // Calculs totaux du calendrier en cours d'édition
+  // Calculs totaux du calendrier en cours d'édition (week-ends et jours fériés non rémunérés = 0h)
   const calendarTotals = useMemo(() => {
-    const totalB09 = Math.round(calendarDays.reduce((s, d) => s + d.hours_b09, 0) * 100) / 100;
-    const totalB13 = Math.round(calendarDays.reduce((s, d) => s + d.hours_b13, 0) * 100) / 100;
-    const totalHol = calendarDays.reduce((s, d) => s + d.hours_holiday, 0);
-    const totalLeave = calendarDays.reduce(
+    const cleanDays = sanitizeConsultantDays(calendarDays);
+    const totalB09 = Math.round(cleanDays.reduce((s, d) => s + d.hours_b09, 0) * 100) / 100;
+    const totalB13 = Math.round(cleanDays.reduce((s, d) => s + d.hours_b13, 0) * 100) / 100;
+    const holidayDaysCount = cleanDays.filter(d => d.type === 'HOLIDAY').length;
+    const totalLeave = cleanDays.reduce(
       (s, d) => s + (d.hours_annual_leave + d.hours_sick_leave + d.hours_other_leave),
       0
     );
-    const grandTotalHours = Math.round((totalB09 + totalB13 + totalHol + totalLeave) * 100) / 100;
+    const grandTotalHours = Math.round((totalB09 + totalB13 + totalLeave) * 100) / 100;
     const totalDaysWorked = Number((grandTotalHours / 8).toFixed(1));
 
-    // Nombre théorique de jours ouvrés (Lun - Ven)
-    const workingDaysCount = calendarDays.filter(d => !d.is_weekend).length;
+    // Nombre théorique de jours ouvrés facturables (Lun - Ven hors jours fériés)
+    const workingDaysCount = cleanDays.filter(d => !d.is_weekend && d.type !== 'HOLIDAY').length;
     const expectedHours = workingDaysCount * 8;
     const completionPct = expectedHours > 0 ? Math.min(100, Math.round((grandTotalHours / expectedHours) * 100)) : 0;
 
     return {
       totalB09,
       totalB13,
-      totalHol,
+      totalHol: 0,
+      holidayDaysCount,
       totalLeave,
       grandTotalHours,
       totalDaysWorked,
@@ -607,7 +631,8 @@ export default function TimesheetsPage() {
   const handleSaveTimesheet = (andSubmit = false) => {
     const [y, m] = calendarMonthId.split('-').map(Number);
     const monthConfig = FISCAL_MONTHS.find(x => x.id === calendarMonthId) || FISCAL_MONTHS[2];
-    const activityTotals = aggregateMonthActivityHours(calendarDays);
+    const cleanDays = sanitizeConsultantDays(calendarDays);
+    const activityTotals = aggregateMonthActivityHours(cleanDays);
 
     const existingForMonth = timesheets.find(
       t => t.expert_id === calendarExpertId && t.period_year === y && t.period_month === m
@@ -644,11 +669,11 @@ export default function TimesheetsPage() {
       total_hours_worked: Math.round((calendarTotals.totalB09 + calendarTotals.totalB13) * 100) / 100,
       total_hours_b09: calendarTotals.totalB09,
       total_hours_b13: calendarTotals.totalB13,
-      total_hours_holiday: calendarTotals.totalHol,
+      total_hours_holiday: 0,
       total_hours_leave: calendarTotals.totalLeave,
       grand_total_hours: calendarTotals.grandTotalHours,
       activity_totals: activityTotals,
-      daily_records: calendarDays,
+      daily_records: cleanDays,
       status: andSubmit
         ? 'SOUMIS'
         : activeTimesheet?.status === 'REJETE'
@@ -1350,8 +1375,13 @@ export default function TimesheetsPage() {
               const b09H = ts.total_hours_b09 ?? ts.entries.find(e => e.category === 'B09_ESIGL')?.hours_worked ?? 0;
               const b13H = ts.total_hours_b13 ?? ts.entries.find(e => e.category === 'B13_QUANTIFICATION')?.hours_worked ?? 0;
               const holH = ts.total_hours_holiday ?? 0;
+              const holidayDaysInCard =
+                (ts.daily_records || []).filter(d => d.type === 'HOLIDAY').length ||
+                (holH > 0 ? Math.round(holH / 8) : 0);
               const leaveH = ts.total_hours_leave ?? 0;
-              const grandH = ts.grand_total_hours ?? (ts.total_days_worked * 8);
+              // Contrat consultant : jours fériés et week-ends non rémunérés (0h)
+              const grandH = Math.round((b09H + b13H + leaveH) * 100) / 100;
+              const billableDaysCard = Number((grandH / 8).toFixed(1));
 
               return (
                 <div
@@ -1413,9 +1443,9 @@ export default function TimesheetsPage() {
 
                     <div className="flex items-center space-x-3">
                       <div className="text-right">
-                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Imputé</span>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Facturable</span>
                         <span className="text-base font-bold text-slate-900 font-mono">
-                          {ts.total_days_worked} jours ({grandH}h)
+                          {billableDaysCard} jours ({grandH}h)
                         </span>
                       </div>
 
@@ -1461,9 +1491,9 @@ export default function TimesheetsPage() {
                     </div>
 
                     <div className="p-2.5 bg-amber-50/60 rounded border border-amber-200">
-                      <span className="text-[10px] font-bold text-amber-900 uppercase block">Jours Fériés (8h/j)</span>
+                      <span className="text-[10px] font-bold text-amber-900 uppercase block">Jours Fériés (Non payés)</span>
                       <div className="font-bold text-sm text-amber-950 font-mono mt-0.5">
-                        {holH} h <span className="text-[11px] text-amber-700 font-normal">({(holH / 8).toFixed(1)} j)</span>
+                        {holidayDaysInCard} j <span className="text-[11px] text-amber-700 font-normal">(0 h · Consultant)</span>
                       </div>
                     </div>
 
@@ -1699,9 +1729,9 @@ export default function TimesheetsPage() {
                   </div>
 
                   <div className="p-2 bg-white rounded border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">Fériés Déclarés</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase block">Fériés (Non payés)</span>
                     <span className="text-sm font-bold text-amber-700 font-mono">
-                      {calendarTotals.totalHol} h <span className="text-[11px] font-normal text-slate-500">({(calendarTotals.totalHol / 8).toFixed(1)} j)</span>
+                      {calendarTotals.holidayDaysCount} j <span className="text-[11px] font-normal text-slate-500">(0h · Consultant)</span>
                     </span>
                   </div>
 
@@ -1868,8 +1898,8 @@ export default function TimesheetsPage() {
                           {/* Badge d'heures ou d'état */}
                           <div className="my-1">
                             {rec.type === 'HOLIDAY' ? (
-                              <div className="text-[9px] font-bold bg-amber-100 text-amber-900 px-1 py-0.5 rounded border border-amber-300 text-center truncate" title={rec.note || 'Jour Férié'}>
-                                Férié 8h
+                              <div className="text-[9px] font-bold bg-amber-100 text-amber-900 px-1 py-0.5 rounded border border-amber-300 text-center truncate" title={`${rec.note || 'Jour Férié'} — Non rémunéré (0h)`}>
+                                Férié (0h)
                               </div>
                             ) : rec.type === 'ANNUAL_LEAVE' ? (
                               <div className="text-[9px] font-bold bg-blue-100 text-blue-900 px-1 py-0.5 rounded border border-blue-300 text-center truncate">
@@ -1882,6 +1912,10 @@ export default function TimesheetsPage() {
                             ) : rec.type === 'OTHER_LEAVE' ? (
                               <div className="text-[9px] font-bold bg-slate-200 text-slate-800 px-1 py-0.5 rounded text-center truncate">
                                 Abs. 8h
+                              </div>
+                            ) : rec.is_weekend ? (
+                              <div className="text-[9px] font-medium text-slate-400 text-center" title="Week-end non rémunéré (Contrat consultant)">
+                                Week-end
                               </div>
                             ) : rec.total_hours === 8 ? (
                               <div
@@ -1899,7 +1933,7 @@ export default function TimesheetsPage() {
                               </div>
                             ) : (
                               <div className="text-[9px] font-medium text-slate-400 text-center">
-                                {rec.is_weekend ? 'Repos' : '0h'}
+                                0h
                               </div>
                             )}
                           </div>
@@ -2014,30 +2048,42 @@ export default function TimesheetsPage() {
                         </div>
                       </div>
 
-                      {/* Indicateur visuel du cumul : Max 8H */}
+                      {/* Indicateur visuel du cumul : Max 8H (ou Non rémunéré 0H pour week-ends & fériés) */}
                       <div className={`p-3 rounded-lg border flex items-center justify-between ${
-                        activeDayRecord.total_hours === 8
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                          : activeDayRecord.total_hours > 0
-                            ? 'bg-amber-50 border-amber-300 text-amber-900'
-                            : 'bg-white border-slate-200 text-slate-700'
+                        activeDayRecord.is_weekend || activeDayRecord.type === 'HOLIDAY'
+                          ? 'bg-amber-50/70 border-amber-300 text-amber-950'
+                          : activeDayRecord.total_hours === 8
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                            : activeDayRecord.total_hours > 0
+                              ? 'bg-amber-50 border-amber-300 text-amber-900'
+                              : 'bg-white border-slate-200 text-slate-700'
                       }`}>
                         <div>
                           <span className="text-[10px] uppercase font-bold block">Cumul du jour :</span>
                           <span className="text-xl font-bold font-mono">
-                            {activeDayRecord.total_hours} / 8 Heures
+                            {activeDayRecord.is_weekend || activeDayRecord.type === 'HOLIDAY'
+                              ? '0 Heure (Non payé)'
+                              : `${activeDayRecord.total_hours} / 8 Heures`}
                           </span>
                         </div>
                         <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                          activeDayRecord.total_hours === 8
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : 'bg-white text-slate-700 border-slate-200'
+                          activeDayRecord.is_weekend || activeDayRecord.type === 'HOLIDAY'
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : activeDayRecord.total_hours === 8
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-white text-slate-700 border-slate-200'
                         }`}>
-                          {activeDayRecord.total_hours === 8 ? 'Complet (8H)' : 'Incomplet'}
+                          {activeDayRecord.type === 'HOLIDAY'
+                            ? 'Jour Férié (0H)'
+                            : activeDayRecord.is_weekend
+                            ? 'Week-end (0H)'
+                            : activeDayRecord.total_hours === 8
+                            ? 'Complet (8H)'
+                            : 'Incomplet'}
                         </span>
                       </div>
 
-                      {/* Choix du type de journée (Travail, Férié, Congé, Repos) */}
+                      {/* Choix du type de journée (Travail, Férié 0h, Congé, Repos) */}
                       <div className="space-y-1.5">
                         <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide">
                           Statut de la journée :
@@ -2045,10 +2091,10 @@ export default function TimesheetsPage() {
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
-                            disabled={isViewOnly}
+                            disabled={isViewOnly || activeDayRecord.is_weekend}
                             onClick={() => handleSetDayType('WORK')}
-                            className={`p-2 rounded text-xs font-bold transition border text-left ${
-                              activeDayRecord.type === 'WORK'
+                            className={`p-2 rounded text-xs font-bold transition border text-left disabled:opacity-40 disabled:cursor-not-allowed ${
+                              activeDayRecord.type === 'WORK' && !activeDayRecord.is_weekend
                                 ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
                                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                             }`}
@@ -2066,14 +2112,14 @@ export default function TimesheetsPage() {
                                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                             }`}
                           >
-                            Jour Férié (8H)
+                            Jour Férié (0H)
                           </button>
 
                           <button
                             type="button"
-                            disabled={isViewOnly}
+                            disabled={isViewOnly || activeDayRecord.is_weekend}
                             onClick={() => handleSetDayType('ANNUAL_LEAVE')}
-                            className={`p-2 rounded text-xs font-bold transition border text-left ${
+                            className={`p-2 rounded text-xs font-bold transition border text-left disabled:opacity-40 disabled:cursor-not-allowed ${
                               activeDayRecord.type === 'ANNUAL_LEAVE'
                                 ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
                                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
@@ -2097,8 +2143,22 @@ export default function TimesheetsPage() {
                         </div>
                       </div>
 
-                      {/* Si Travail : Répartition sur les lignes d'activités budgétaires de l'agent + temps restant */}
-                      {activeDayRecord.type === 'WORK' && (() => {
+                      {/* Blocage explicite Week-end ou Jour Férié (Contrat de consultant) */}
+                      {(activeDayRecord.is_weekend || activeDayRecord.type === 'HOLIDAY') && (
+                        <div className="p-3.5 rounded-lg border-2 border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-1">
+                          <span className="font-bold uppercase text-[10px] tracking-wider text-amber-900 block">
+                            {activeDayRecord.type === 'HOLIDAY'
+                              ? 'Jour Férié coché — Imputation bloquée (0h)'
+                              : 'Week-end — Imputation bloquée (0h)'}
+                          </span>
+                          <p className="text-[11px] leading-relaxed text-amber-900">
+                            Les agents étant sous <strong>contrat de consultant</strong>, les week-ends et les jours fériés ne sont pas rémunérés. Aucune heure de travail ne peut être chargée sur cette journée.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Si Travail (hors week-end et férié) : Répartition sur les lignes d'activités budgétaires */}
+                      {activeDayRecord.type === 'WORK' && !activeDayRecord.is_weekend && (() => {
                         const dayActs = activeDayRecord.activity_hours || {};
                         const dayActTotal = Object.values(dayActs).reduce(
                           (s, v) => s + (Number(v) || 0),

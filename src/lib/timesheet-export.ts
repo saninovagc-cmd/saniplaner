@@ -43,6 +43,30 @@ export function getDaysInMonth(year: number, month: number): number {
 }
 
 /**
+ * Normalise la grille d'un mois selon le contrat de consultant :
+ * - Les week-ends (Sam/Dim) et les jours fériés (HOLIDAY) sont non rémunérés (0h) et bloqués.
+ */
+export function sanitizeConsultantDays(days: TimesheetDayRecord[]): TimesheetDayRecord[] {
+  return (days || []).map(d => {
+    if (d.is_weekend || d.type === 'HOLIDAY') {
+      return {
+        ...d,
+        type: d.type === 'HOLIDAY' ? 'HOLIDAY' : 'OFF',
+        hours_b09: 0,
+        hours_b13: 0,
+        hours_holiday: 0,
+        hours_annual_leave: 0,
+        hours_sick_leave: 0,
+        hours_other_leave: 0,
+        total_hours: 0,
+        activity_hours: {},
+      };
+    }
+    return d;
+  });
+}
+
+/**
  * Génère la grille journalière par défaut pour un mois de l'année fiscale.
  * Quand `emptyWorkdays = true`, les jours ouvrés démarrent à 0h afin que l'agent répartisse son temps sur ses activités.
  */
@@ -71,11 +95,11 @@ export function generateInitialMonthDays(
         type: 'HOLIDAY',
         hours_b09: 0,
         hours_b13: 0,
-        hours_holiday: 8,
+        hours_holiday: 0,
         hours_annual_leave: 0,
         hours_sick_leave: 0,
         hours_other_leave: 0,
-        total_hours: 8,
+        total_hours: 0,
         activity_hours: {},
         note: holidayName,
       });
@@ -175,9 +199,11 @@ export function exportTechnicalTimesheetToExcel(
   const year = timesheet.period_year;
   const daysInMonth = getDaysInMonth(year, timesheet.period_month);
 
-  const days: TimesheetDayRecord[] = timesheet.daily_records && timesheet.daily_records.length > 0
-    ? timesheet.daily_records
-    : generateInitialMonthDays(year, timesheet.period_month);
+  const days: TimesheetDayRecord[] = sanitizeConsultantDays(
+    timesheet.daily_records && timesheet.daily_records.length > 0
+      ? timesheet.daily_records
+      : generateInitialMonthDays(year, timesheet.period_month)
+  );
 
   // Helper pour obtenir la valeur d'un jour donné (1..31)
   const getDayValue = (d: number, field: keyof TimesheetDayRecord): number => {
@@ -279,16 +305,13 @@ export function exportTechnicalTimesheetToExcel(
   // Ligne 50 (Index 49) : Congés & Jours Fériés Header
   setCell(2, 49, 'Leave, Billable Time');
 
-  // Ligne 51 (Index 50) : Holidays
-  setCell(2, 50, 'Holidays (describe below)*');
-  let sumHol = 0;
+  // Ligne 51 (Index 50) : Holidays (Non rémunérés - Contrat consultant)
+  setCell(2, 50, 'Holidays (Non rémunéré - Contrat consultant)*');
   for (let d = 1; d <= 31; d++) {
-    const val = getDayValue(d, 'hours_holiday');
-    sumHol += val;
-    setCell(START_COL + d - 1, 50, val > 0 ? val : null, 'n');
+    setCell(START_COL + d - 1, 50, null, 'n');
   }
-  setCell(40, 50, sumHol);
-  setCell(41, 50, Number((sumHol / 8).toFixed(1)));
+  setCell(40, 50, 0);
+  setCell(41, 50, 0);
 
   // Ligne 52 (Index 51) : Annual Leave
   setCell(2, 51, 'Annual Leave');
@@ -328,7 +351,7 @@ export function exportTechnicalTimesheetToExcel(
   let sumBillable = 0;
   for (let d = 1; d <= 31; d++) {
     const dailyTotal = getDayValue(d, 'hours_b09') + getDayValue(d, 'hours_b13') +
-      getDayValue(d, 'hours_holiday') + getDayValue(d, 'hours_annual_leave') +
+      getDayValue(d, 'hours_annual_leave') +
       getDayValue(d, 'hours_sick_leave') + getDayValue(d, 'hours_other_leave');
     sumBillable += dailyTotal;
     setCell(START_COL + d - 1, 54, dailyTotal > 0 ? dailyTotal : null, 'n');
@@ -419,7 +442,7 @@ export function exportTechnicalTimesheetToExcel(
       'Jour': d.day,
       'Date': d.date,
       'Jour de la semaine': d.day_of_week,
-      'Statut': d.is_weekend ? 'Week-end' : (d.type === 'HOLIDAY' ? 'Jour Férié' : d.type === 'ANNUAL_LEAVE' ? 'Congé Annuel' : d.type === 'SICK_LEAVE' ? 'Congé Maladie' : 'Travail'),
+      'Statut': d.is_weekend ? 'Week-end (Non payé)' : (d.type === 'HOLIDAY' ? 'Jour Férié (Non payé)' : d.type === 'ANNUAL_LEAVE' ? 'Congé Annuel' : d.type === 'SICK_LEAVE' ? 'Congé Maladie' : 'Travail'),
       'Heures B09': d.hours_b09,
       'Heures B13': d.hours_b13,
       'Heures Férié': d.hours_holiday,
@@ -486,9 +509,11 @@ export function exportTechnicalTimesheetToPdf(
   const year = timesheet.period_year;
   const daysInMonth = getDaysInMonth(year, timesheet.period_month);
 
-  const days: TimesheetDayRecord[] = timesheet.daily_records && timesheet.daily_records.length > 0
-    ? timesheet.daily_records
-    : generateInitialMonthDays(year, timesheet.period_month);
+  const days: TimesheetDayRecord[] = sanitizeConsultantDays(
+    timesheet.daily_records && timesheet.daily_records.length > 0
+      ? timesheet.daily_records
+      : generateInitialMonthDays(year, timesheet.period_month)
+  );
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -518,12 +543,12 @@ export function exportTechnicalTimesheetToPdf(
 
   const totalB09 = days.reduce((s, d) => s + d.hours_b09, 0);
   const totalB13 = days.reduce((s, d) => s + d.hours_b13, 0);
-  const totalHol = days.reduce((s, d) => s + d.hours_holiday, 0);
+  const holidayCount = days.filter(d => d.type === 'HOLIDAY').length;
   const totalLeave = days.reduce((s, d) => s + (d.hours_annual_leave + d.hours_sick_leave + d.hours_other_leave), 0);
-  const grandTotal = totalB09 + totalB13 + totalHol + totalLeave;
+  const grandTotal = totalB09 + totalB13 + totalLeave;
 
   doc.text(`Total Heures : ${grandTotal} h (${(grandTotal / 8).toFixed(1)} jours)`, 180, 25);
-  doc.text(`Ventilation : B09 = ${totalB09}h | B13 = ${totalB13}h | Fériés = ${totalHol}h | Congés = ${totalLeave}h`, 180, 29);
+  doc.text(`Ventilation : B09 = ${totalB09}h | B13 = ${totalB13}h | Congés = ${totalLeave}h | Fériés = ${holidayCount} j (0h)`, 180, 29);
   doc.text(`Superviseur : ${effectiveSupervisor}`, 180, 33);
 
   // Construction de la grille matricielle (31 jours)
@@ -542,6 +567,16 @@ export function exportTechnicalTimesheetToPdf(
     return [label, ...values, `${sum}`, `${(sum / 8).toFixed(1)}`];
   };
 
+  const makeHolidayRow = (label: string) => {
+    const values = Array.from({ length: 31 }, (_, i) => {
+      const dayNum = i + 1;
+      if (dayNum > daysInMonth) return '-';
+      const rec = days.find(x => x.day === dayNum);
+      return rec && rec.type === 'HOLIDAY' ? 'F' : '';
+    });
+    return [label, ...values, '0', '0.0'];
+  };
+
   const makeSubtotalRow = (label: string) => {
     let sum = 0;
     const values = Array.from({ length: 31 }, (_, i) => {
@@ -558,7 +593,7 @@ export function exportTechnicalTimesheetToPdf(
   const rows = [
     makeRow('Milestone B09 : Promptitude eSIGL', 'hours_b09'),
     makeRow('Milestone B13 : Quantification & Appro', 'hours_b13'),
-    makeRow('Jours Fériés (Holidays)*', 'hours_holiday'),
+    makeHolidayRow('Jours Fériés (Non rémunérés - Consultant)*'),
     makeRow('Congés Annuels (Annual Leave)', 'hours_annual_leave'),
     makeRow('Congés Maladie (Sick Leave)', 'hours_sick_leave'),
     makeRow('Autres Congés (Other Leave)', 'hours_other_leave'),
