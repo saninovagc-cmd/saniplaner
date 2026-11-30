@@ -362,38 +362,31 @@ export default function SaniAIAssistant() {
 
   return (
     <>
-      {/* 1. BOUTON FLOTTANT D'ACCÈS RAPIDE (Bas droite) */}
+      {/* 1. BOUTON FLOTTANT D'ACCÈS RAPIDE (Rond compact, aligné à gauche du Chat) */}
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-5 right-5 z-40 group flex items-center space-x-2.5 pl-3.5 pr-4 py-2.5 rounded-full bg-gradient-to-r from-teal-900 via-teal-800 to-emerald-700 hover:from-teal-950 hover:to-emerald-800 text-white shadow-xl border border-teal-400/30 transition-all duration-200 hover:scale-[1.03] cursor-pointer"
-        title="Ouvrir SaniBot Assistant IA (Alt+A)"
+        className="fixed bottom-5 right-18 sm:right-20 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-tr from-teal-950 via-teal-900 to-emerald-700 hover:from-teal-950 hover:to-emerald-800 text-white shadow-xl border border-teal-400/30 transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer flex items-center justify-center group"
+        title={`Assistant IA SaniBot (Alt+A) • Santé ${snapshot.health.score}/100`}
+        aria-label="Ouvrir SaniBot Assistant IA"
       >
-        <span className="relative flex items-center justify-center w-7 h-7 rounded-full bg-white/15">
-          <Sparkles className="w-4 h-4 text-emerald-200" />
+        <div className="relative flex items-center justify-center">
+          <Sparkles className="w-5 h-5 text-emerald-200 group-hover:text-white transition" />
           {activeCriticalCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-teal-900 animate-ping" />
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-teal-900 animate-ping" />
           )}
-        </span>
-        <div className="text-left leading-tight">
-          <div className="text-xs font-extrabold tracking-wide flex items-center space-x-1.5">
-            <span>Assistant IA</span>
-            {activeAlerts.length > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  activeCriticalCount > 0
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-amber-400 text-slate-950'
-                }`}
-              >
-                {activeAlerts.length}
-              </span>
-            )}
-          </div>
-          <div className="text-[9.5px] text-teal-100/90 font-medium hidden sm:block">
-            Santé {snapshot.health.score}/100 &bull; Alt+A
-          </div>
         </div>
+        {activeAlerts.length > 0 && (
+          <span
+            className={`absolute -top-1 -right-1 px-1.5 py-0.2 min-w-[18px] text-center rounded-full text-[9.5px] font-black border-2 border-white shadow-xs ${
+              activeCriticalCount > 0
+                ? 'bg-rose-500 text-white'
+                : 'bg-amber-400 text-slate-950'
+            }`}
+          >
+            {activeAlerts.length}
+          </span>
+        )}
       </button>
 
       {/* 2. DRAWER LATÉRAL DE L'ASSISTANT IA */}

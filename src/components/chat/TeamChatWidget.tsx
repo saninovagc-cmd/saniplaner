@@ -315,26 +315,26 @@ export default function TeamChatWidget() {
 
   return (
     <>
-      {/* BOUTON FLOTTANT DU CHAT (DOCKÉ EN BAS À DROITE) */}
+      {/* BOUTON FLOTTANT DU CHAT (ROND COMPACT EN BAS À DROITE) */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-5 right-5 z-40 flex items-center space-x-2.5 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-teal-700 to-teal-900 text-white shadow-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-teal-500/30 group"
+          className="fixed bottom-5 right-5 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-tr from-teal-800 to-teal-950 text-white shadow-xl hover:shadow-2xl hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer border border-teal-500/30 flex items-center justify-center group"
           title="Messagerie d'équipe instantanée (Alt+C)"
+          aria-label="Messagerie d'équipe instantanée"
         >
-          <div className="relative">
+          <div className="relative flex items-center justify-center">
             <MessageSquare className="w-5 h-5 text-teal-100 group-hover:text-white transition" />
             {onlineUserIds.length > 0 && (
               <span
-                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900 animate-pulse"
+                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900"
                 title={`${onlineUserIds.length} collègue(s) en ligne`}
               />
             )}
           </div>
-          <span className="text-xs font-bold tracking-wide hidden sm:inline">Messagerie Équipe</span>
           {unreadChatCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white animate-bounce shadow-xs">
+            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 min-w-[18px] text-center rounded-full text-[9.5px] font-black bg-rose-500 text-white animate-bounce shadow-xs border-2 border-white">
               {unreadChatCount}
             </span>
           )}
