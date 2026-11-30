@@ -1,11 +1,26 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
+import { Sparkles } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function Header() {
   const { currentUser, lastSyncTime, logout, toggleMobileSidebar } = useApp();
+  const [aiBadge, setAiBadge] = useState<{ total: number; critical: number }>({ total: 0, critical: 0 });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onBadge = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ total?: number; critical?: number }>)?.detail;
+      setAiBadge({
+        total: detail?.total || 0,
+        critical: detail?.critical || 0,
+      });
+    };
+    window.addEventListener('sani-ai:badge', onBadge);
+    return () => window.removeEventListener('sani-ai:badge', onBadge);
+  }, []);
 
   const handleLogout = () => {
     if (window.confirm(`Confirmez-vous la déconnexion de ${currentUser?.full_name || 'votre compte'} ?`)) {
@@ -15,14 +30,14 @@ export default function Header() {
   };
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-5 md:px-6 flex items-center justify-between shrink-0 shadow-xs font-sans z-30">
+    <header className="h-14 sm:h-16 bg-white border-b border-slate-200 px-3 sm:px-5 md:px-6 flex items-center justify-between shrink-0 shadow-xs font-sans z-30">
       {/* Title & Mobile Hamburger */}
       <div className="flex items-center space-x-2 sm:space-x-4 min-w-0 flex-1">
         {/* Mobile Hamburger Button */}
         <button
           type="button"
           onClick={toggleMobileSidebar}
-          className="lg:hidden p-2 -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-md transition focus:outline-none focus:ring-2 focus:ring-teal-700 shrink-0"
+          className="lg:hidden p-2 -ml-1 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-md transition focus:outline-none focus:ring-2 focus:ring-teal-700 shrink-0"
           aria-label="Ouvrir le menu de navigation"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -55,6 +70,36 @@ export default function Header() {
 
       {/* User Connected Card (Read-only, strictly locked to current user) & Déconnexion */}
       <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+        {/* Bouton Assistant IA (SaniBot) */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('sani-ai:toggle'))}
+          className="relative flex items-center space-x-1.5 px-2 sm:px-2.5 py-1.5 rounded-full bg-gradient-to-r from-teal-800 to-emerald-700 hover:from-teal-900 hover:to-emerald-800 text-white text-[10px] sm:text-[11px] font-bold shadow-2xs transition cursor-pointer"
+          title="Ouvrir l'Assistant IA SaniBot (Alt+A)"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+          <span className="hidden md:inline">Assistant IA</span>
+          {aiBadge.total > 0 && (
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-black leading-tight ${
+                aiBadge.critical > 0
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-amber-400 text-slate-950'
+              }`}
+            >
+              {aiBadge.total}
+            </span>
+          )}
+        </button>
+
+        {/* Indicateur compact Temps Réel sur mobile */}
+        <div
+          className="flex sm:hidden items-center px-1.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 shadow-2xs"
+          title={`Sync • ${lastSyncTime || 'Temps réel'}`}
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
+        </div>
+
         {/* Badge Temps Réel Multi-Postes (indicateur unique global) */}
         <div className="hidden sm:flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] sm:text-[11px] font-bold shadow-2xs">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block"></span>
