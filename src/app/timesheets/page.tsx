@@ -16,6 +16,14 @@ import {
 } from '@/lib/timesheet-export';
 import { FISCAL_MONTHS, FISCAL_QUARTERS } from '@/lib/fiscal-weeks';
 import { getFiscalQuarterFromMonth } from '@/lib/monthly-report-export';
+import {
+  aggregateMonthActivityHours,
+  BUDGET_ACTIVITY_BY_CODE,
+  computeMilestoneHoursFromActivities,
+  computePersonnelLoeLedger,
+  getTimesheetActivityHoursMap,
+  PersonnelLoeLedger,
+} from '@/lib/personnel-loe-quotas';
 import MonthlyActivityReportSection from '@/components/timesheets/MonthlyActivityReportSection';
 import ModuleGuard from '@/components/ModuleGuard';
 
@@ -82,6 +90,9 @@ export default function TimesheetsPage() {
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
   const [calendarComments, setCalendarComments] = useState<string>('');
   const [validationAlert, setValidationAlert] = useState<string>('');
+  const [showLoeDetails, setShowLoeDetails] = useState<boolean>(true);
+  const [dayActivityFilter, setDayActivityFilter] = useState<'ALL' | 'PLANNED' | 'B09' | 'B13'>('ALL');
+  const [quickFillActivityCode, setQuickFillActivityCode] = useState<string>('');
 
   const isValidator = isSoleTimesheetValidator(currentUser);
   const isDirection = isValidator || currentUser?.is_super_admin === true;
@@ -243,12 +254,15 @@ export default function TimesheetsPage() {
     setIsViewOnly(viewOnly);
     setValidationAlert('');
     setLockedMonthSelector(Boolean(existing));
+    setDayActivityFilter('ALL');
+    setQuickFillActivityCode('');
 
     const targetExpertId = existing ? existing.expert_id : (currentUser?.id || 'usr-dir');
     const resolvedExisting = existing || timesheets.find(
       t => t.expert_id === targetExpertId && t.period_year === curYear && t.period_month === curMonth
     ) || null;
 
+    let loadedDays: TimesheetDayRecord[] = [];
     if (resolvedExisting) {
       setActiveTimesheet(resolvedExisting);
       setCalendarExpertId(resolvedExisting.expert_id);
@@ -256,23 +270,23 @@ export default function TimesheetsPage() {
       setCalendarMonthId(monthStr);
       setCalendarComments(resolvedExisting.comments || '');
 
-      if (resolvedExisting.daily_records && resolvedExisting.daily_records.length > 0) {
-        setCalendarDays(resolvedExisting.daily_records);
-      } else {
-        const initial = generateInitialMonthDays(resolvedExisting.period_year, resolvedExisting.period_month);
-        setCalendarDays(initial);
-      }
+      loadedDays =
+        resolvedExisting.daily_records && resolvedExisting.daily_records.length > 0
+          ? resolvedExisting.daily_records
+          : generateInitialMonthDays(resolvedExisting.period_year, resolvedExisting.period_month, true);
+      setCalendarDays(loadedDays);
     } else {
       setActiveTimesheet(null);
       setCalendarExpertId(targetExpertId);
       setCalendarMonthId(selectedMonthId);
       setCalendarComments('');
-      const initial = generateInitialMonthDays(curYear, curMonth);
-      setCalendarDays(initial);
+      loadedDays = generateInitialMonthDays(curYear, curMonth, true);
+      setCalendarDays(loadedDays);
     }
 
-    // Sélectionner le premier jour ouvré par défaut
-    setSelectedDayIndex(0);
+    // Sélectionner le premier jour ouvré non férié par défaut
+    const firstWorkIdx = loadedDays.findIndex(d => !d.is_weekend && d.type !== 'HOLIDAY');
+    setSelectedDayIndex(firstWorkIdx >= 0 ? firstWorkIdx : 0);
     setCalendarModalOpen(true);
   };
 
@@ -284,54 +298,108 @@ export default function TimesheetsPage() {
     const existingForNewMonth = timesheets.find(
       t => t.expert_id === calendarExpertId && t.period_year === y && t.period_month === m
     ) || null;
+    let loadedDays: TimesheetDayRecord[] = [];
     if (existingForNewMonth) {
       setActiveTimesheet(existingForNewMonth);
       setCalendarComments(existingForNewMonth.comments || '');
-      setCalendarDays(
+      loadedDays =
         existingForNewMonth.daily_records && existingForNewMonth.daily_records.length > 0
           ? existingForNewMonth.daily_records
-          : generateInitialMonthDays(y, m)
-      );
+          : generateInitialMonthDays(y, m, true);
     } else {
       setActiveTimesheet(null);
       setCalendarComments('');
-      setCalendarDays(generateInitialMonthDays(y, m));
+      loadedDays = generateInitialMonthDays(y, m, true);
     }
-    setSelectedDayIndex(0);
+    setCalendarDays(loadedDays);
+    const firstWorkIdx = loadedDays.findIndex(d => !d.is_weekend && d.type !== 'HOLIDAY');
+    setSelectedDayIndex(firstWorkIdx >= 0 ? firstWorkIdx : 0);
   };
+
+  // Calcul du grand livre LOE (temps utilisé + temps restant par ligne d'activité)
+  const [calendarMonthYear, calendarMonthNum] = useMemo(() => {
+    const parts = calendarMonthId.split('-').map(Number);
+    return [parts[0] || 2026, parts[1] || 11];
+  }, [calendarMonthId]);
+
+  const calendarExpertObj = useMemo(
+    () => users.find(u => u.id === calendarExpertId) || currentUser,
+    [users, calendarExpertId, currentUser]
+  );
+
+  const liveLedger = useMemo(
+    () =>
+      computePersonnelLoeLedger(calendarExpertId, timesheets, calendarExpertObj, {
+        year: calendarMonthYear,
+        month: calendarMonthNum,
+        days: calendarDays,
+      }),
+    [calendarExpertId, timesheets, calendarExpertObj, calendarMonthYear, calendarMonthNum, calendarDays]
+  );
+
+  const summaryExpertId =
+    selectedExpert !== 'ALL' && canViewAllStaff
+      ? selectedExpert
+      : currentUser?.id || 'usr-dir';
+
+  const summaryExpertObj = useMemo(
+    () => users.find(u => u.id === summaryExpertId) || currentUser,
+    [users, summaryExpertId, currentUser]
+  );
+
+  const summaryLedger = useMemo(
+    () => computePersonnelLoeLedger(summaryExpertId, timesheets, summaryExpertObj),
+    [summaryExpertId, timesheets, summaryExpertObj]
+  );
+
+  const ledgerByExpertId = useMemo(() => {
+    const map = new Map<string, PersonnelLoeLedger>();
+    const uniqueExpertIds = new Set(timesheets.map(t => t.expert_id).filter(Boolean));
+    uniqueExpertIds.forEach(expId => {
+      const u = users.find(x => x.id === expId);
+      map.set(expId, computePersonnelLoeLedger(expId, timesheets, u));
+    });
+    return map;
+  }, [timesheets, users]);
 
   // Jour actif sélectionné dans le calendrier
   const activeDayRecord: TimesheetDayRecord | undefined = calendarDays[selectedDayIndex];
 
   // ----------------------------------------------------
-  // ÉDITION DU JOUR SÉLECTIONNÉ (MAX 8H STRICT)
+  // ÉDITION DU JOUR SÉLECTIONNÉ (VENTILATION PAR ACTIVITÉ BUDGÉTAIRE, MAX 8H STRICT)
   // ----------------------------------------------------
-  const handleUpdateDayHours = (field: 'hours_b09' | 'hours_b13', rawVal: number) => {
+  const handleUpdateDayActivityHours = (activityCode: string, rawVal: number) => {
     if (isViewOnly || !activeDayRecord) return;
-    const val = Math.max(0, Math.min(8, isNaN(rawVal) ? 0 : rawVal));
+    const requested = Math.max(0, isNaN(rawVal) ? 0 : Math.round(rawVal * 2) / 2);
 
     setCalendarDays(prev => {
       const copy = [...prev];
       const day = { ...copy[selectedDayIndex] };
+      const nextActHours: Record<string, number> = { ...(day.activity_hours || {}) };
 
-      if (field === 'hours_b09') {
-        const remainingForB13 = 8 - val;
-        const adjustedB13 = Math.min(day.hours_b13, remainingForB13);
-        day.hours_b09 = val;
-        day.hours_b13 = adjustedB13;
+      const otherSum = Object.entries(nextActHours).reduce(
+        (s, [k, v]) => (k === activityCode ? s : s + (Number(v) || 0)),
+        0
+      );
+      const maxAllowed = Math.max(0, 8 - otherSum);
+      const clamped = Math.min(requested, maxAllowed);
+
+      if (clamped > 0) {
+        nextActHours[activityCode] = clamped;
       } else {
-        const remainingForB09 = 8 - val;
-        const adjustedB09 = Math.min(day.hours_b09, remainingForB09);
-        day.hours_b13 = val;
-        day.hours_b09 = adjustedB09;
+        delete nextActHours[activityCode];
       }
 
+      const derived = computeMilestoneHoursFromActivities(nextActHours);
       day.type = 'WORK';
+      day.activity_hours = nextActHours;
+      day.hours_b09 = derived.hours_b09;
+      day.hours_b13 = derived.hours_b13;
       day.hours_holiday = 0;
       day.hours_annual_leave = 0;
       day.hours_sick_leave = 0;
       day.hours_other_leave = 0;
-      day.total_hours = day.hours_b09 + day.hours_b13;
+      day.total_hours = derived.total_hours;
 
       copy[selectedDayIndex] = day;
       return copy;
@@ -355,6 +423,7 @@ export default function TimesheetsPage() {
         day.hours_sick_leave = 0;
         day.hours_other_leave = 0;
         day.total_hours = 8;
+        day.activity_hours = {};
         if (!day.note) {
           day.note = KNOWN_BENIN_HOLIDAYS[day.date] || 'Jour Férié';
         }
@@ -366,6 +435,7 @@ export default function TimesheetsPage() {
         day.hours_sick_leave = 0;
         day.hours_other_leave = 0;
         day.total_hours = 8;
+        day.activity_hours = {};
         if (!day.note) day.note = 'Congé Annuel';
       } else if (type === 'SICK_LEAVE') {
         day.hours_sick_leave = 8;
@@ -375,6 +445,7 @@ export default function TimesheetsPage() {
         day.hours_annual_leave = 0;
         day.hours_other_leave = 0;
         day.total_hours = 8;
+        day.activity_hours = {};
         if (!day.note) day.note = 'Congé Maladie';
       } else if (type === 'OTHER_LEAVE') {
         day.hours_other_leave = 8;
@@ -384,6 +455,7 @@ export default function TimesheetsPage() {
         day.hours_annual_leave = 0;
         day.hours_sick_leave = 0;
         day.total_hours = 8;
+        day.activity_hours = {};
         if (!day.note) day.note = 'Autre Absence';
       } else if (type === 'OFF') {
         day.hours_b09 = 0;
@@ -393,16 +465,19 @@ export default function TimesheetsPage() {
         day.hours_sick_leave = 0;
         day.hours_other_leave = 0;
         day.total_hours = 0;
+        day.activity_hours = {};
         day.note = '';
       } else {
-        // Standard work (4h B09 / 4h B13)
-        day.hours_b09 = 4;
-        day.hours_b13 = 4;
+        const existingActs = day.activity_hours || {};
+        const derived = computeMilestoneHoursFromActivities(existingActs);
+        day.activity_hours = existingActs;
+        day.hours_b09 = derived.hours_b09;
+        day.hours_b13 = derived.hours_b13;
         day.hours_holiday = 0;
         day.hours_annual_leave = 0;
         day.hours_sick_leave = 0;
         day.hours_other_leave = 0;
-        day.total_hours = 8;
+        day.total_hours = derived.total_hours;
       }
 
       copy[selectedDayIndex] = day;
@@ -419,24 +494,74 @@ export default function TimesheetsPage() {
     });
   };
 
-  // Raccourcis de pré-remplissage rapide du mois
-  const handlePresetAllWeekdays = (b09: number, b13: number) => {
-    if (isViewOnly) return;
+  // Copie la ventilation d'activités du jour sélectionné sur tous les jours ouvrés du mois
+  const handleApplyDayToAllWeekdays = () => {
+    if (isViewOnly || !activeDayRecord || activeDayRecord.type !== 'WORK') return;
+    const templateActs: Record<string, number> = { ...(activeDayRecord.activity_hours || {}) };
+    const templateHasActs = Object.keys(templateActs).length > 0;
+    const derived = templateHasActs
+      ? computeMilestoneHoursFromActivities(templateActs)
+      : {
+          hours_b09: activeDayRecord.hours_b09,
+          hours_b13: activeDayRecord.hours_b13,
+          total_hours: activeDayRecord.hours_b09 + activeDayRecord.hours_b13,
+        };
+
     setCalendarDays(prev =>
       prev.map(d => {
-        if (d.is_weekend || d.type === 'HOLIDAY' || d.type === 'ANNUAL_LEAVE' || d.type === 'SICK_LEAVE') {
+        if (
+          d.is_weekend ||
+          d.type === 'HOLIDAY' ||
+          d.type === 'ANNUAL_LEAVE' ||
+          d.type === 'SICK_LEAVE' ||
+          d.type === 'OTHER_LEAVE'
+        ) {
           return d;
         }
         return {
           ...d,
           type: 'WORK',
-          hours_b09: b09,
-          hours_b13: b13,
+          activity_hours: { ...templateActs },
+          hours_b09: derived.hours_b09,
+          hours_b13: derived.hours_b13,
           hours_holiday: 0,
           hours_annual_leave: 0,
           hours_sick_leave: 0,
           hours_other_leave: 0,
-          total_hours: b09 + b13,
+          total_hours: derived.total_hours,
+        };
+      })
+    );
+  };
+
+  // Pré-remplissage rapide de tous les jours ouvrés sur une activité budgétaire donnée
+  const handlePresetActivityOnWeekdays = (activityCode: string, hoursPerDay: number) => {
+    if (isViewOnly || !activityCode) return;
+    const actMap: Record<string, number> = hoursPerDay > 0 ? { [activityCode]: hoursPerDay } : {};
+    const derived = computeMilestoneHoursFromActivities(actMap);
+
+    setCalendarDays(prev =>
+      prev.map(d => {
+        if (
+          d.is_weekend ||
+          d.type === 'HOLIDAY' ||
+          d.type === 'ANNUAL_LEAVE' ||
+          d.type === 'SICK_LEAVE' ||
+          d.type === 'OTHER_LEAVE'
+        ) {
+          return d;
+        }
+        return {
+          ...d,
+          type: 'WORK',
+          activity_hours: { ...actMap },
+          hours_b09: derived.hours_b09,
+          hours_b13: derived.hours_b13,
+          hours_holiday: 0,
+          hours_annual_leave: 0,
+          hours_sick_leave: 0,
+          hours_other_leave: 0,
+          total_hours: derived.total_hours,
         };
       })
     );
@@ -445,19 +570,19 @@ export default function TimesheetsPage() {
   const handleResetMonth = () => {
     if (isViewOnly) return;
     const [y, m] = calendarMonthId.split('-').map(Number);
-    setCalendarDays(generateInitialMonthDays(y, m));
+    setCalendarDays(generateInitialMonthDays(y, m, true));
   };
 
   // Calculs totaux du calendrier en cours d'édition
   const calendarTotals = useMemo(() => {
-    const totalB09 = calendarDays.reduce((s, d) => s + d.hours_b09, 0);
-    const totalB13 = calendarDays.reduce((s, d) => s + d.hours_b13, 0);
+    const totalB09 = Math.round(calendarDays.reduce((s, d) => s + d.hours_b09, 0) * 100) / 100;
+    const totalB13 = Math.round(calendarDays.reduce((s, d) => s + d.hours_b13, 0) * 100) / 100;
     const totalHol = calendarDays.reduce((s, d) => s + d.hours_holiday, 0);
     const totalLeave = calendarDays.reduce(
       (s, d) => s + (d.hours_annual_leave + d.hours_sick_leave + d.hours_other_leave),
       0
     );
-    const grandTotalHours = totalB09 + totalB13 + totalHol + totalLeave;
+    const grandTotalHours = Math.round((totalB09 + totalB13 + totalHol + totalLeave) * 100) / 100;
     const totalDaysWorked = Number((grandTotalHours / 8).toFixed(1));
 
     // Nombre théorique de jours ouvrés (Lun - Ven)
@@ -482,7 +607,7 @@ export default function TimesheetsPage() {
   const handleSaveTimesheet = (andSubmit = false) => {
     const [y, m] = calendarMonthId.split('-').map(Number);
     const monthConfig = FISCAL_MONTHS.find(x => x.id === calendarMonthId) || FISCAL_MONTHS[2];
-    const expert = users.find(u => u.id === calendarExpertId) || currentUser;
+    const activityTotals = aggregateMonthActivityHours(calendarDays);
 
     const existingForMonth = timesheets.find(
       t => t.expert_id === calendarExpertId && t.period_year === y && t.period_month === m
@@ -493,6 +618,22 @@ export default function TimesheetsPage() {
         ? existingForMonth.id
         : `ts-${y}-${String(m).padStart(2, '0')}-${calendarExpertId}`;
 
+    const activityEntries = Object.entries(activityTotals)
+      .filter(([, h]) => h > 0)
+      .map(([code, h], idx) => {
+        const cat = BUDGET_ACTIVITY_BY_CODE[code];
+        const isB09 = cat?.milestone === 'B09' || code.startsWith('B09.');
+        return {
+          id: `tse-act-${code}-${Date.now()}-${idx}`,
+          category: (isB09 ? 'B09_ESIGL' : 'B13_QUANTIFICATION') as 'B09_ESIGL' | 'B13_QUANTIFICATION',
+          category_label: `${code} — ${cat?.title || code}`,
+          activity_code: code,
+          days_worked: Number((h / 8).toFixed(2)),
+          hours_worked: h,
+          description_tasks: `Imputation sur la ligne budgétaire ${code} (${h}h / ${(h / 8).toFixed(2)}j).`,
+        };
+      });
+
     const newTs: MonthlyTimesheet = {
       id: tsId,
       expert_id: calendarExpertId,
@@ -500,12 +641,13 @@ export default function TimesheetsPage() {
       period_year: y,
       month_name: monthConfig.label,
       total_days_worked: calendarTotals.totalDaysWorked,
-      total_hours_worked: calendarTotals.totalB09 + calendarTotals.totalB13,
+      total_hours_worked: Math.round((calendarTotals.totalB09 + calendarTotals.totalB13) * 100) / 100,
       total_hours_b09: calendarTotals.totalB09,
       total_hours_b13: calendarTotals.totalB13,
       total_hours_holiday: calendarTotals.totalHol,
       total_hours_leave: calendarTotals.totalLeave,
       grand_total_hours: calendarTotals.grandTotalHours,
+      activity_totals: activityTotals,
       daily_records: calendarDays,
       status: andSubmit
         ? 'SOUMIS'
@@ -519,24 +661,27 @@ export default function TimesheetsPage() {
         : activeTimesheet?.submission_date,
       rejection_reason: andSubmit ? undefined : activeTimesheet?.rejection_reason,
       comments: calendarComments,
-      entries: [
-        {
-          id: `tse-b09-${Date.now()}`,
-          category: 'B09_ESIGL',
-          category_label: 'Milestone B09 : Promptitude eSIGL & Données logistiques',
-          days_worked: Number((calendarTotals.totalB09 / 8).toFixed(1)),
-          hours_worked: calendarTotals.totalB09,
-          description_tasks: `Contribution active aux activités de promptitude eSIGL (${calendarTotals.totalB09}h déclarées).`,
-        },
-        {
-          id: `tse-b13-${Date.now()}`,
-          category: 'B13_QUANTIFICATION',
-          category_label: 'Milestone B13 : Quantification & Approvisionnements',
-          days_worked: Number((calendarTotals.totalB13 / 8).toFixed(1)),
-          hours_worked: calendarTotals.totalB13,
-          description_tasks: `Suivi des approvisionnements et plans de distribution (${calendarTotals.totalB13}h déclarées).`,
-        },
-      ],
+      entries:
+        activityEntries.length > 0
+          ? activityEntries
+          : [
+              {
+                id: `tse-b09-${Date.now()}`,
+                category: 'B09_ESIGL',
+                category_label: 'Milestone B09 : Promptitude eSIGL & Données logistiques',
+                days_worked: Number((calendarTotals.totalB09 / 8).toFixed(1)),
+                hours_worked: calendarTotals.totalB09,
+                description_tasks: `Contribution active aux activités de promptitude eSIGL (${calendarTotals.totalB09}h déclarées).`,
+              },
+              {
+                id: `tse-b13-${Date.now()}`,
+                category: 'B13_QUANTIFICATION',
+                category_label: 'Milestone B13 : Quantification & Approvisionnements',
+                days_worked: Number((calendarTotals.totalB13 / 8).toFixed(1)),
+                hours_worked: calendarTotals.totalB13,
+                description_tasks: `Suivi des approvisionnements et plans de distribution (${calendarTotals.totalB13}h déclarées).`,
+              },
+            ],
     };
 
     createOrUpdateTimesheet(newTs);
@@ -1052,6 +1197,126 @@ export default function TimesheetsPage() {
           </div>
         </div>
 
+        {/* PANNEAU SUIVI DU QUOTA ANNUEL LOE & TEMPS RESTANT PAR ACTIVITÉ (FY27) */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Suivi du Quota Annuel &amp; Temps Restant par Activité — {summaryExpertObj?.full_name || 'Personnel'}
+                </h3>
+                <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-mono font-bold">
+                  {summaryLedger.total_worked_days} j / {summaryLedger.annual_quota_days} j utilisés
+                </span>
+                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                  summaryLedger.total_remaining_days < 0
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                }`}>
+                  Reste annuel : {summaryLedger.total_remaining_days} j ({summaryLedger.total_remaining_hours} h)
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                B09 : <strong className="font-mono text-teal-900">{summaryLedger.b09.used_days} j</strong> / {summaryLedger.b09.quota_days} j (reste <strong className="font-mono">{summaryLedger.b09.remaining_days} j</strong>)
+                &nbsp;&bull;&nbsp;
+                B13 : <strong className="font-mono text-indigo-900">{summaryLedger.b13.used_days} j</strong> / {summaryLedger.b13.quota_days} j (reste <strong className="font-mono">{summaryLedger.b13.remaining_days} j</strong>)
+                {summaryLedger.unattributed_legacy_hours > 0 && (
+                  <span className="text-amber-700">
+                    &nbsp;&bull;&nbsp;Dont {Number((summaryLedger.unattributed_legacy_hours / 8).toFixed(1))} j d&apos;anciennes fiches non ventilées par activité
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowLoeDetails(v => !v)}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 transition self-start lg:self-auto shrink-0"
+            >
+              {showLoeDetails
+                ? `Masquer les lignes (${summaryLedger.lines.length})`
+                : `Voir le temps restant par activité (${summaryLedger.lines.length})`}
+            </button>
+          </div>
+
+          {showLoeDetails && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse min-w-[680px]">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-600 uppercase text-[10px] font-bold tracking-wider border-b border-slate-200">
+                    <th className="py-2 px-3">Code</th>
+                    <th className="py-2 px-3">Jalon</th>
+                    <th className="py-2 px-3">Ligne d&apos;Activité Budgétaire</th>
+                    <th className="py-2 px-3 text-right">Quota Annuel</th>
+                    <th className="py-2 px-3 text-right">Imputé (FY27)</th>
+                    <th className="py-2 px-3 text-right">Temps Restant</th>
+                    <th className="py-2 px-3 text-center w-32">Consommation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {summaryLedger.lines.map(line => (
+                    <tr key={line.code} className="hover:bg-slate-50/70">
+                      <td className="py-2 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {line.code}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          line.milestone === 'B09'
+                            ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                            : line.milestone === 'TRANSVERSAL'
+                            ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                            : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                        }`}>
+                          {line.milestone === 'TRANSVERSAL' ? 'B09/B13' : line.milestone}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-700 max-w-md">
+                        <span className="line-clamp-1" title={line.title}>{line.title}</span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                        <strong>{line.quota_days} j</strong> <span className="text-[10px] text-slate-400">({line.quota_hours}h)</span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono text-slate-900 whitespace-nowrap">
+                        <strong>{line.total_used_days} j</strong> <span className="text-[10px] text-slate-500">({line.total_used_hours}h)</span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded font-bold border ${
+                          line.is_over_quota
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : line.remaining_days === 0
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        }`}>
+                          {line.remaining_days} j ({line.remaining_hours}h)
+                        </span>
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full ${
+                                line.is_over_quota
+                                  ? 'bg-rose-600'
+                                  : line.pct_used >= 85
+                                  ? 'bg-amber-500'
+                                  : 'bg-teal-600'
+                              }`}
+                              style={{ width: `${Math.min(100, line.pct_used)}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-mono font-bold text-slate-600 w-9 text-right">
+                            {line.pct_used}%
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
         {/* LISTE DES TIMESHEETS */}
         <div className="space-y-4">
           {filteredTimesheets.length === 0 ? (
@@ -1209,6 +1474,49 @@ export default function TimesheetsPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Détail des activités budgétaires imputées ce mois & temps restant annuel */}
+                  {(() => {
+                    const cardActMap = getTimesheetActivityHoursMap(ts);
+                    const cardActEntries = Object.entries(cardActMap).filter(([, h]) => h > 0);
+                    if (cardActEntries.length === 0) return null;
+                    const expertLedger = ledgerByExpertId.get(ts.expert_id);
+                    return (
+                      <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-3 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 block">
+                          Répartition par ligne d&apos;activité &amp; temps restant (FY27)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {cardActEntries.map(([code, h]) => {
+                            const lineInfo = expertLedger?.lines.find(l => l.code === code);
+                            const over = lineInfo?.is_over_quota;
+                            return (
+                              <span
+                                key={code}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] border bg-white ${
+                                  over ? 'border-rose-300 text-rose-900' : 'border-slate-200 text-slate-800'
+                                }`}
+                                title={lineInfo?.title || BUDGET_ACTIVITY_BY_CODE[code]?.title || code}
+                              >
+                                <strong className="font-mono text-teal-900">{code}</strong>
+                                <span className="font-mono font-bold">{h}h</span>
+                                <span className="text-slate-400">({Number((h / 8).toFixed(2))}j)</span>
+                                {lineInfo && (
+                                  <span className={`font-mono text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                                    over
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-emerald-50 text-emerald-800'
+                                  }`}>
+                                    Reste : {lineInfo.remaining_days}j / {lineInfo.quota_days}j
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Pied d'actions avec Exports officiels (Excel conforme à l'exemplaire & PDF) */}
                   <div className="pt-3 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
@@ -1412,60 +1720,97 @@ export default function TimesheetsPage() {
                   </div>
                 </div>
 
-                {/* Barre d'actions rapides (pré-remplissage) */}
-                {!isViewOnly && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200 text-xs">
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      Raccourcis de pré-remplissage rapide des jours ouvrés (Lun - Ven) :
+                {/* Rappel en direct du solde annuel LOE de l'agent */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-bold text-slate-800">
+                      Quota Annuel ({calendarExpertObj?.full_name || 'Agent'}) :
                     </span>
+                    <span className="font-mono text-slate-700">
+                      Utilisé : <strong>{liveLedger.total_worked_days} j</strong> / {liveLedger.annual_quota_days} j ({liveLedger.total_worked_hours}h / {liveLedger.annual_quota_hours}h)
+                    </span>
+                  </div>
+                  <span className={`font-mono font-bold px-2 py-0.5 rounded border ${
+                    liveLedger.total_remaining_days < 0
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  }`}>
+                    Reste annuel : {liveLedger.total_remaining_days} j ({liveLedger.total_remaining_hours} h)
+                  </span>
+                </div>
+
+                {/* Barre d'actions rapides (pré-remplissage par activité budgétaire) */}
+                {!isViewOnly && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-600 font-semibold">
+                        Pré-remplir les jours ouvrés :
+                      </span>
+                      <select
+                        value={quickFillActivityCode}
+                        onChange={(e) => setQuickFillActivityCode(e.target.value)}
+                        className="text-[11px] border border-slate-300 rounded px-2 py-1 bg-white font-semibold text-slate-800 outline-none max-w-[230px]"
+                      >
+                        <option value="">-- Choisir une ligne d&apos;activité --</option>
+                        {liveLedger.lines.map(l => (
+                          <option key={l.code} value={l.code}>
+                            {l.code} (reste {l.remaining_days}j) — {l.title.slice(0, 38)}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!quickFillActivityCode}
+                        onClick={() => handlePresetActivityOnWeekdays(quickFillActivityCode, 8)}
+                        className="px-2.5 py-1 bg-white hover:bg-teal-50 disabled:opacity-40 text-teal-900 border border-teal-300 rounded text-[11px] font-bold transition"
+                        title="Affecter 8h/j sur cette activité pour tous les jours ouvrés"
+                      >
+                        8h/j
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!quickFillActivityCode}
+                        onClick={() => handlePresetActivityOnWeekdays(quickFillActivityCode, 4)}
+                        className="px-2.5 py-1 bg-white hover:bg-teal-50 disabled:opacity-40 text-teal-900 border border-teal-300 rounded text-[11px] font-bold transition"
+                        title="Affecter 4h/j sur cette activité pour tous les jours ouvrés"
+                      >
+                        4h/j
+                      </button>
+                    </div>
+
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
-                        onClick={() => handlePresetAllWeekdays(4, 4)}
-                        className="px-2.5 py-1 bg-white hover:bg-teal-50 text-teal-900 border border-teal-300 rounded text-[11px] font-bold transition shadow-2xs"
-                        title="Répartir 4h sur B09 et 4h sur B13 sur tous les jours ouvrés"
+                        disabled={!activeDayRecord || activeDayRecord.type !== 'WORK' || activeDayRecord.total_hours === 0}
+                        onClick={handleApplyDayToAllWeekdays}
+                        className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 text-teal-900 border border-teal-300 rounded text-[11px] font-bold transition"
+                        title="Copier la répartition du jour sélectionné sur tous les jours ouvrés du mois"
                       >
-                        50% B09 (4h) / 50% B13 (4h)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePresetAllWeekdays(8, 0)}
-                        className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-[11px] font-bold transition"
-                        title="Affecter 8h sur B09 sur tous les jours ouvrés"
-                      >
-                        100% B09 (8h/j)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePresetAllWeekdays(0, 8)}
-                        className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-[11px] font-bold transition"
-                        title="Affecter 8h sur B13 sur tous les jours ouvrés"
-                      >
-                        100% B13 (8h/j)
+                        Appliquer ce jour à tous les jours ouvrés
                       </button>
                       <button
                         type="button"
                         onClick={handleResetMonth}
                         className="px-2.5 py-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded text-[11px] font-bold transition"
-                        title="Réinitialiser tous les jours du mois"
+                        title="Vider toutes les heures travaillées du mois"
                       >
-                        Réinitialiser le mois
+                        Vider le mois (0h)
                       </button>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Corps principal : Grille Calendrier (Gauche) + Volet Édition du Jour (Droite) */}
+              {/* Corps principal : Grille Calendrier + Tableau temps restant (Gauche) | Volet Édition du Jour (Droite) */}
               <div className="p-4 sm:p-5 flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* COLONNE GAUCHE (7 cols) : GRILLE MENSUELLE */}
-                <div className="lg:col-span-7 xl:col-span-8 space-y-3">
+                {/* COLONNE GAUCHE (7 cols) : GRILLE MENSUELLE + SUIVI LOE PAR ACTIVITÉ */}
+                <div className="lg:col-span-7 xl:col-span-8 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1">
                     <span className="font-bold text-xs uppercase tracking-wide text-slate-700">
                       Calendrier &bull; {FISCAL_MONTHS.find(m => m.id === calendarMonthId)?.label}
                     </span>
                     <span className="text-[11px] text-slate-400">
-                      Cliquez sur une case de jour pour ajuster ses heures (max 8H)
+                      Cliquez sur un jour pour répartir vos heures sur vos activités (max 8H/j)
                     </span>
                   </div>
 
@@ -1492,6 +1837,8 @@ export default function TimesheetsPage() {
                       const isSelected = selectedDayIndex === idx;
                       const is8hComplete = rec.total_hours === 8;
                       const isPartial = rec.total_hours > 0 && rec.total_hours < 8;
+                      const actEntries = Object.entries(rec.activity_hours || {}).filter(([, h]) => Number(h) > 0);
+                      const actLabel = actEntries.map(([code]) => code).join(', ');
 
                       return (
                         <div
@@ -1537,12 +1884,18 @@ export default function TimesheetsPage() {
                                 Abs. 8h
                               </div>
                             ) : rec.total_hours === 8 ? (
-                              <div className="text-[9px] font-bold bg-emerald-100 text-emerald-900 px-1 py-0.5 rounded border border-emerald-300 text-center">
-                                8h ({rec.hours_b09} / {rec.hours_b13})
+                              <div
+                                className="text-[9px] font-bold bg-emerald-100 text-emerald-900 px-1 py-0.5 rounded border border-emerald-300 text-center truncate"
+                                title={actEntries.map(([c, h]) => `${c}: ${h}h`).join(' | ') || `8h (${rec.hours_b09} B09 / ${rec.hours_b13} B13)`}
+                              >
+                                {actLabel ? `8h · ${actLabel}` : `8h (${rec.hours_b09} / ${rec.hours_b13})`}
                               </div>
                             ) : rec.total_hours > 0 ? (
-                              <div className="text-[9px] font-bold bg-amber-100 text-amber-900 px-1 py-0.5 rounded border border-amber-300 text-center">
-                                {rec.total_hours}h / 8h
+                              <div
+                                className="text-[9px] font-bold bg-amber-100 text-amber-900 px-1 py-0.5 rounded border border-amber-300 text-center truncate"
+                                title={actEntries.map(([c, h]) => `${c}: ${h}h`).join(' | ') || `${rec.total_hours}h`}
+                              >
+                                {actLabel ? `${rec.total_hours}h · ${actLabel}` : `${rec.total_hours}h / 8h`}
                               </div>
                             ) : (
                               <div className="text-[9px] font-medium text-slate-400 text-center">
@@ -1564,6 +1917,62 @@ export default function TimesheetsPage() {
                       );
                     })}
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Tableau en direct du temps imputé ce mois et du temps restant par activité */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
+                    <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                        Temps imputé ce mois &amp; Temps restant sur vos lignes d&apos;activités (FY27)
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-600">
+                        {liveLedger.lines.length} ligne(s)
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto max-h-56 overflow-y-auto">
+                      <table className="w-full text-[11px] text-left border-collapse min-w-[540px]">
+                        <thead className="sticky top-0 bg-white border-b border-slate-200 text-[10px] uppercase text-slate-500">
+                          <tr>
+                            <th className="py-1.5 px-2.5">Code</th>
+                            <th className="py-1.5 px-2.5">Activité</th>
+                            <th className="py-1.5 px-2.5 text-right">Ce mois</th>
+                            <th className="py-1.5 px-2.5 text-right">Cumul an</th>
+                            <th className="py-1.5 px-2.5 text-right">Quota</th>
+                            <th className="py-1.5 px-2.5 text-right">Temps restant</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 bg-white">
+                          {liveLedger.lines.map(l => (
+                            <tr key={l.code} className={l.used_month_hours > 0 ? 'bg-teal-50/30' : ''}>
+                              <td className="py-1.5 px-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
+                                {l.code}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-slate-700 max-w-[210px]">
+                                <span className="line-clamp-1" title={l.title}>{l.title}</span>
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono font-bold text-teal-900 whitespace-nowrap">
+                                {l.used_month_hours > 0 ? `${l.used_month_hours}h` : '—'}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono text-slate-700 whitespace-nowrap">
+                                {l.total_used_days}j ({l.total_used_hours}h)
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono text-slate-500 whitespace-nowrap">
+                                {l.quota_days}j ({l.quota_hours}h)
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono whitespace-nowrap">
+                                <span className={`px-1.5 py-0.5 rounded font-bold border ${
+                                  l.is_over_quota
+                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                }`}>
+                                  {l.remaining_days}j ({l.remaining_hours}h)
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
@@ -1644,7 +2053,7 @@ export default function TimesheetsPage() {
                                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                             }`}
                           >
-                            Travail (B09 / B13)
+                            Travail (Activités)
                           </button>
 
                           <button
@@ -1688,130 +2097,202 @@ export default function TimesheetsPage() {
                         </div>
                       </div>
 
-                      {/* Si Travail : Répartition entre les deux Milestones B09 & B13 */}
-                      {activeDayRecord.type === 'WORK' && (
-                        <div className="space-y-4 pt-2 border-t border-slate-200">
-                          {/* Milestone B09 */}
-                          <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
-                            <div className="flex justify-between items-center">
-                              <div>
-                                <span className="font-bold text-xs text-teal-900 block">
-                                  Milestone B09
-                                </span>
-                                <span className="text-[10px] text-slate-500">
-                                  Promptitude eSIGL & Données logistiques
-                                </span>
-                              </div>
-                              <div className="flex items-center space-x-1 font-mono font-bold text-sm text-teal-900">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="8"
-                                  step="0.5"
-                                  disabled={isViewOnly}
-                                  value={activeDayRecord.hours_b09}
-                                  onChange={(e) => handleUpdateDayHours('hours_b09', parseFloat(e.target.value))}
-                                  className="w-14 text-center border border-slate-300 rounded px-2 py-1 font-bold text-slate-900 outline-none focus:border-teal-700 bg-slate-50"
-                                />
-                                <span>h</span>
-                              </div>
-                            </div>
-                            <input
-                              type="range"
-                              min="0"
-                              max="8"
-                              step="0.5"
-                              disabled={isViewOnly}
-                              value={activeDayRecord.hours_b09}
-                              onChange={(e) => handleUpdateDayHours('hours_b09', parseFloat(e.target.value))}
-                              className="w-full accent-teal-800 cursor-pointer"
-                            />
-                          </div>
+                      {/* Si Travail : Répartition sur les lignes d'activités budgétaires de l'agent + temps restant */}
+                      {activeDayRecord.type === 'WORK' && (() => {
+                        const dayActs = activeDayRecord.activity_hours || {};
+                        const dayActTotal = Object.values(dayActs).reduce(
+                          (s, v) => s + (Number(v) || 0),
+                          0
+                        );
+                        const dayRemainingToAllocate = Math.max(0, 8 - dayActTotal);
+                        const hasLegacyGlobalOnly =
+                          dayActTotal === 0 &&
+                          (activeDayRecord.hours_b09 > 0 || activeDayRecord.hours_b13 > 0);
 
-                          {/* Milestone B13 */}
-                          <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
-                            <div className="flex justify-between items-center">
-                              <div>
-                                <span className="font-bold text-xs text-indigo-900 block">
-                                  Milestone B13
-                                </span>
-                                <span className="text-[10px] text-slate-500">
-                                  Approvisionnements, Quantification & Distribution
-                                </span>
-                              </div>
-                              <div className="flex items-center space-x-1 font-mono font-bold text-sm text-indigo-900">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="8"
-                                  step="0.5"
-                                  disabled={isViewOnly}
-                                  value={activeDayRecord.hours_b13}
-                                  onChange={(e) => handleUpdateDayHours('hours_b13', parseFloat(e.target.value))}
-                                  className="w-14 text-center border border-slate-300 rounded px-2 py-1 font-bold text-slate-900 outline-none focus:border-indigo-700 bg-slate-50"
-                                />
-                                <span>h</span>
-                              </div>
-                            </div>
-                            <input
-                              type="range"
-                              min="0"
-                              max="8"
-                              step="0.5"
-                              disabled={isViewOnly}
-                              value={activeDayRecord.hours_b13}
-                              onChange={(e) => handleUpdateDayHours('hours_b13', parseFloat(e.target.value))}
-                              className="w-full accent-indigo-800 cursor-pointer"
-                            />
-                          </div>
+                        const visibleLines = liveLedger.lines.filter(l => {
+                          if (dayActivityFilter === 'PLANNED') {
+                            return l.planned_months.includes(calendarMonthId);
+                          }
+                          if (dayActivityFilter === 'B09') {
+                            return l.milestone === 'B09' || l.milestone === 'TRANSVERSAL';
+                          }
+                          if (dayActivityFilter === 'B13') {
+                            return l.milestone === 'B13' || l.milestone === 'TRANSVERSAL';
+                          }
+                          return true;
+                        });
 
-                          {/* Raccourcis de ventilation rapide pour ce jour */}
-                          {!isViewOnly && (
-                            <div className="flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleUpdateDayHours('hours_b09', 4);
-                                  handleUpdateDayHours('hours_b13', 4);
-                                }}
-                                className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-bold transition"
-                              >
-                                4h / 4h (50-50)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleUpdateDayHours('hours_b09', 8);
-                                  handleUpdateDayHours('hours_b13', 0);
-                                }}
-                                className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-bold transition"
-                              >
-                                8h sur B09
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleUpdateDayHours('hours_b09', 0);
-                                  handleUpdateDayHours('hours_b13', 8);
-                                }}
-                                className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-bold transition"
-                              >
-                                8h sur B13
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleUpdateDayHours('hours_b09', 6);
-                                  handleUpdateDayHours('hours_b13', 2);
-                                }}
-                                className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-bold transition"
-                              >
-                                6h B09 / 2h B13
-                              </button>
+                        return (
+                          <div className="space-y-3 pt-2 border-t border-slate-200">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+                                Répartir sur vos activités ({dayActTotal}h / 8h)
+                              </span>
+                              <span className="text-[10px] font-mono font-semibold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
+                                Dispo ce jour : {dayRemainingToAllocate}h
+                              </span>
                             </div>
-                          )}
-                        </div>
-                      )}
+
+                            {hasLegacyGlobalOnly && (
+                              <div className="p-2 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-900">
+                                Ancienne saisie globale ({activeDayRecord.hours_b09}h B09 / {activeDayRecord.hours_b13}h B13). Saisissez des heures sur une ligne ci-dessous pour ventiler ce jour par activité.
+                              </div>
+                            )}
+
+                            {/* Filtres rapides des lignes d'activités */}
+                            <div className="flex flex-wrap gap-1">
+                              {(
+                                [
+                                  { id: 'ALL', label: `Toutes (${liveLedger.lines.length})` },
+                                  { id: 'PLANNED', label: 'Prévues ce mois' },
+                                  { id: 'B09', label: 'B09' },
+                                  { id: 'B13', label: 'B13' },
+                                ] as const
+                              ).map(tab => (
+                                <button
+                                  key={tab.id}
+                                  type="button"
+                                  onClick={() => setDayActivityFilter(tab.id)}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${
+                                    dayActivityFilter === tab.id
+                                      ? 'bg-slate-900 text-white border-slate-900'
+                                      : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {tab.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Cartes d'activités du jour avec solde restant en direct */}
+                            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                              {visibleLines.length === 0 ? (
+                                <p className="text-[11px] text-slate-400 italic py-2 text-center">
+                                  Aucune activité prévue sur ce filtre. Passez sur &laquo;&nbsp;Toutes&nbsp;&raquo;.
+                                </p>
+                              ) : (
+                                visibleLines.map(line => {
+                                  const dayVal = Number(dayActs[line.code] || 0);
+                                  const maxForThisActivity = Math.min(8, dayVal + dayRemainingToAllocate);
+                                  const isPlannedThisMonth = line.planned_months.includes(calendarMonthId);
+                                  const isLowQuota = !line.is_over_quota && line.quota_hours > 0 && line.remaining_hours <= line.quota_hours * 0.25;
+
+                                  return (
+                                    <div
+                                      key={line.code}
+                                      className={`p-2.5 rounded-lg border space-y-1.5 transition ${
+                                        dayVal > 0
+                                          ? 'bg-teal-50/50 border-teal-300 shadow-2xs'
+                                          : 'bg-white border-slate-200'
+                                      }`}
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex flex-wrap items-center gap-1">
+                                            <span className="font-mono font-bold text-[11px] text-slate-900">
+                                              {line.code}
+                                            </span>
+                                            <span className={`px-1 py-0.2 rounded text-[9px] font-bold ${
+                                              line.milestone === 'B09'
+                                                ? 'bg-teal-100 text-teal-800'
+                                                : line.milestone === 'TRANSVERSAL'
+                                                ? 'bg-purple-100 text-purple-800'
+                                                : 'bg-indigo-100 text-indigo-800'
+                                            }`}>
+                                              {line.milestone === 'TRANSVERSAL' ? 'B09/B13' : line.milestone}
+                                            </span>
+                                            {isPlannedThisMonth && (
+                                              <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">
+                                                Mois prévu
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="text-[10px] text-slate-600 line-clamp-2 mt-0.5" title={line.title}>
+                                            {line.title}
+                                          </p>
+                                        </div>
+
+                                        <div className="flex items-center space-x-1 shrink-0 font-mono text-xs">
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            max={maxForThisActivity}
+                                            step="0.5"
+                                            disabled={isViewOnly}
+                                            value={dayVal}
+                                            onChange={(e) =>
+                                              handleUpdateDayActivityHours(line.code, parseFloat(e.target.value))
+                                            }
+                                            className="w-14 text-center border border-slate-300 rounded px-1.5 py-1 font-bold text-slate-900 outline-none focus:border-teal-700 bg-white"
+                                          />
+                                          <span className="text-slate-500 font-bold">h</span>
+                                        </div>
+                                      </div>
+
+                                      {/* Boutons rapides du jour */}
+                                      {!isViewOnly && (
+                                        <div className="flex items-center gap-1">
+                                          {[0, 2, 4, 8].map(presetH => {
+                                            const disabledPreset =
+                                              presetH > 0 && presetH > maxForThisActivity;
+                                            return (
+                                              <button
+                                                key={presetH}
+                                                type="button"
+                                                disabled={disabledPreset}
+                                                onClick={() => handleUpdateDayActivityHours(line.code, presetH)}
+                                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${
+                                                  dayVal === presetH && presetH > 0
+                                                    ? 'bg-teal-800 text-white border-teal-800'
+                                                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 disabled:opacity-30 disabled:cursor-not-allowed'
+                                                }`}
+                                              >
+                                                {presetH}h
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+
+                                      {/* Solde en direct du temps restant sur cette ligne d'activité */}
+                                      <div className="pt-1 border-t border-slate-100 space-y-1">
+                                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                                          <span className="text-slate-500">
+                                            Quota : <strong>{line.quota_days}j</strong> &bull; Utilisé : <strong>{line.total_used_days}j</strong>
+                                          </span>
+                                          <span className={`font-bold px-1.5 py-0.2 rounded ${
+                                            line.is_over_quota
+                                              ? 'bg-rose-100 text-rose-800'
+                                              : isLowQuota
+                                              ? 'bg-amber-100 text-amber-900'
+                                              : 'bg-emerald-50 text-emerald-800'
+                                          }`}>
+                                            {line.is_over_quota
+                                              ? `Dépassement : ${Math.abs(line.remaining_days)}j (${Math.abs(line.remaining_hours)}h)`
+                                              : `Reste : ${line.remaining_days}j (${line.remaining_hours}h)`}
+                                          </span>
+                                        </div>
+                                        <div className="w-full bg-slate-200 h-1 rounded-full overflow-hidden">
+                                          <div
+                                            className={`h-full transition-all ${
+                                              line.is_over_quota
+                                                ? 'bg-rose-600'
+                                                : isLowQuota
+                                                ? 'bg-amber-500'
+                                                : 'bg-teal-600'
+                                            }`}
+                                            style={{ width: `${Math.min(100, line.pct_used)}%` }}
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Note / Précisions pour le jour */}
                       <div className="space-y-1">

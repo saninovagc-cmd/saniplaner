@@ -656,6 +656,7 @@ export interface TimesheetDayRecord {
   hours_sick_leave: number; // Heures Congé Maladie (0 ou 8)
   hours_other_leave: number; // Heures Autre Congé (0 ou 8)
   total_hours: number; // Total du jour (limite max 8h)
+  activity_hours?: Record<string, number>; // Répartition journalière par code d'activité budgétaire (ex: { 'B09.4': 4, 'B13.7': 4 })
   note?: string; // Précisions, nom du jour férié ou tâche réalisée
 }
 
@@ -663,6 +664,7 @@ export interface TimesheetEntry {
   id: string;
   category: 'B09_ESIGL' | 'B13_QUANTIFICATION' | 'MISSIONS_TERRAIN' | 'FORMATIONS' | 'COORDINATION_GESTION';
   category_label: string;
+  activity_code?: string;
   days_worked: number;
   hours_worked: number;
   description_tasks: string;
@@ -681,6 +683,7 @@ export interface MonthlyTimesheet {
   total_hours_holiday?: number;
   total_hours_leave?: number;
   grand_total_hours?: number;
+  activity_totals?: Record<string, number>; // Total des heures du mois imputées par code d'activité
   daily_records?: TimesheetDayRecord[];
   status: TimesheetStatus;
   submission_date?: string;

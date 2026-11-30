@@ -2,6 +2,11 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { MonthlyTimesheet, TimesheetDayRecord, User } from '@/types';
+import {
+  BUDGET_ACTIVITY_BY_CODE,
+  getPersonnelActivityQuotas,
+  getTimesheetActivityHoursMap,
+} from './personnel-loe-quotas';
 
 const MONTH_NAMES_FR = [
   'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
@@ -39,8 +44,13 @@ export function getDaysInMonth(year: number, month: number): number {
 
 /**
  * Génère la grille journalière par défaut pour un mois de l'année fiscale.
+ * Quand `emptyWorkdays = true`, les jours ouvrés démarrent à 0h afin que l'agent répartisse son temps sur ses activités.
  */
-export function generateInitialMonthDays(year: number, month: number): TimesheetDayRecord[] {
+export function generateInitialMonthDays(
+  year: number,
+  month: number,
+  emptyWorkdays = false
+): TimesheetDayRecord[] {
   const daysCount = getDaysInMonth(year, month);
   const records: TimesheetDayRecord[] = [];
   const dayNamesShort = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
@@ -66,6 +76,7 @@ export function generateInitialMonthDays(year: number, month: number): Timesheet
         hours_sick_leave: 0,
         hours_other_leave: 0,
         total_hours: 8,
+        activity_hours: {},
         note: holidayName,
       });
     } else if (isWeekend) {
@@ -82,22 +93,24 @@ export function generateInitialMonthDays(year: number, month: number): Timesheet
         hours_sick_leave: 0,
         hours_other_leave: 0,
         total_hours: 0,
+        activity_hours: {},
       });
     } else {
-      // Jour ouvré standard (répartition par défaut 4h B09 / 4h B13, modifiable)
+      // Jour ouvré standard
       records.push({
         day: d,
         date: dateStr,
         day_of_week: dayNamesShort[dayOfWeekIdx],
         is_weekend: false,
         type: 'WORK',
-        hours_b09: 4,
-        hours_b13: 4,
+        hours_b09: emptyWorkdays ? 0 : 4,
+        hours_b13: emptyWorkdays ? 0 : 4,
         hours_holiday: 0,
         hours_annual_leave: 0,
         hours_sick_leave: 0,
         hours_other_leave: 0,
-        total_hours: 8,
+        total_hours: emptyWorkdays ? 0 : 8,
+        activity_hours: {},
         note: '',
       });
     }
@@ -397,21 +410,60 @@ export function exportTechnicalTimesheetToExcel(
   XLSX.utils.book_append_sheet(wb, ws, 'Technical Timesheet');
 
   // Feuille 2 : Synthèse Détaillée
-  const detailedData = days.map(d => ({
-    'Jour': d.day,
-    'Date': d.date,
-    'Jour de la semaine': d.day_of_week,
-    'Statut': d.is_weekend ? 'Week-end' : (d.type === 'HOLIDAY' ? 'Jour Férié' : d.type === 'ANNUAL_LEAVE' ? 'Congé Annuel' : d.type === 'SICK_LEAVE' ? 'Congé Maladie' : 'Travail'),
-    'Heures B09': d.hours_b09,
-    'Heures B13': d.hours_b13,
-    'Heures Férié': d.hours_holiday,
-    'Heures Congé': d.hours_annual_leave + d.hours_sick_leave + d.hours_other_leave,
-    'Total Heures (max 8h)': d.total_hours,
-    'Observations / Livrables': d.note || '',
-  }));
+  const detailedData = days.map(d => {
+    const actSummary = Object.entries(d.activity_hours || {})
+      .filter(([, h]) => Number(h) > 0)
+      .map(([code, h]) => `${code}: ${h}h`)
+      .join(' ; ');
+    return {
+      'Jour': d.day,
+      'Date': d.date,
+      'Jour de la semaine': d.day_of_week,
+      'Statut': d.is_weekend ? 'Week-end' : (d.type === 'HOLIDAY' ? 'Jour Férié' : d.type === 'ANNUAL_LEAVE' ? 'Congé Annuel' : d.type === 'SICK_LEAVE' ? 'Congé Maladie' : 'Travail'),
+      'Heures B09': d.hours_b09,
+      'Heures B13': d.hours_b13,
+      'Heures Férié': d.hours_holiday,
+      'Heures Congé': d.hours_annual_leave + d.hours_sick_leave + d.hours_other_leave,
+      'Total Heures (max 8h)': d.total_hours,
+      'Activités (Code: Heures)': actSummary,
+      'Observations / Livrables': d.note || '',
+    };
+  });
 
   const ws2 = XLSX.utils.json_to_sheet(detailedData);
   XLSX.utils.book_append_sheet(wb, ws2, 'Synthèse Détaillée');
+
+  // Feuille 3 : Quotas Activités (LOE)
+  const actTotalsMap = getTimesheetActivityHoursMap(timesheet);
+  const quotas = getPersonnelActivityQuotas(timesheet.expert_id, expert);
+  const loeRows = quotas.map(q => {
+    const monthH = actTotalsMap[q.code] || 0;
+    return {
+      'Code': q.code,
+      'Jalon': q.milestone,
+      'Activité': q.title,
+      'Heures du mois': monthH,
+      'Jours du mois': Number((monthH / 8).toFixed(2)),
+      'Quota annuel (j)': q.quota_days,
+    };
+  });
+  Object.entries(actTotalsMap).forEach(([code, monthH]) => {
+    if (!quotas.some(q => q.code === code) && monthH > 0) {
+      const cat = BUDGET_ACTIVITY_BY_CODE[code];
+      loeRows.push({
+        'Code': code,
+        'Jalon': cat?.milestone || (code.startsWith('B09') ? 'B09' : 'B13'),
+        'Activité': cat?.title || code,
+        'Heures du mois': monthH,
+        'Jours du mois': Number((monthH / 8).toFixed(2)),
+        'Quota annuel (j)': 0,
+      });
+    }
+  });
+  if (loeRows.length > 0) {
+    const ws3 = XLSX.utils.json_to_sheet(loeRows);
+    XLSX.utils.book_append_sheet(wb, ws3, 'Quotas Activités (LOE)');
+  }
 
   const fileName = `Timesheet_${monthNameFr}_${year}_${(expert?.full_name || 'Expert').replace(/\s+/g, '_')}.xlsx`;
   XLSX.writeFile(wb, fileName);
@@ -556,8 +608,50 @@ export function exportTechnicalTimesheetToPdf(
     : 'Aucun jour férié particulier sur cette période.';
   doc.text(notesText, 55, finalY);
 
+  // Ventilation par activité budgétaire (si présente)
+  const actTotals = getTimesheetActivityHoursMap(timesheet);
+  const actEntries = Object.entries(actTotals).filter(([, h]) => Number(h) > 0);
+  let signBaseY = finalY;
+
+  if (actEntries.length > 0) {
+    const quotas = getPersonnelActivityQuotas(timesheet.expert_id, expert);
+    const actBody = actEntries.map(([code, h]) => {
+      const q = quotas.find(item => item.code === code);
+      const cat = BUDGET_ACTIVITY_BY_CODE[code];
+      return [
+        code,
+        q?.milestone || cat?.milestone || '—',
+        q?.title || cat?.title || code,
+        `${h} h`,
+        `${(h / 8).toFixed(2)} j`,
+        q ? `${q.quota_days} j` : '—',
+      ];
+    });
+    autoTable(doc, {
+      head: [['Code', 'Jalon', 'Activité Budgétaire Imputée', 'Heures (Mois)', 'Jours (Mois)', 'Quota Annuel']],
+      body: actBody,
+      startY: finalY + 5,
+      theme: 'grid',
+      headStyles: { fillColor: [15, 118, 110], textColor: 255, fontStyle: 'bold', fontSize: 6.5 },
+      styles: { fontSize: 6.5, cellPadding: 1.4 },
+      columnStyles: {
+        0: { cellWidth: 22, fontStyle: 'bold' },
+        1: { cellWidth: 18, halign: 'center' },
+        3: { cellWidth: 24, halign: 'right' },
+        4: { cellWidth: 24, halign: 'right' },
+        5: { cellWidth: 24, halign: 'right' },
+      },
+      margin: { left: 10, right: 10 },
+    });
+    signBaseY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY : finalY + 20;
+  }
+
   // Bloc de signatures (Employé & Validateur Unique Direction)
-  const signY = finalY + 8;
+  let signY = signBaseY + 8;
+  if (signY + 34 > 195) {
+    doc.addPage();
+    signY = 20;
+  }
   doc.rect(10, signY, 135, 30);
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
