@@ -1,5 +1,3 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   MonthlyActivityReport,
   MonthlyReportB09A7Row,
@@ -217,10 +215,16 @@ const REPORT_STATUS_LABELS: Record<MonthlyActivityReport['status'], string> = {
 /**
  * Exporte un Rapport Mensuel Individuel au format PDF conforme au modèle Word Saninova_AFGHS_v2.
  */
-export function exportMonthlyActivityReportToPdf(
+export async function exportMonthlyActivityReportToPdf(
   report: MonthlyActivityReport,
   expert?: UserProfile
 ) {
+  const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  const autoTable = (autoTableModule as any).default || autoTableModule;
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

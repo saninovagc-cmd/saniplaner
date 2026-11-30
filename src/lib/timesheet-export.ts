@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { MonthlyTimesheet, TimesheetDayRecord, User } from '@/types';
 import {
   BUDGET_ACTIVITY_BY_CODE,
@@ -185,12 +182,13 @@ export function canUserApproveTimesheet(
  * - Feuille 'Technical Timesheet' : Matrice exacte 1..31 jours, lignes B09, B13, Fériés, Congés, Sous-totaux, Totaux, Notes, Signatures
  * - Feuille 'Synthèse Détaillée' : Tableau chronologique jour par jour
  */
-export function exportTechnicalTimesheetToExcel(
+export async function exportTechnicalTimesheetToExcel(
   timesheet: MonthlyTimesheet,
   expert?: User,
   supervisorName?: string,
   users?: User[]
 ) {
+  const XLSX = await import('xlsx');
   const approver = getTimesheetApprover(timesheet.expert_id, users);
   const effectiveSupervisor = supervisorName || timesheet.validated_by || approver.name;
   const monthIdx = timesheet.period_month - 1;
@@ -495,12 +493,18 @@ export function exportTechnicalTimesheetToExcel(
 /**
  * EXPORT PDF OFFICIEL — FORMAT PAYSAGE A4 CONFORME À L'EXEMPLAIRE
  */
-export function exportTechnicalTimesheetToPdf(
+export async function exportTechnicalTimesheetToPdf(
   timesheet: MonthlyTimesheet,
   expert?: User,
   supervisorName?: string,
   users?: User[]
 ) {
+  const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  const autoTable = (autoTableModule as any).default || autoTableModule;
+
   const approver = getTimesheetApprover(timesheet.expert_id, users);
   const effectiveSupervisor = supervisorName || timesheet.validated_by || approver.name;
 

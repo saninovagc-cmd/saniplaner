@@ -1,21 +1,24 @@
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-
-export function exportToExcel(data: Record<string, any>[], fileName: string, sheetName = 'Feuille1') {
+export async function exportToExcel(data: Record<string, any>[], fileName: string, sheetName = 'Feuille1') {
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
   XLSX.writeFile(workbook, `${fileName}.xlsx`);
 }
 
-export function exportTableToPdf(
+export async function exportTableToPdf(
   title: string,
   headers: string[],
   rows: (string | number)[][],
   fileName: string,
   subtitle?: string
 ) {
+  const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  const autoTable = (autoTableModule as any).default || autoTableModule;
+
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -62,7 +65,7 @@ export function exportTableToPdf(
       fillColor: [248, 250, 252],
     },
     margin: { top: 25, right: 14, bottom: 15, left: 14 },
-    didDrawPage: (data) => {
+    didDrawPage: (data: any) => {
       // Footer
       doc.setFontSize(7);
       doc.setTextColor(150, 150, 150);
