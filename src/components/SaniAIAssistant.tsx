@@ -20,6 +20,7 @@ import {
   CalendarClock,
   Bot,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import {
@@ -79,6 +80,8 @@ export default function SaniAIAssistant() {
     trainings,
     meetings,
     deliverables,
+    lastSyncTime,
+    syncNow,
     isAuthenticated,
   } = useApp();
 
@@ -88,6 +91,7 @@ export default function SaniAIAssistant() {
   const [showDismissed, setShowDismissed] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -270,6 +274,18 @@ export default function SaniAIAssistant() {
     persistDismissed([]);
   };
 
+  const handleManualSync = async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+    try {
+      await syncNow();
+    } catch {
+      // ignore offline sync error
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const sendQuestion = (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (!trimmed) return;
@@ -408,19 +424,31 @@ export default function SaniAIAssistant() {
                       </span>
                     </div>
                     <p className="text-[11px] text-teal-200/90 truncate">
-                      {snapshot.summary.currentWeekLabel} &bull; Analyse temps réel
+                      {snapshot.summary.currentWeekLabel} &bull; Sync {lastSyncTime || 'Temps réel'}
                     </p>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
-                  aria-label="Fermer l'assistant IA"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="flex items-center space-x-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleManualSync}
+                    disabled={isSyncing}
+                    className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-white/10 transition cursor-pointer disabled:opacity-50"
+                    title="Actualiser les données en direct (Supabase)"
+                    aria-label="Actualiser les données en direct"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsOpen(false)}
+                    className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                    aria-label="Fermer l'assistant IA"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
 
               {/* Navigation Tabs */}
@@ -639,6 +667,37 @@ export default function SaniAIAssistant() {
               {/* TAB 2 : BRIEFING EXÉCUTIF & SCORE DE SANTÉ */}
               {activeTab === 'briefing' && (
                 <div className="space-y-3">
+                  {/* Sources live vérifiées */}
+                  <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 px-3 py-2 text-[10.5px] text-emerald-950">
+                    <div className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1 flex items-center justify-between">
+                      <span>Sources live vérifiées</span>
+                      <span className="font-mono font-semibold text-[10px] text-emerald-700">
+                        Sync {lastSyncTime || 'Temps réel'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 font-semibold">
+                      <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                        B09 ({snapshot.dataStats.b09PeriodLabel}) : {snapshot.dataStats.b09GlobalRate}%
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                        {snapshot.dataStats.activitiesCount} activités WP
+                      </span>
+                      {!snapshot.summary.isPartner && (
+                        <>
+                          <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                            Plannings : {snapshot.dataStats.weeklySubmittedCount}/{snapshot.dataStats.operationalStaffCount}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                            {snapshot.dataStats.missionsCount} missions
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-emerald-200">
+                            {snapshot.dataStats.timesheetsCount} timesheets
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Health Gauge Card */}
                   <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
                     <div className="flex items-center justify-between">

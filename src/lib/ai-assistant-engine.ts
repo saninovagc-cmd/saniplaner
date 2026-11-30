@@ -1,4 +1,5 @@
 import {
+  AppModuleId,
   UserProfile,
   WorkPlanActivity,
   WeeklyActivity,
@@ -18,6 +19,7 @@ import {
   getCurrentFiscalWeekNum,
   getFiscalWeek,
   normalizeWeekNumber,
+  matchesFiscalWeek,
 } from '@/lib/fiscal-weeks';
 import {
   isSoleTimesheetValidator,
@@ -83,6 +85,17 @@ export interface AIQuickSummary {
   executiveDigestText: string;
 }
 
+export interface AIDataStats {
+  activitiesCount: number;
+  weeklySubmittedCount: number;
+  operationalStaffCount: number;
+  b09PeriodLabel: string;
+  b09GlobalRate: number;
+  missionsCount: number;
+  timesheetsCount: number;
+  reportsCount: number;
+}
+
 export interface AIAssistantSnapshot {
   generatedAtIso: string;
   alerts: AIAssistantAlert[];
@@ -94,6 +107,7 @@ export interface AIAssistantSnapshot {
   };
   health: AIProjectHealth;
   summary: AIQuickSummary;
+  dataStats: AIDataStats;
 }
 
 export interface AIChatLink {
@@ -126,7 +140,8 @@ export interface AIContextData {
   deliverables: Deliverable[];
 }
 
-const TOTAL_PROJECT_BUDGET_FCFA = 406_958_299;
+// Somme exacte des 5 rubriques contractuelles (mock-data.ts total_award_fcfa & budget/page.tsx)
+const TOTAL_PROJECT_BUDGET_FCFA = 406_958_726;
 
 const MONTHS_FR = [
   'Janvier',
@@ -191,6 +206,57 @@ function userNameById(users: UserProfile[], id?: string): string {
   return users.find(u => u.id === id)?.full_name || id;
 }
 
+/**
+ * Aligné exactement sur Sidebar.tsx pour garantir que l'utilisateur n'est alerté
+ * et redirigé que vers les modules auxquels il a réellement accès.
+ */
+function hasModuleAccess(user: UserProfile | undefined, moduleId: AppModuleId): boolean {
+  if (!user) return false;
+  if (user.role === 'direction' || user.is_super_admin === true) return true;
+  if (Array.isArray(user.allowed_modules)) {
+    return user.allowed_modules.includes(moduleId);
+  }
+  return moduleId !== 'administration';
+}
+
+function moduleIdFromHref(href: string): AppModuleId | null {
+  const clean = href.split('?')[0];
+  switch (clean) {
+    case '/':
+      return 'dashboard';
+    case '/work-plan':
+      return 'work_plan';
+    case '/planning-hebdo':
+      return 'planning_hebdo';
+    case '/timesheets':
+      return 'timesheets';
+    case '/budget':
+      return 'budget';
+    case '/b09':
+      return 'b09';
+    case '/b13':
+      return 'b13';
+    case '/missions':
+      return 'missions';
+    case '/formations':
+      return 'formations';
+    case '/seances':
+      return 'seances';
+    case '/galerie':
+      return 'galerie';
+    case '/livrables':
+      return 'livrables';
+    case '/documentation':
+      return 'documentation';
+    case '/rapports':
+      return 'rapports';
+    case '/administration':
+      return 'administration';
+    default:
+      return null;
+  }
+}
+
 function isMissionEnded(m: FieldMission, todayStr: string): boolean {
   if (m.status === 'REALISEE' || m.status === 'CLOTUREE') return true;
   if (!isValidYmd(m.return_date)) return false;
@@ -232,26 +298,66 @@ function getMissionMissingTeams(
   return [];
 }
 
-function getLatestB09Period(metrics: B09MonthlyMetric[]): { month: number; year: number; items: B09MonthlyMetric[] } {
+/**
+ * Sélectionne le dernier mois B09 réellement évalué :
+ * - Possède déjà des saisies/actualisations réelles (submitted_on_time + submitted_late > 0, update_count > 0 ou is_locked),
+ * - OU sa fenêtre de rapportage eSIGL (du 1er au 20 du mois M+1) est déjà ouverte à la date `todayStr`.
+ * Évite les faux positifs sur un mois courant/futur pré-initialisé à 0% avant ouverture de la fenêtre.
+ */
+function getLatestEvaluatedB09Period(
+  metrics: B09MonthlyMetric[],
+  todayStr: string
+): { month: number; year: number; items: B09MonthlyMetric[]; hasReportedData: boolean } {
   if (!Array.isArray(metrics) || metrics.length === 0) {
-    return { month: 11, year: 2026, items: [] };
+    return { month: 10, year: 2026, items: [], hasReportedData: false };
   }
-  let bestKey = -1;
-  let bestMonth = 11;
-  let bestYear = 2026;
+
+  const byKey = new Map<number, { month: number; year: number; items: B09MonthlyMetric[] }>();
   for (const m of metrics) {
-    if (!m) continue;
+    if (!m || !m.period_year || !m.period_month) continue;
     const key = m.period_year * 100 + m.period_month;
-    if (key > bestKey) {
-      bestKey = key;
-      bestMonth = m.period_month;
-      bestYear = m.period_year;
+    const group = byKey.get(key);
+    if (group) {
+      group.items.push(m);
+    } else {
+      byKey.set(key, { month: m.period_month, year: m.period_year, items: [m] });
     }
   }
+
+  const sortedGroups = Array.from(byKey.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(entry => entry[1]);
+
+  const hasData = (items: B09MonthlyMetric[]) =>
+    items.some(
+      z =>
+        (Number(z.submitted_on_time) || 0) + (Number(z.submitted_late) || 0) > 0 ||
+        (Number(z.update_count) || 0) > 0 ||
+        z.is_locked === true
+    );
+
+  // Priorité 1 : dernier mois avec données réelles ou fenêtre ouverte (>= 1er du mois suivant)
+  for (const grp of sortedGroups) {
+    const nextM = grp.month === 12 ? 1 : grp.month + 1;
+    const nextY = grp.month === 12 ? grp.year + 1 : grp.year;
+    const windowStartYmd = `${nextY}-${String(nextM).padStart(2, '0')}-01`;
+    const reported = hasData(grp.items);
+    if (reported || todayStr >= windowStartYmd) {
+      return {
+        month: grp.month,
+        year: grp.year,
+        items: grp.items,
+        hasReportedData: reported,
+      };
+    }
+  }
+
+  const fallback = sortedGroups[0];
   return {
-    month: bestMonth,
-    year: bestYear,
-    items: metrics.filter(m => m && m.period_year === bestYear && m.period_month === bestMonth),
+    month: fallback.month,
+    year: fallback.year,
+    items: fallback.items,
+    hasReportedData: hasData(fallback.items),
   };
 }
 
@@ -295,23 +401,41 @@ export function buildAIAssistantSnapshot(
   } = data;
 
   const role = currentUser?.role || 'rsco';
-  const isPartner = role === 'partenaire';
+  const isPartner = role === 'partenaire' || currentUser?.username === 'psiabms';
   const isSoleValidator = isSoleTimesheetValidator(currentUser);
+  const isDirection =
+    role === 'direction' ||
+    currentUser?.id === 'usr-dir' ||
+    currentUser?.is_super_admin === true;
   const isSE = role === 'se_specialist' || currentUser?.id === 'usr-se';
   const isManager =
     !isPartner &&
-    (['direction', 'se_specialist', 'senior_advisor'].includes(role) || isSoleValidator);
+    (isDirection || isSE || role === 'senior_advisor' || isSoleValidator);
 
+  // Aligné exactement sur planning-hebdo/page.tsx et timesheets/page.tsx
   const operationalStaff = users.filter(
-    u => u && u.is_active && !u.is_hidden && u.role !== 'partenaire' && u.role !== 'driver'
+    u =>
+      u &&
+      u.is_active !== false &&
+      u.role !== 'partenaire' &&
+      !u.is_hidden &&
+      u.id !== 'usr-superadmin'
   );
   const isOperationalSelf =
-    !isPartner && currentUser?.role !== 'driver' && !currentUser?.is_hidden;
+    !isPartner &&
+    currentUser?.is_active !== false &&
+    !currentUser?.is_hidden &&
+    currentUser?.id !== 'usr-superadmin';
 
   const currentWeekNum = getCurrentFiscalWeekNum();
   const currentWeekObj = getFiscalWeek(currentWeekNum);
 
-  const alerts: AIAssistantAlert[] = [];
+  const rawAlerts: AIAssistantAlert[] = [];
+  const pushAlert = (alert: AIAssistantAlert) => {
+    const modId = moduleIdFromHref(alert.href);
+    if (modId && !hasModuleAccess(currentUser, modId)) return;
+    rawAlerts.push(alert);
+  };
 
   // =========================================================================
   // 1. INSTANCES DE VALIDATION & CORRECTIONS
@@ -323,7 +447,7 @@ export function buildAIAssistantSnapshot(
         t => t && (t.status === 'SOUMIS' || t.status === 'VERIFIE_SE')
       );
       if (pendingTs.length > 0) {
-        alerts.push({
+        pushAlert({
           id: `ts-pending-validate-${pendingTs.length}`,
           category: 'INSTANCES',
           severity: 'CRITIQUE',
@@ -345,7 +469,7 @@ export function buildAIAssistantSnapshot(
       t => t && t.expert_id === currentUser?.id && t.status === 'REJETE'
     );
     if (myRejectedTs.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `ts-my-rejected-${myRejectedTs.length}`,
         category: 'INSTANCES',
         severity: 'CRITIQUE',
@@ -361,19 +485,20 @@ export function buildAIAssistantSnapshot(
       });
     }
 
-    // 1C. Rapports d'activité mensuels en instance de validation
+    // 1C. Rapports d'activité mensuels en instance de validation (aligné sur MonthlyActivityReportSection.tsx)
     const pendingReports = monthlyReports.filter(r => {
-      if (!r || !r.expert_id || r.expert_id === currentUser?.id || r.status !== 'SOUMIS') return false;
-      const canApprove = canUserApproveTimesheet(
+      if (!r || !r.expert_id || r.status !== 'SOUMIS') return false;
+      if (r.expert_id === currentUser?.id && !isDirection) return false;
+      if (isDirection || isSE) return true;
+      return canUserApproveTimesheet(
         currentUser?.id || '',
         r.expert_id,
         currentUser?.role || '',
         users
       );
-      return isSE || role === 'direction' || canApprove;
     });
     if (pendingReports.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `rep-pending-validate-${pendingReports.length}`,
         category: 'INSTANCES',
         severity: 'ATTENTION',
@@ -394,7 +519,7 @@ export function buildAIAssistantSnapshot(
       r => r && r.expert_id === currentUser?.id && r.status === 'REJETE'
     );
     if (myRejectedReports.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `rep-my-rejected-${myRejectedReports.length}`,
         category: 'INSTANCES',
         severity: 'CRITIQUE',
@@ -415,7 +540,7 @@ export function buildAIAssistantSnapshot(
         m => m && (m.status === 'SOUMISE' || m.status === 'BROUILLON')
       );
       if (pendingMissions.length > 0) {
-        alerts.push({
+        pushAlert({
           id: `missions-pending-approval-${pendingMissions.length}`,
           category: 'INSTANCES',
           severity: pendingMissions.some(m => m.status === 'SOUMISE') ? 'ATTENTION' : 'INFO',
@@ -432,7 +557,7 @@ export function buildAIAssistantSnapshot(
     }
   }
 
-  // 1F. Livrables PSI en circuit interne (visibles pour managers + lead expert concerné, ou résumé partenaire)
+  // 1F. Livrables PSI en circuit interne
   const pendingDeliverables = deliverables.filter(d => {
     if (!d) return false;
     const inWorkflow = ['SOUMISSION_INTERNE', 'VERIFICATION', 'VALIDATION_DIRECTION'].includes(
@@ -440,11 +565,10 @@ export function buildAIAssistantSnapshot(
     );
     if (!inWorkflow) return false;
     if (isManager) return true;
-    if (isPartner) return d.validation_status === 'VALIDATION_DIRECTION';
-    return d.lead_expert_id === currentUser?.id;
+    return !isPartner && d.lead_expert_id === currentUser?.id;
   });
   if (pendingDeliverables.length > 0 && !isPartner) {
-    alerts.push({
+    pushAlert({
       id: `deliv-pending-${pendingDeliverables.length}`,
       category: 'INSTANCES',
       severity: 'ATTENTION',
@@ -464,52 +588,57 @@ export function buildAIAssistantSnapshot(
   // =========================================================================
   const submittedIdsThisWeek = new Set(
     weeklySubmissions
-      .filter(s => s && s.is_submitted && normalizeWeekNumber(s.week_number) === currentWeekNum)
+      .filter(s => s && s.is_submitted && matchesFiscalWeek(s.week_number, currentWeekNum))
       .map(s => s.expert_id)
   );
   const missingPlanningStaff = operationalStaff.filter(u => !submittedIdsThisWeek.has(u.id));
 
+  const countWeekActsFor = (expertId: string) =>
+    weeklyActivities.filter(
+      w => w && w.expert_id === expertId && matchesFiscalWeek(w.week_number, currentWeekNum)
+    ).length;
+
   if (isOperationalSelf && !submittedIdsThisWeek.has(currentUser.id)) {
-    const myDraftActivities = weeklyActivities.filter(
-      w =>
-        w &&
-        w.expert_id === currentUser.id &&
-        normalizeWeekNumber(w.week_number) === currentWeekNum
-    );
-    alerts.push({
+    const myDraftCount = countWeekActsFor(currentUser.id);
+    pushAlert({
       id: `my-weekly-planning-missing-s${currentWeekNum}`,
       category: 'PLANNING',
       severity: 'CRITIQUE',
       title: `Planning S${String(currentWeekNum).padStart(2, '0')} non soumis`,
       summary:
-        myDraftActivities.length > 0
-          ? `Vous avez ${myDraftActivities.length} activité(s) saisie(s) en S${String(currentWeekNum).padStart(2, '0')}, mais votre planning n'est pas encore soumis.`
+        myDraftCount > 0
+          ? `Vous avez ${myDraftCount} activité(s) saisie(s) en S${String(currentWeekNum).padStart(2, '0')}, mais votre statut reste « Non Soumis ».`
           : `Aucune activité hebdomadaire soumise pour la semaine en cours (${currentWeekObj.label}).`,
       count: 1,
       href: '/planning-hebdo',
       actionLabel: 'Soumettre mon planning',
       detailLines: [
         `Semaine active : ${currentWeekObj.label}`,
-        myDraftActivities.length > 0
-          ? `${myDraftActivities.length} activité(s) prête(s) à être soumise(s)`
-          : `Pensez à planifier vos tâches et à cliquer sur « Soumettre le planning »`,
+        myDraftCount > 0
+          ? `${myDraftCount} activité(s) prête(s) — cliquez sur « Valider & Passer au Vert »`
+          : `Saisissez vos activités puis cliquez sur « Valider & Passer au Vert »`,
       ],
     });
   }
 
   if (isManager && missingPlanningStaff.length > 0) {
     const missingNames = missingPlanningStaff.map(u => shortName(u.full_name));
-    alerts.push({
+    pushAlert({
       id: `team-weekly-planning-missing-s${currentWeekNum}-${missingPlanningStaff.length}`,
       category: 'PLANNING',
       severity: missingPlanningStaff.length >= 3 ? 'CRITIQUE' : 'ATTENTION',
       title: `${missingPlanningStaff.length}/${operationalStaff.length} planning(s) hebdo S${String(currentWeekNum).padStart(2, '0')} non soumis`,
-      summary: `Membres de l'équipe n'ayant pas encore soumis leur planning de la semaine en cours.`,
+      summary: `Membres de l'équipe n'ayant pas encore validé leur soumission pour la semaine en cours.`,
       count: missingPlanningStaff.length,
       href: '/planning-hebdo',
       actionLabel: 'Suivre les soumissions',
-      detailLines: missingNames.map(n => `Non soumis : ${n}`),
-      reminderTemplate: `Bonjour l'équipe,\nRappel SaniNova Hub — ${currentWeekObj.label} : merci de finaliser et soumettre votre Planning Hebdomadaire dès aujourd'hui.\nAgents concernés (${missingNames.length}) : ${missingNames.join(', ')}.\nMerci !`,
+      detailLines: missingPlanningStaff.map(u => {
+        const cnt = countWeekActsFor(u.id);
+        return cnt > 0
+          ? `${shortName(u.full_name)} — ${cnt} activité(s) saisie(s), bouton vert non validé`
+          : `${shortName(u.full_name)} — 0 activité saisie`;
+      }),
+      reminderTemplate: `Bonjour l'équipe,\nRappel SaniNova Hub — ${currentWeekObj.label} : merci de finaliser et cliquer sur « Valider & Passer au Vert » dans votre Planning Hebdomadaire dès aujourd'hui.\nAgents concernés (${missingNames.length}) : ${missingNames.join(', ')}.\nMerci !`,
     });
   }
 
@@ -541,7 +670,7 @@ export function buildAIAssistantSnapshot(
             t.period_year === targetPeriod.year
         );
         if (!myTs || myTs.status === 'BROUILLON') {
-          alerts.push({
+          pushAlert({
             id: `my-ts-due-${targetPeriod.year}-${targetPeriod.month}`,
             category: 'PLANNING',
             severity: currentDay <= 5 ? 'CRITIQUE' : 'ATTENTION',
@@ -564,7 +693,7 @@ export function buildAIAssistantSnapshot(
             r.period_year === targetPeriod.year
         );
         if (!myRep || myRep.status === 'BROUILLON') {
-          alerts.push({
+          pushAlert({
             id: `my-rep-due-${targetPeriod.year}-${targetPeriod.month}`,
             category: 'PLANNING',
             severity: currentDay <= 5 ? 'CRITIQUE' : 'ATTENTION',
@@ -590,7 +719,7 @@ export function buildAIAssistantSnapshot(
         });
         if (missingTeamTs.length > 0) {
           const names = missingTeamTs.map(u => shortName(u.full_name));
-          alerts.push({
+          pushAlert({
             id: `team-ts-due-${targetPeriod.year}-${targetPeriod.month}-${missingTeamTs.length}`,
             category: 'PLANNING',
             severity: currentDay <= 5 ? 'CRITIQUE' : 'ATTENTION',
@@ -610,14 +739,22 @@ export function buildAIAssistantSnapshot(
   // =========================================================================
   // 3. RETARDS & ÉCHÉANCES PROCHES
   // =========================================================================
+  const wpScope = (a: WorkPlanActivity) =>
+    isManager ||
+    isPartner ||
+    a.lead_expert_id === currentUser?.id ||
+    Boolean(a.collaborators_ids?.includes(currentUser?.id || ''));
+
   const overdueWp = activities.filter(
     a =>
       a &&
       a.status !== 'TERMINEE' &&
+      (a.progress_pct || 0) < 100 &&
+      wpScope(a) &&
       (a.status === 'EN_RETARD' || (isValidYmd(a.deadline) && a.deadline < todayStr))
   );
   if (overdueWp.length > 0) {
-    alerts.push({
+    pushAlert({
       id: `wp-overdue-${overdueWp.length}`,
       category: 'RETARDS',
       severity: 'CRITIQUE',
@@ -638,13 +775,14 @@ export function buildAIAssistantSnapshot(
       a &&
       a.status !== 'TERMINEE' &&
       a.status !== 'EN_RETARD' &&
+      wpScope(a) &&
       isValidYmd(a.deadline) &&
       a.deadline >= todayStr &&
       a.deadline <= in14DaysStr &&
       a.progress_pct < 75
   );
   if (upcomingWp.length > 0) {
-    alerts.push({
+    pushAlert({
       id: `wp-due-soon-${upcomingWp.length}`,
       category: 'RETARDS',
       severity: 'ATTENTION',
@@ -660,18 +798,21 @@ export function buildAIAssistantSnapshot(
   }
 
   if (!isPartner) {
-    const blockedOrUnfinishedWeekly = weeklyActivities.filter(w => {
-      if (!w) return false;
-      const isDelayedStatus =
-        w.status === 'BLOQUEE' ||
-        w.status === 'NON_REALISE' ||
-        w.status === 'REPORTE' ||
-        w.status === 'REPORTEE';
-      if (!isDelayedStatus) return false;
-      return isManager || w.expert_id === currentUser?.id;
-    });
+    const blockedOrUnfinishedWeekly = weeklyActivities
+      .filter(w => {
+        if (!w) return false;
+        const isDelayedStatus =
+          w.status === 'BLOQUEE' ||
+          w.status === 'NON_REALISE' ||
+          w.status === 'REPORTE' ||
+          w.status === 'REPORTEE';
+        if (!isDelayedStatus) return false;
+        return isManager || w.expert_id === currentUser?.id;
+      })
+      .sort((a, b) => normalizeWeekNumber(b.week_number) - normalizeWeekNumber(a.week_number));
+
     if (blockedOrUnfinishedWeekly.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `weekly-blocked-delayed-${blockedOrUnfinishedWeekly.length}`,
         category: 'RETARDS',
         severity: blockedOrUnfinishedWeekly.some(w => w.status === 'BLOQUEE')
@@ -692,16 +833,20 @@ export function buildAIAssistantSnapshot(
     }
   }
 
+  const delivScope = (d: Deliverable) =>
+    isManager || isPartner || d.lead_expert_id === currentUser?.id;
+
   const overdueDeliverables = deliverables.filter(
     d =>
       d &&
+      delivScope(d) &&
       d.validation_status !== 'TRANSMISSION_PSI' &&
       d.validation_status !== 'ARCHIVE' &&
       isValidYmd(d.due_date) &&
       d.due_date < todayStr
   );
   if (overdueDeliverables.length > 0) {
-    alerts.push({
+    pushAlert({
       id: `deliv-overdue-${overdueDeliverables.length}`,
       category: 'RETARDS',
       severity: 'CRITIQUE',
@@ -733,7 +878,7 @@ export function buildAIAssistantSnapshot(
       }
     }
     if (overdueDecisions.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `meeting-decisions-overdue-${overdueDecisions.length}`,
         category: 'RETARDS',
         severity: 'ATTENTION',
@@ -750,7 +895,7 @@ export function buildAIAssistantSnapshot(
   }
 
   // =========================================================================
-  // 4. MISSIONS TERMINÉES SANS RAPPORT & RECOMMANDATIONS EN RETARD
+  // 4. MISSIONS TERMINÉES SANS RAPPORT
   // =========================================================================
   if (!isPartner) {
     const endedMissionsMissingReports: {
@@ -766,13 +911,14 @@ export function buildAIAssistantSnapshot(
       }
     }
 
-    const myMissingMissions = endedMissionsMissingReports.filter(item =>
-      item.missing.some(x => x.leadId === currentUser?.id) ||
-      item.mission.lead_expert_id === currentUser?.id
+    const myMissingMissions = endedMissionsMissingReports.filter(
+      item =>
+        item.missing.some(x => x.leadId === currentUser?.id) ||
+        item.mission.lead_expert_id === currentUser?.id
     );
 
     if (myMissingMissions.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `my-mission-reports-missing-${myMissingMissions.length}`,
         category: 'MISSIONS',
         severity: 'CRITIQUE',
@@ -789,7 +935,7 @@ export function buildAIAssistantSnapshot(
       const leadNames = Array.from(
         new Set(endedMissionsMissingReports.flatMap(x => x.missing.map(m => shortName(m.leadName))))
       );
-      alerts.push({
+      pushAlert({
         id: `team-mission-reports-missing-${endedMissionsMissingReports.length}`,
         category: 'MISSIONS',
         severity: 'CRITIQUE',
@@ -815,16 +961,19 @@ export function buildAIAssistantSnapshot(
   }
 
   // =========================================================================
-  // 5. B09 PROMPTITUDE (< 70% + DEADLINE DU 20) & B13
+  // 5. B09 PROMPTITUDE (< 70% sur mois évalué + fenêtre réelle du 20) & B13
   // =========================================================================
-  const latestB09 = getLatestB09Period(b09Metrics);
+  const latestB09 = getLatestEvaluatedB09Period(b09Metrics, todayStr);
   const latestB09Label = `${MONTHS_FR[(latestB09.month || 1) - 1]} ${latestB09.year}`;
-  const lowB09Zones = latestB09.items.filter(z => z.promptitude_rate < 70 || !z.target_met);
+  const lowB09Zones = latestB09.hasReportedData
+    ? latestB09.items.filter(z => z.promptitude_rate < 70 || !z.target_met)
+    : [];
+
   if (lowB09Zones.length > 0) {
     const rscoNames = Array.from(
       new Set(lowB09Zones.map(z => z.rsco_name).filter((x): x is string => Boolean(x)))
     );
-    alerts.push({
+    pushAlert({
       id: `b09-below-70-${latestB09.year}-${latestB09.month}-${lowB09Zones.length}`,
       category: 'B09_B13',
       severity: 'CRITIQUE',
@@ -844,46 +993,87 @@ export function buildAIAssistantSnapshot(
     });
   }
 
-  if (currentDay >= 14 && currentDay <= 20) {
-    const daysLeft = 20 - currentDay;
-    alerts.push({
-      id: `b09-deadline-20-${currentYear}-${currentMonth}`,
-      category: 'B09_B13',
-      severity: daysLeft <= 2 ? 'CRITIQUE' : 'ATTENTION',
-      title:
-        daysLeft === 0
-          ? `Clôture B09 eSIGL aujourd'hui à 23h59 !`
-          : `Clôture B09 eSIGL dans ${daysLeft} jour(s) (le 20 à 23h59)`,
-      summary: `Vérifiez l'actualisation des rapports A7 dans toutes les zones avant le verrouillage mensuel.`,
-      href: '/b09',
-      actionLabel: 'Actualiser B09',
-      detailLines: [
-        `Période active : ${latestB09Label}`,
-        `Cible contractuelle : ≥ 70% de promptitude dans chaque zone`,
-      ],
-    });
+  // Le 20 du mois M clôture les rapports du mois M-1 (ex: le 20 Novembre clôture Octobre)
+  if (currentDay >= 10 && currentDay <= 20) {
+    const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
+    const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
+    const prevItems = b09Metrics.filter(
+      m => m && m.period_year === prevYear && m.period_month === prevMonth
+    );
+    if (prevItems.length > 0) {
+      const allLocked = prevItems.every(m => m.is_locked === true);
+      const prevSubmitted = prevItems.reduce(
+        (s, m) => s + (Number(m.submitted_on_time) || 0) + (Number(m.submitted_late) || 0),
+        0
+      );
+      const prevLowCount = prevItems.filter(m => m.promptitude_rate < 70 || !m.target_met).length;
+
+      if (!allLocked && (prevSubmitted === 0 || prevLowCount > 0)) {
+        const daysLeft = 20 - currentDay;
+        const prevLabel = `${MONTHS_FR[prevMonth - 1]} ${prevYear}`;
+        pushAlert({
+          id: `b09-deadline-20-${prevYear}-${prevMonth}`,
+          category: 'B09_B13',
+          severity: daysLeft <= 2 ? 'CRITIQUE' : 'ATTENTION',
+          title:
+            daysLeft === 0
+              ? `Clôture B09 (${prevLabel}) aujourd'hui à 23h59 !`
+              : `Clôture B09 (${prevLabel}) dans ${daysLeft} jour(s) (le 20 à 23h59)`,
+          summary:
+            prevSubmitted === 0
+              ? `Aucune donnée actualisée détectée pour ${prevLabel} avant la fermeture eSIGL du 20/${String(currentMonth).padStart(2, '0')}.`
+              : `${prevLowCount} zone(s) de ${prevLabel} restent à consolider avant verrouillage le 20 à 23h59.`,
+          href: '/b09',
+          actionLabel: 'Actualiser B09',
+          detailLines: [
+            `Mois en cours de clôture : ${prevLabel}`,
+            `Échéance légale : 20/${String(currentMonth).padStart(2, '0')}/${currentYear} à 23h59`,
+          ],
+        });
+      }
+    }
   }
 
-  const overdueB13 = b13Items.filter(
+  // B13 : séparation exacte entre retards stricts (< todayStr) et échéances imminentes (0..7j)
+  const pendingB13 = b13Items.filter(
     item =>
       item &&
       item.status !== 'VALIDE' &&
       item.status !== 'TRANSMIS' &&
-      isValidYmd(item.execution_date) &&
-      item.execution_date < todayStr
+      (item.progress_pct || 0) < 100 &&
+      isValidYmd(item.execution_date)
   );
+  const overdueB13 = pendingB13.filter(item => item.execution_date < todayStr);
+  const dueSoonB13 = pendingB13.filter(
+    item => item.execution_date >= todayStr && item.execution_date <= in7DaysStr
+  );
+
   if (overdueB13.length > 0) {
-    alerts.push({
+    pushAlert({
       id: `b13-overdue-${overdueB13.length}`,
       category: 'B09_B13',
-      severity: 'ATTENTION',
-      title: `${overdueB13.length} jalon(s) B13 à finaliser / transmettre`,
-      summary: `Éléments de quantification ou d'approvisionnement B13 dont la date cible est dépassée.`,
+      severity: 'CRITIQUE',
+      title: `${overdueB13.length} jalon(s) B13 en retard`,
+      summary: `Éléments B13 dont la date cible est dépassée sans validation ni transmission.`,
       count: overdueB13.length,
       href: '/b13',
       actionLabel: 'Ouvrir Suivi B13',
       detailLines: overdueB13.slice(0, 5).map(item =>
-        `${item.deliverable_code ? `[${item.deliverable_code}] ` : ''}${item.title} (${formatDateFr(item.execution_date)})`
+        `${item.deliverable_code ? `[${item.deliverable_code}] ` : ''}${item.title} (${formatDateFr(item.execution_date)} • ${item.progress_pct}%)`
+      ),
+    });
+  } else if (dueSoonB13.length > 0) {
+    pushAlert({
+      id: `b13-due-soon-${dueSoonB13.length}`,
+      category: 'B09_B13',
+      severity: 'ATTENTION',
+      title: `${dueSoonB13.length} jalon(s) B13 à finaliser sous 7 jours`,
+      summary: `Livrables ou étapes B13 arrivant à échéance cette semaine.`,
+      count: dueSoonB13.length,
+      href: '/b13',
+      actionLabel: 'Voir Suivi B13',
+      detailLines: dueSoonB13.slice(0, 5).map(item =>
+        `${item.deliverable_code ? `[${item.deliverable_code}] ` : ''}${item.title} (échéance ${formatDateFr(item.execution_date)} • ${item.progress_pct}%)`
       ),
     });
   }
@@ -898,7 +1088,7 @@ export function buildAIAssistantSnapshot(
       const nearLines = myLedger.lines.filter(l => !l.is_over_quota && l.pct_used >= 85);
 
       if (overLines.length > 0) {
-        alerts.push({
+        pushAlert({
           id: `my-loe-over-${overLines.length}`,
           category: 'LOE_BUDGET',
           severity: 'CRITIQUE',
@@ -912,7 +1102,7 @@ export function buildAIAssistantSnapshot(
           ),
         });
       } else if (nearLines.length > 0) {
-        alerts.push({
+        pushAlert({
           id: `my-loe-near-${nearLines.length}`,
           category: 'LOE_BUDGET',
           severity: 'ATTENTION',
@@ -941,7 +1131,7 @@ export function buildAIAssistantSnapshot(
       }
     }
     if (overStaffLines.length > 0) {
-      alerts.push({
+      pushAlert({
         id: `team-loe-over-${overStaffLines.length}`,
         category: 'LOE_BUDGET',
         severity: 'ATTENTION',
@@ -961,7 +1151,7 @@ export function buildAIAssistantSnapshot(
   const actionRisks = projectRisks.filter(r => r && r.status === 'ACTION_REQUISE');
   const vigilanceRisks = projectRisks.filter(r => r && r.status === 'VIGILANCE');
   if (actionRisks.length > 0) {
-    alerts.push({
+    pushAlert({
       id: `risks-action-${actionRisks.length}`,
       category: 'RISQUES',
       severity: 'CRITIQUE',
@@ -973,7 +1163,7 @@ export function buildAIAssistantSnapshot(
       detailLines: actionRisks.slice(0, 4).map(r => `[${r.code}] ${r.description} (${r.owner_name})`),
     });
   } else if (vigilanceRisks.length > 0) {
-    alerts.push({
+    pushAlert({
       id: `risks-vigilance-${vigilanceRisks.length}`,
       category: 'RISQUES',
       severity: 'INFO',
@@ -987,7 +1177,7 @@ export function buildAIAssistantSnapshot(
   }
 
   // Tri des alertes par criticité décroissante
-  alerts.sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
+  const alerts = rawAlerts.sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
 
   const counts = {
     total: alerts.length,
@@ -997,7 +1187,7 @@ export function buildAIAssistantSnapshot(
   };
 
   // =========================================================================
-  // SCORE DE SANTÉ OPÉRATIONNELLE DU PROJET (0 - 100)
+  // SCORE DE SANTÉ OPÉRATIONNELLE DU PROJET (0 - 100) — BASÉ SUR LE RÉEL
   // =========================================================================
   const planningRate =
     operationalStaff.length > 0
@@ -1006,22 +1196,40 @@ export function buildAIAssistantSnapshot(
 
   const b09Totals = latestB09.items.reduce(
     (acc, z) => {
-      acc.exp += z.expected_reports || 0;
-      acc.onTime += z.submitted_on_time || 0;
+      acc.exp += Number(z.expected_reports) || 0;
+      acc.onTime += Number(z.submitted_on_time) || 0;
       return acc;
     },
     { exp: 0, onTime: 0 }
   );
   const b09GlobalRate =
-    b09Totals.exp > 0 ? Math.min(100, Math.round((b09Totals.onTime / b09Totals.exp) * 100)) : 85;
+    b09Totals.exp > 0 ? Number(((b09Totals.onTime / b09Totals.exp) * 100).toFixed(1)) : 0;
   const b09Penalty = lowB09Zones.length * 6;
-  const b09Score = Math.max(25, Math.min(100, b09GlobalRate - b09Penalty));
+  const b09Score = latestB09.hasReportedData
+    ? Math.max(25, Math.min(100, Math.round(b09GlobalRate) - b09Penalty))
+    : 85;
+
+  const allOverdueWpCount = activities.filter(
+    a =>
+      a &&
+      a.status !== 'TERMINEE' &&
+      (a.progress_pct || 0) < 100 &&
+      (a.status === 'EN_RETARD' || (isValidYmd(a.deadline) && a.deadline < todayStr))
+  ).length;
+  const allOverdueDelivCount = deliverables.filter(
+    d =>
+      d &&
+      d.validation_status !== 'TRANSMISSION_PSI' &&
+      d.validation_status !== 'ARCHIVE' &&
+      isValidYmd(d.due_date) &&
+      d.due_date < todayStr
+  ).length;
 
   const wpAvg =
     activities.length > 0
       ? Math.round(activities.reduce((s, a) => s + (a.progress_pct || 0), 0) / activities.length)
       : 0;
-  const wpPenalty = Math.min(35, overdueWp.length * 8 + overdueDeliverables.length * 10);
+  const wpPenalty = Math.min(35, allOverdueWpCount * 8 + allOverdueDelivCount * 10);
   const wpScore = Math.max(20, Math.min(100, 95 - wpPenalty + Math.round(wpAvg * 0.05)));
 
   const endedMissionsCount = missions.filter(m => m && isMissionEnded(m, todayStr)).length;
@@ -1030,7 +1238,10 @@ export function buildAIAssistantSnapshot(
   ).length;
   const missionScore =
     endedMissionsCount > 0
-      ? Math.max(30, Math.round(((endedMissionsCount - missingMissionReportsCount) / endedMissionsCount) * 100))
+      ? Math.max(
+          30,
+          Math.round(((endedMissionsCount - missingMissionReportsCount) / endedMissionsCount) * 100)
+        )
       : 100;
 
   const riskScore = Math.max(30, 100 - actionRisks.length * 20 - vigilanceRisks.length * 6);
@@ -1039,7 +1250,7 @@ export function buildAIAssistantSnapshot(
     ? [
         {
           id: 'b09',
-          label: 'Complétude B09 (eSIGL)',
+          label: `Complétude B09 (${latestB09Label})`,
           score: b09Score,
           detail: `${b09GlobalRate}% global (${lowB09Zones.length} zone(s) < 70%)`,
         },
@@ -1047,7 +1258,7 @@ export function buildAIAssistantSnapshot(
           id: 'wp',
           label: 'Work Plan & Livrables PSI',
           score: wpScore,
-          detail: `${wpAvg}% moyen • ${overdueWp.length} retard(s)`,
+          detail: `${wpAvg}% moyen • ${allOverdueWpCount} retard(s)`,
         },
         {
           id: 'risks',
@@ -1065,15 +1276,17 @@ export function buildAIAssistantSnapshot(
         },
         {
           id: 'b09',
-          label: 'Complétude B09 (eSIGL)',
+          label: `Complétude B09 (${latestB09Label})`,
           score: b09Score,
-          detail: `${b09GlobalRate}% global (${lowB09Zones.length} zone(s) < 70%)`,
+          detail: latestB09.hasReportedData
+            ? `${b09GlobalRate}% global (${b09Totals.onTime}/${b09Totals.exp} FOSA)`
+            : `${latestB09Label} non encore saisi`,
         },
         {
           id: 'wp',
           label: 'Work Plan & Livrables',
           score: wpScore,
-          detail: `${overdueWp.length} activité(s) et ${overdueDeliverables.length} livrable(s) en retard`,
+          detail: `${allOverdueWpCount} activité(s) et ${allOverdueDelivCount} livrable(s) en retard`,
         },
         {
           id: 'missions',
@@ -1081,8 +1294,8 @@ export function buildAIAssistantSnapshot(
           score: missionScore,
           detail:
             endedMissionsCount > 0
-              ? `${endedMissionsCount - missingMissionReportsCount}/${endedMissionsCount} mission(s) clôturée(s) documentée(s)`
-              : 'Aucune mission terminée en retard',
+              ? `${endedMissionsCount - missingMissionReportsCount}/${endedMissionsCount} mission(s) terminée(s) documentée(s)`
+              : 'Aucune mission terminée sans rapport',
         },
         {
           id: 'risks',
@@ -1105,51 +1318,55 @@ export function buildAIAssistantSnapshot(
       : 'CRITIQUE';
 
   // =========================================================================
-  // ÉVÉNEMENTS À VENIR (7 JOURS) & BRIEFING QUOTIDIEN
+  // ÉVÉNEMENTS À VENIR & BRIEFING QUOTIDIEN
   // =========================================================================
   const upcomingEvents: AIUpcomingItem[] = [];
 
-  for (const mt of meetings) {
-    if (
-      mt &&
-      mt.status !== 'ANNULEE' &&
-      mt.status !== 'TERMINEE' &&
-      isValidYmd(mt.session_date) &&
-      mt.session_date >= todayStr &&
-      mt.session_date <= in7DaysStr
-    ) {
-      upcomingEvents.push({
-        id: `up-meet-${mt.id}`,
-        kind: 'REUNION',
-        title: mt.title,
-        date: mt.session_date,
-        subtitle: `${formatDateFr(mt.session_date)} à ${mt.start_time || '09:00'} • ${mt.meeting_type}`,
-        href: '/seances',
-      });
+  if (hasModuleAccess(currentUser, 'seances')) {
+    for (const mt of meetings) {
+      if (
+        mt &&
+        mt.status !== 'ANNULEE' &&
+        mt.status !== 'TERMINEE' &&
+        isValidYmd(mt.session_date) &&
+        mt.session_date >= todayStr &&
+        mt.session_date <= in7DaysStr
+      ) {
+        upcomingEvents.push({
+          id: `up-meet-${mt.id}`,
+          kind: 'REUNION',
+          title: mt.title,
+          date: mt.session_date,
+          subtitle: `${formatDateFr(mt.session_date)} à ${mt.start_time || '09:00'} • ${mt.meeting_type}`,
+          href: '/seances',
+        });
+      }
     }
   }
 
-  for (const tr of trainings) {
-    if (
-      tr &&
-      tr.status !== 'ANNULEE' &&
-      tr.status !== 'REALISEE' &&
-      isValidYmd(tr.start_date) &&
-      tr.start_date >= todayStr &&
-      tr.start_date <= in14DaysStr
-    ) {
-      upcomingEvents.push({
-        id: `up-train-${tr.id}`,
-        kind: 'FORMATION',
-        title: tr.topic,
-        date: tr.start_date,
-        subtitle: `${formatDateFr(tr.start_date)} • ${tr.zone_sanitaire || tr.department}`,
-        href: '/formations',
-      });
+  if (hasModuleAccess(currentUser, 'formations')) {
+    for (const tr of trainings) {
+      if (
+        tr &&
+        tr.status !== 'ANNULEE' &&
+        tr.status !== 'REALISEE' &&
+        isValidYmd(tr.start_date) &&
+        tr.start_date >= todayStr &&
+        tr.start_date <= in14DaysStr
+      ) {
+        upcomingEvents.push({
+          id: `up-train-${tr.id}`,
+          kind: 'FORMATION',
+          title: tr.topic,
+          date: tr.start_date,
+          subtitle: `${formatDateFr(tr.start_date)} • ${tr.zone_sanitaire || tr.department}`,
+          href: '/formations',
+        });
+      }
     }
   }
 
-  if (!isPartner) {
+  if (!isPartner && hasModuleAccess(currentUser, 'missions')) {
     for (const ms of missions) {
       if (
         ms &&
@@ -1176,20 +1393,30 @@ export function buildAIAssistantSnapshot(
   const topPriorities =
     alerts.length > 0
       ? alerts.slice(0, 4).map(a => `${a.title} — ${a.summary}`)
-      : ['Aucune anomalie bloquante détectée. Les indicateurs opérationnels sont au vert.'];
+      : ['Aucune anomalie bloquante détectée pour votre périmètre. Les indicateurs suivis sont conformes.'];
 
   const totalSpent = expenditures.reduce((s, e) => s + (e.amount_fcfa || 0), 0);
   const execPct = ((totalSpent / TOTAL_PROJECT_BUDGET_FCFA) * 100).toFixed(1);
 
-  const digestLines = [
-    `📌 BRIEFING SANINOVA HUB — ${formatDateFr(todayStr)} (${currentWeekObj.label})`,
-    `Score Santé Opérationnelle : ${globalScore}/100 (${grade})`,
-    `• Plannings Hebdo S${String(currentWeekNum).padStart(2, '0')} : ${submittedIdsThisWeek.size}/${operationalStaff.length} soumis${missingPlanningStaff.length ? ` (Manquants : ${missingPlanningStaff.map(u => shortName(u.full_name)).join(', ')})` : ''}`,
-    `• Complétude B09 (${latestB09Label}) : ${b09GlobalRate}% global (${lowB09Zones.length} zone(s) < 70%)`,
-    `• Retards détectés : ${overdueWp.length} activité(s) Work Plan, ${overdueDeliverables.length} livrable(s) PSI`,
-    `• Rapports de missions terminées manquants : ${missingMissionReportsCount}`,
-    `• Budget exécuté : ${totalSpent.toLocaleString('fr-FR')} FCFA (${execPct}%)`,
-  ];
+  const digestLines = isPartner
+    ? [
+        `📌 BRIEFING PARTENAIRE SANINOVA — ${formatDateFr(todayStr)}`,
+        `Score Santé Projet : ${globalScore}/100 (${grade})`,
+        `• Complétude B09 (${latestB09Label}) : ${b09GlobalRate}% (${b09Totals.onTime}/${b09Totals.exp} FOSA à temps • ${lowB09Zones.length} zone(s) < 70%)`,
+        `• Work Plan : ${activities.length} activités (${wpAvg}% d'avancement moyen • ${allOverdueWpCount} retard(s))`,
+        `• Livrables PSI en retard : ${allOverdueDelivCount}`,
+      ]
+    : [
+        `📌 BRIEFING SANINOVA HUB — ${formatDateFr(todayStr)} (${currentWeekObj.label})`,
+        `Score Santé Opérationnelle : ${globalScore}/100 (${grade})`,
+        `• Plannings Hebdo S${String(currentWeekNum).padStart(2, '0')} : ${submittedIdsThisWeek.size}/${operationalStaff.length} soumis${missingPlanningStaff.length ? ` (Manquants : ${missingPlanningStaff.map(u => shortName(u.full_name)).join(', ')})` : ''}`,
+        `• Complétude B09 (${latestB09Label}) : ${b09GlobalRate}% (${b09Totals.onTime}/${b09Totals.exp} FOSA à temps • ${lowB09Zones.length} zone(s) < 70%)`,
+        `• Retards détectés : ${allOverdueWpCount} activité(s) Work Plan, ${allOverdueDelivCount} livrable(s) PSI`,
+        `• Rapports de missions terminées manquants : ${missingMissionReportsCount}`,
+        ...(hasModuleAccess(currentUser, 'budget')
+          ? [`• Budget exécuté : ${totalSpent.toLocaleString('fr-FR')} FCFA / ${TOTAL_PROJECT_BUDGET_FCFA.toLocaleString('fr-FR')} FCFA (${execPct}%)`]
+          : []),
+      ];
 
   const firstName = shortName(currentUser?.full_name).split(' ')[0] || 'Collègue';
   const greeting = `Bonjour ${firstName} — voici votre radar IA du ${formatDateFr(todayStr)}`;
@@ -1214,6 +1441,16 @@ export function buildAIAssistantSnapshot(
       upcomingEvents: upcomingEvents.slice(0, 6),
       executiveDigestText: digestLines.join('\n'),
     },
+    dataStats: {
+      activitiesCount: activities.length,
+      weeklySubmittedCount: submittedIdsThisWeek.size,
+      operationalStaffCount: operationalStaff.length,
+      b09PeriodLabel: latestB09Label,
+      b09GlobalRate,
+      missionsCount: missions.length,
+      timesheetsCount: timesheets.length,
+      reportsCount: monthlyReports.length,
+    },
   };
 }
 
@@ -1230,10 +1467,8 @@ export function answerAIAssistantQuestion(
     currentUser,
     users = [],
     activities = [],
-    weeklyActivities = [],
     weeklySubmissions = [],
     timesheets = [],
-    monthlyReports = [],
     projectRisks = [],
     b09Metrics = [],
     b13Items = [],
@@ -1245,6 +1480,12 @@ export function answerAIAssistantQuestion(
   const isPartner = snapshot.summary.isPartner;
   const now = new Date();
   const todayStr = toYmd(now);
+
+  const filterLinks = (links: AIChatLink[]) =>
+    links.filter(lnk => {
+      const modId = moduleIdFromHref(lnk.href);
+      return !modId || hasModuleAccess(currentUser, modId);
+    });
 
   // 1. Génération / rédaction de message de relance
   if (
@@ -1259,7 +1500,7 @@ export function answerAIAssistantQuestion(
       return {
         answer: `Les modèles de relance interne sont réservés à l'équipe opérationnelle SaniNova. Voici toutefois le briefing global partageable :`,
         bullets: snapshot.summary.topPriorities,
-        links: [{ label: 'Tableau de bord', href: '/' }],
+        links: filterLinks([{ label: 'Work Plan', href: '/work-plan' }]),
         copyText: snapshot.summary.executiveDigestText,
       };
     }
@@ -1269,7 +1510,7 @@ export function answerAIAssistantQuestion(
       return {
         answer: `Bonne nouvelle : aucune relance d'équipe urgente n'est requise en ce moment ! Voici votre synthèse prête à partager :`,
         bullets: snapshot.summary.topPriorities,
-        links: [{ label: 'Tableau de bord', href: '/' }],
+        links: filterLinks([{ label: 'Tableau de bord', href: '/' }]),
         copyText: snapshot.summary.executiveDigestText,
       };
     }
@@ -1286,7 +1527,7 @@ export function answerAIAssistantQuestion(
     return {
       answer: `Voici un message de relance prêt à copier pour : **${chosen.title}**.`,
       bullets: chosen.detailLines.slice(0, 6),
-      links: [{ label: chosen.actionLabel, href: chosen.href }],
+      links: filterLinks([{ label: chosen.actionLabel, href: chosen.href }]),
       copyText: chosen.reminderTemplate,
     };
   }
@@ -1298,22 +1539,27 @@ export function answerAIAssistantQuestion(
     q.includes('soumis') ||
     q.includes('semaine')
   ) {
-    if (isPartner) {
+    if (isPartner || !hasModuleAccess(currentUser, 'planning_hebdo')) {
       return {
         answer: `Les plannings hebdomadaires individuels sont des outils de suivi interne SaniNova.`,
         bullets: [
           `Avancement global du Work Plan : ${activities.length} activités suivies.`,
         ],
-        links: [{ label: 'Work Plan', href: '/work-plan' }],
+        links: filterLinks([{ label: 'Work Plan', href: '/work-plan' }]),
       };
     }
     const wk = snapshot.summary.currentWeekNum;
     const staff = users.filter(
-      u => u && u.is_active && !u.is_hidden && u.role !== 'partenaire' && u.role !== 'driver'
+      u =>
+        u &&
+        u.is_active !== false &&
+        u.role !== 'partenaire' &&
+        !u.is_hidden &&
+        u.id !== 'usr-superadmin'
     );
     const submittedSet = new Set(
       weeklySubmissions
-        .filter(s => s && s.is_submitted && normalizeWeekNumber(s.week_number) === wk)
+        .filter(s => s && s.is_submitted && matchesFiscalWeek(s.week_number, wk))
         .map(s => s.expert_id)
     );
     const missing = staff.filter(u => !submittedSet.has(u.id));
@@ -1321,22 +1567,22 @@ export function answerAIAssistantQuestion(
 
     if (missing.length === 0) {
       return {
-        answer: `Tous les agents opérationnels (${submittedCount}/${staff.length}) ont soumis leur planning pour la **${snapshot.summary.currentWeekLabel}**.`,
+        answer: `Tous les agents opérationnels (${submittedCount}/${staff.length}) ont validé leur soumission pour la **${snapshot.summary.currentWeekLabel}**.`,
         bullets: [`Conformité planning hebdo : 100%`],
-        links: [{ label: 'Voir Planning Hebdo', href: '/planning-hebdo' }],
+        links: filterLinks([{ label: 'Voir Planning Hebdo', href: '/planning-hebdo' }]),
       };
     }
 
-    const template = `Bonjour l'équipe,\nRappel SaniNova Hub — ${snapshot.summary.currentWeekLabel} : merci de soumettre votre Planning Hebdomadaire aujourd'hui.\nEn attente (${missing.length}) : ${missing.map(u => shortName(u.full_name)).join(', ')}.`;
+    const template = `Bonjour l'équipe,\nRappel SaniNova Hub — ${snapshot.summary.currentWeekLabel} : merci de finaliser et cliquer sur « Valider & Passer au Vert » dans votre Planning Hebdomadaire aujourd'hui.\nEn attente (${missing.length}) : ${missing.map(u => shortName(u.full_name)).join(', ')}.`;
     return {
       answer: `Pour la **${snapshot.summary.currentWeekLabel}**, **${submittedCount}/${staff.length}** agents ont soumis leur planning. Il reste **${missing.length} personne(s)** en attente :`,
       bullets: missing.map(u => `${shortName(u.full_name)} (${u.title.split('—')[0].trim()})`),
-      links: [{ label: 'Ouvrir Planning Hebdo', href: '/planning-hebdo' }],
+      links: filterLinks([{ label: 'Ouvrir Planning Hebdo', href: '/planning-hebdo' }]),
       copyText: template,
     };
   }
 
-  // 3. Instances de validation (Timesheets, Rapports, Livrables, Missions)
+  // 3. Instances de validation
   if (
     q.includes('instance') ||
     q.includes('valid') ||
@@ -1348,7 +1594,7 @@ export function answerAIAssistantQuestion(
       return {
         answer: `Côté PSI / ABMS, voici l'état des livrables officiels :`,
         bullets: deliverables.slice(0, 6).map(d => `[${d.code}] ${d.title} — ${d.validation_status}`),
-        links: [{ label: 'Livrables PSI', href: '/livrables' }],
+        links: filterLinks([{ label: 'Livrables PSI', href: '/livrables' }]),
       };
     }
 
@@ -1357,23 +1603,23 @@ export function answerAIAssistantQuestion(
       return {
         answer: `Aucune instance en attente ni élément renvoyé à corriger pour votre profil actuellement.`,
         bullets: [
-          `Timesheets à valider : 0`,
+          `Timesheets en instance pour votre profil : 0`,
           `Rapports mensuels en attente : 0`,
         ],
-        links: [
+        links: filterLinks([
           { label: 'Timesheet & Rapport', href: '/timesheets' },
           { label: 'Missions', href: '/missions' },
-        ],
+        ]),
       };
     }
 
     return {
-      answer: `Voici le récapitulatif de vos **${instanceAlerts.length} catégorie(s) d'instances** en cours :`,
+      answer: `Voici le récapitulatif réel de vos **${instanceAlerts.length} catégorie(s) d'instances** en cours :`,
       bullets: instanceAlerts.flatMap(a => [
         `${a.title} : ${a.summary}`,
         ...a.detailLines.slice(0, 3).map(l => `↳ ${l}`),
       ]),
-      links: instanceAlerts.map(a => ({ label: a.actionLabel, href: a.href })).slice(0, 3),
+      links: filterLinks(instanceAlerts.map(a => ({ label: a.actionLabel, href: a.href }))).slice(0, 3),
     };
   }
 
@@ -1390,9 +1636,9 @@ export function answerAIAssistantQuestion(
     );
     if (delayAlerts.length === 0) {
       return {
-        answer: `Aucun retard critique ou blocage signalé pour le moment sur les activités, livrables et séances.`,
+        answer: `Aucun retard critique ou blocage signalé pour votre périmètre sur les données actuelles.`,
         bullets: [`Score Santé Opérationnelle : ${snapshot.health.score}/100 (${snapshot.health.grade})`],
-        links: [{ label: 'Work Plan', href: '/work-plan' }],
+        links: filterLinks([{ label: 'Work Plan', href: '/work-plan' }]),
       };
     }
     return {
@@ -1401,18 +1647,17 @@ export function answerAIAssistantQuestion(
         `[${a.severity}] ${a.title}`,
         ...a.detailLines.slice(0, 2).map(l => `↳ ${l}`),
       ]),
-      links: delayAlerts.map(a => ({ label: a.actionLabel, href: a.href })).slice(0, 3),
+      links: filterLinks(delayAlerts.map(a => ({ label: a.actionLabel, href: a.href }))).slice(0, 3),
     };
   }
 
   // 5. Missions & Rapports de mission
   if (q.includes('mission')) {
-    if (isPartner) {
-      const done = missions.filter(m => isMissionEnded(m, todayStr)).length;
+    if (isPartner || !hasModuleAccess(currentUser, 'missions')) {
       return {
-        answer: `${missions.length} mission(s) terrain répertoriée(s), dont ${done} achevée(s).`,
-        bullets: missions.slice(0, 5).map(m => `${m.code || 'Mission'} — ${m.title} (${m.department})`),
-        links: [{ label: 'Voir les missions', href: '/missions' }],
+        answer: `Le suivi détaillé des missions terrain est accessible aux équipes habilitées dans le module Missions de Terrain.`,
+        bullets: [`${activities.length} activités Work Plan suivies sur la plateforme.`],
+        links: filterLinks([{ label: 'Work Plan', href: '/work-plan' }]),
       };
     }
     const endedMissing = missions
@@ -1422,9 +1667,12 @@ export function answerAIAssistantQuestion(
 
     if (endedMissing.length === 0) {
       return {
-        answer: `Toutes les missions terminées disposent de leurs rapports requis (${missions.length} mission(s) au total).`,
-        bullets: missions.slice(0, 4).map(m => `${m.code || 'Mission'} : ${m.title} (${m.status})`),
-        links: [{ label: 'Missions de Terrain', href: '/missions' }],
+        answer: `Toutes les missions terminées disposent de leurs rapports requis (${missions.length} mission(s) enregistrée(s) au total).`,
+        bullets:
+          missions.length > 0
+            ? missions.slice(0, 4).map(m => `${m.code || 'Mission'} : ${m.title} (${m.status})`)
+            : ['Aucune mission planifiée pour le moment.'],
+        links: filterLinks([{ label: 'Missions de Terrain', href: '/missions' }]),
       };
     }
     return {
@@ -1432,35 +1680,39 @@ export function answerAIAssistantQuestion(
       bullets: endedMissing.map(({ m, missing }) =>
         `${m.code || 'Mission'} (${m.title}) — Manquant : ${missing.map(x => `${x.teamName} [${shortName(x.leadName)}]`).join(', ')}`
       ),
-      links: [{ label: 'Compléter les rapports', href: '/missions' }],
+      links: filterLinks([{ label: 'Compléter les rapports', href: '/missions' }]),
     };
   }
 
-  // 6. B09 / eSIGL / Promptitude / B13
+  // 6. B09 / eSIGL / Promptitude
   if (q.includes('b09') || q.includes('esigl') || q.includes('zone') || q.includes('promptitude')) {
-    const latest = getLatestB09Period(b09Metrics);
+    const latest = getLatestEvaluatedB09Period(b09Metrics, todayStr);
     const label = `${MONTHS_FR[(latest.month || 1) - 1]} ${latest.year}`;
-    const low = latest.items.filter(z => z.promptitude_rate < 70 || !z.target_met);
+    const low = latest.hasReportedData
+      ? latest.items.filter(z => z.promptitude_rate < 70 || !z.target_met)
+      : [];
     const tot = latest.items.reduce(
       (acc, z) => {
-        acc.exp += z.expected_reports || 0;
-        acc.onTime += z.submitted_on_time || 0;
+        acc.exp += Number(z.expected_reports) || 0;
+        acc.onTime += Number(z.submitted_on_time) || 0;
         return acc;
       },
       { exp: 0, onTime: 0 }
     );
     const rate = tot.exp > 0 ? ((tot.onTime / tot.exp) * 100).toFixed(1) : '0.0';
     return {
-      answer: `Complétude **B09 (${label})** : taux global de **${rate}%** (${tot.onTime}/${tot.exp} FOSA à temps). ${
-        low.length > 0
+      answer: `Complétude **B09 (${label})** : taux global réel de **${rate}%** (${tot.onTime}/${tot.exp} FOSA à temps). ${
+        !latest.hasReportedData
+          ? `Aucune actualisation encore enregistrée pour cette période.`
+          : low.length > 0
           ? `Attention : **${low.length} zone(s)** restent sous l'objectif contractuel de 70%.`
-          : `Toutes les zones suivies atteignent ou dépassent l'objectif de 70% !`
+          : `Toutes les 9 zones suivies atteignent ou dépassent l'objectif de 70% !`
       }`,
       bullets:
         low.length > 0
           ? low.map(z => `${z.zone_name} (${z.department}) : ${z.promptitude_rate.toFixed(1)}% (${z.submitted_on_time}/${z.expected_reports})`)
-          : latest.items.slice(0, 6).map(z => `${z.zone_name} : ${z.promptitude_rate.toFixed(1)}%`),
-      links: [{ label: 'Ouvrir Complétude B09', href: '/b09' }],
+          : latest.items.slice(0, 9).map(z => `${z.zone_name} : ${z.promptitude_rate.toFixed(1)}% (${z.submitted_on_time}/${z.expected_reports})`),
+      links: filterLinks([{ label: 'Ouvrir Complétude B09', href: '/b09' }]),
     };
   }
 
@@ -1470,7 +1722,7 @@ export function answerAIAssistantQuestion(
     return {
       answer: `Suivi **B13 (Quantification & Approvisionnement)** : **${validated}/${b13Items.length}** éléments validés/transmis.`,
       bullets: pending.slice(0, 6).map(i => `${i.deliverable_code ? `[${i.deliverable_code}] ` : ''}${i.title} — ${i.status} (${i.progress_pct}%)`),
-      links: [{ label: 'Ouvrir Suivi B13', href: '/b13' }],
+      links: filterLinks([{ label: 'Ouvrir Suivi B13', href: '/b13' }]),
     };
   }
 
@@ -1483,11 +1735,11 @@ export function answerAIAssistantQuestion(
     q.includes('timesheet') ||
     q.includes('consultant')
   ) {
-    if (isPartner) {
+    if (isPartner || !hasModuleAccess(currentUser, 'timesheets')) {
       return {
-        answer: `Le suivi des temps et quotas LOE consultants est interne à SaniNova.`,
+        answer: `Le suivi des temps et quotas LOE consultants est interne à l'équipe SaniNova.`,
         bullets: [`Les livrables contractuels B09 et B13 restent consultables dans Livrables PSI.`],
-        links: [{ label: 'Livrables PSI', href: '/livrables' }],
+        links: filterLinks([{ label: 'Livrables PSI', href: '/livrables' }]),
       };
     }
     const ledger = computePersonnelLoeLedger(currentUser.id, timesheets, currentUser);
@@ -1503,21 +1755,31 @@ export function answerAIAssistantQuestion(
               l => `${l.code} : ${l.total_used_days.toFixed(1)} / ${l.quota_days.toFixed(1)} j (reste ${l.remaining_days.toFixed(1)} j • ${l.pct_used.toFixed(0)}%)`
             )
           : [`Aucune ligne d'activité budgétaire spécifique assignée sur votre profil.`],
-      links: [{ label: 'Ouvrir Timesheet & LOE', href: '/timesheets' }],
+      links: filterLinks([{ label: 'Ouvrir Timesheet & LOE', href: '/timesheets' }]),
     };
   }
 
   // 8. Budget & Finances
   if (q.includes('budget') || q.includes('depense') || q.includes('finance') || q.includes('fcfa')) {
+    if (isPartner || !hasModuleAccess(currentUser, 'budget')) {
+      return {
+        answer: `Le journal détaillé des dépenses et finances est réservé aux profils habilités au module Budget.`,
+        bullets: [`Le suivi technique du Work Plan et des livrables reste accessible selon vos droits.`],
+        links: filterLinks([{ label: 'Work Plan', href: '/work-plan' }]),
+      };
+    }
     const totalSpent = expenditures.reduce((s, e) => s + (e.amount_fcfa || 0), 0);
     const pct = ((totalSpent / TOTAL_PROJECT_BUDGET_FCFA) * 100).toFixed(1);
     const remaining = Math.max(0, TOTAL_PROJECT_BUDGET_FCFA - totalSpent);
     return {
-      answer: `Exécution budgétaire globale : **${totalSpent.toLocaleString('fr-FR')} FCFA** engagés/payés sur **${TOTAL_PROJECT_BUDGET_FCFA.toLocaleString('fr-FR')} FCFA** (**${pct}%**), soit un reliquat théorique de **${remaining.toLocaleString('fr-FR')} FCFA**.`,
-      bullets: expenditures.slice(0, 5).map(e =>
-        `${e.expense_code} (${e.milestone}) : ${e.description} — ${(e.amount_fcfa || 0).toLocaleString('fr-FR')} FCFA`
-      ),
-      links: [{ label: 'Budget & Finances PSI', href: '/budget' }],
+      answer: `Exécution budgétaire réelle : **${totalSpent.toLocaleString('fr-FR')} FCFA** enregistrés sur **${TOTAL_PROJECT_BUDGET_FCFA.toLocaleString('fr-FR')} FCFA** (**${pct}%**), soit un reliquat de **${remaining.toLocaleString('fr-FR')} FCFA**.`,
+      bullets:
+        expenditures.length > 0
+          ? expenditures.slice(0, 5).map(e =>
+              `${e.expense_code} (${e.milestone}) : ${e.description} — ${(e.amount_fcfa || 0).toLocaleString('fr-FR')} FCFA`
+            )
+          : [`Aucune dépense encore enregistrée dans le journal budgétaire.`],
+      links: filterLinks([{ label: 'Budget & Finances PSI', href: '/budget' }]),
     };
   }
 
@@ -1544,31 +1806,38 @@ export function answerAIAssistantQuestion(
       );
     }
     return {
-      answer: `Voici le **Briefing de Santé Opérationnelle** instantané de la plateforme :`,
+      answer: `Voici le **Briefing de Santé Opérationnelle** calculé sur vos données réelles :`,
       bullets,
-      links: [
+      links: filterLinks([
         { label: 'Tableau de bord', href: '/' },
         { label: 'Work Plan', href: '/work-plan' },
         { label: 'Séances', href: '/seances' },
-      ],
+      ]),
       copyText: snapshot.summary.executiveDigestText,
     };
   }
 
   // Réponse par défaut guidée
   return {
-    answer: `Je suis **SaniBot**, votre assistant IA connecté en direct aux données du projet. Voici un aperçu immédiat (${snapshot.counts.total} alerte(s) active(s), Score Santé ${snapshot.health.score}/100) et les questions que vous pouvez me poser :`,
-    bullets: [
-      `« Qui n'a pas encore soumis son planning cette semaine ? »`,
-      `« Quelles sont mes instances de validation en attente ? »`,
-      `« Quels sont les retards et missions sans rapport ? »`,
-      `« Quel est l'état B09 (< 70%) et mon compteur LOE restant ? »`,
-      `« Rédige un message de relance WhatsApp pour l'équipe »`,
-    ],
-    links: [
+    answer: `Je suis **SaniBot**, votre assistant IA branché en direct sur les données réelles de la plateforme (${snapshot.counts.total} alerte(s) active(s), Score Santé ${snapshot.health.score}/100). Exemples de questions :`,
+    bullets: isPartner
+      ? [
+          `« Quel est le taux B09 actuel (< 70%) ? »`,
+          `« Quel est le statut du suivi B13 et des livrables PSI ? »`,
+          `« Résumé de la santé opérationnelle du projet »`,
+        ]
+      : [
+          `« Qui n'a pas encore soumis son planning cette semaine ? »`,
+          `« Quelles sont mes instances de validation en attente ? »`,
+          `« Quels sont les retards et missions sans rapport ? »`,
+          `« Quel est l'état B09 (${snapshot.dataStats.b09PeriodLabel}) et mon compteur LOE restant ? »`,
+          `« Rédige un message de relance WhatsApp pour l'équipe »`,
+        ],
+    links: filterLinks([
       { label: 'Planning Hebdo', href: '/planning-hebdo' },
       { label: 'Timesheets', href: '/timesheets' },
       { label: 'Complétude B09', href: '/b09' },
-    ],
+      { label: 'Work Plan', href: '/work-plan' },
+    ]),
   };
 }
