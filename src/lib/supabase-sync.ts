@@ -938,6 +938,10 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
       const deadReports = new Set<string>(tomb.monthly_reports);
       map[CLOUD_MODULE_KEYS.MONTHLY_REPORTS] = map[CLOUD_MODULE_KEYS.MONTHLY_REPORTS].filter((r: any) => r && !deadReports.has(r.id));
     }
+    if (tomb && Array.isArray(tomb.timesheets) && Array.isArray(map[CLOUD_MODULE_KEYS.TIMESHEETS])) {
+      const deadTimesheets = new Set<string>(tomb.timesheets);
+      map[CLOUD_MODULE_KEYS.TIMESHEETS] = map[CLOUD_MODULE_KEYS.TIMESHEETS].filter((t: any) => t && !deadTimesheets.has(t.id));
+    }
     // Auto-récupération par module : uniquement pour les modules critiques inclus dans cette requête
     const criticalKeys = [
       CLOUD_MODULE_KEYS.BUDGET,

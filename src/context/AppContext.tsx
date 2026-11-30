@@ -1042,8 +1042,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           try {
             const parsedT = JSON.parse(savedTimesheets);
             if (Array.isArray(parsedT)) {
-              // Purge demo timesheets
-              const cleanT = parsedT.filter((t: any) => t && t.id !== 'ts-2026-11-usr-rsco-3');
+              // Purge demo/deleted timesheets
+              const purgedTimesheetIds = new Set(['ts-2026-10-usr-dir', 'ts-2026-11-usr-sis-2', 'ts-2026-11-usr-rsco-2', 'ts-2026-11-usr-rsco-3']);
+              const cleanT = parsedT.filter((t: any) => t && !purgedTimesheetIds.has(t.id));
               if (cleanT.length !== parsedT.length) {
                 localStorage.setItem('saniplaner_timesheets', JSON.stringify(cleanT));
               }
