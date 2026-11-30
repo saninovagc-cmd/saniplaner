@@ -15,7 +15,6 @@ function WorkPlanInner() {
   const isPartner = currentUser?.role === 'partenaire';
 
   const [viewMode, setViewMode] = useState<'table' | 'subactivities' | 'kanban' | 'gantt' | 'risks'>('table');
-  const [expandedTableRows, setExpandedTableRows] = useState<Set<string>>(new Set());
   const [selectedMilestone, setSelectedMilestone] = useState<string>('ALL');
   const [selectedExpert, setSelectedExpert] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -493,113 +492,6 @@ function WorkPlanInner() {
                               </span>
                             ) : null}
                           </div>
-
-                          {/* Découpage formel des sous-activités contractuelles (100%) */}
-                          {act.sub_activities && act.sub_activities.length > 0 && (
-                            <div className="mt-2 pt-1.5 border-t border-slate-100">
-                              <button
-                                type="button"
-                                onClick={() => setExpandedTableRows(prev => {
-                                  const next = new Set(prev);
-                                  if (next.has(act.id)) next.delete(act.id);
-                                  else next.add(act.id);
-                                  return next;
-                                })}
-                                className="text-[10.5px] font-bold text-teal-800 hover:text-teal-950 flex items-center space-x-1.5 transition"
-                              >
-                                <span>{expandedTableRows.has(act.id) ? '▲ Masquer' : '▼ Déplier'} les {act.sub_activities.length} sous-activités ({act.progress_pct}% / 100%)</span>
-                              </button>
-
-                              {expandedTableRows.has(act.id) && (
-                                <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-teal-500">
-                                  {act.sub_activities.map(sub => (
-                                    <div key={sub.id} className="p-2 rounded bg-slate-50 border border-slate-200 text-xs">
-                                      <div className="flex justify-between items-start">
-                                        <div>
-                                          <span className="font-mono font-bold text-teal-900 mr-1.5">{sub.code}</span>
-                                          <span className="font-semibold text-slate-800">{sub.title}</span>
-                                        </div>
-                                        <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-800 font-bold text-[9.5px] border border-purple-200 shrink-0">
-                                          Poids : {sub.weight_pct}%
-                                        </span>
-                                      </div>
-                                      <p className="text-[10.5px] text-slate-600 mt-1">{sub.description}</p>
-                                      <div className="mt-1.5 flex flex-wrap justify-between items-center text-[10px] text-slate-500 gap-1">
-                                        <span>Mois : <strong className="text-slate-700">{sub.calendar_months.join(', ')}</strong></span>
-                                        <span className="font-bold text-teal-800 font-mono">Impact : +{((sub.progress_pct * sub.weight_pct) / 100).toFixed(1)}%</span>
-                                      </div>
-
-                                      {/* Contrôle d'avancement direct en temps réel */}
-                                      <div className="mt-2 pt-2 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-2">
-                                        <div className="flex items-center space-x-2">
-                                          <span className="text-[10px] font-bold text-slate-600 uppercase">Avancement :</span>
-                                          <input 
-                                            type="range"
-                                            min="0"
-                                            max="100"
-                                            step="5"
-                                            value={sub.progress_pct}
-                                            onChange={(e) => {
-                                              const val = Number(e.target.value);
-                                              updateSubActivity(act.id, {
-                                                ...sub,
-                                                progress_pct: val,
-                                                status: val >= 100 ? 'TERMINEE' : (val > 0 ? 'EN_COURS' : 'A_VENIR'),
-                                                completed_occurrences: sub.total_occurrences ? Math.round((val / 100) * sub.total_occurrences) : sub.completed_occurrences
-                                              });
-                                            }}
-                                            className="w-24 accent-teal-700 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
-                                            title="Glisser pour modifier le niveau d'avancement de la sous-activité"
-                                          />
-                                          <input 
-                                            type="number"
-                                            min="0"
-                                            max="100"
-                                            value={sub.progress_pct}
-                                            onChange={(e) => {
-                                              const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                                              updateSubActivity(act.id, {
-                                                ...sub,
-                                                progress_pct: val,
-                                                status: val >= 100 ? 'TERMINEE' : (val > 0 ? 'EN_COURS' : 'A_VENIR'),
-                                                completed_occurrences: sub.total_occurrences ? Math.round((val / 100) * sub.total_occurrences) : sub.completed_occurrences
-                                              });
-                                            }}
-                                            className="w-12 text-center font-mono font-bold text-[11px] p-0.5 rounded border border-slate-300 bg-white shadow-2xs"
-                                          />
-                                          <span className="text-[11px] font-bold text-slate-500">%</span>
-                                        </div>
-
-                                        <div className="flex items-center space-x-1">
-                                          {[0, 25, 50, 75, 100].map(pct => (
-                                            <button
-                                              key={pct}
-                                              type="button"
-                                              onClick={() => {
-                                                updateSubActivity(act.id, {
-                                                  ...sub,
-                                                  progress_pct: pct,
-                                                  status: pct >= 100 ? 'TERMINEE' : (pct > 0 ? 'EN_COURS' : 'A_VENIR'),
-                                                  completed_occurrences: sub.total_occurrences ? Math.round((pct / 100) * sub.total_occurrences) : sub.completed_occurrences
-                                                });
-                                              }}
-                                              className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-bold transition ${
-                                                sub.progress_pct === pct
-                                                  ? 'bg-teal-800 text-white shadow-2xs'
-                                                  : 'bg-white hover:bg-slate-200 text-slate-600 border border-slate-200'
-                                              }`}
-                                            >
-                                              {pct}%
-                                            </button>
-                                          ))}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
 
                           {/* Note explicative si TRANS-02 sans sous-activités */}
                           {act.code === 'TRANS-02' && (!act.sub_activities || act.sub_activities.length === 0) && (
@@ -1172,7 +1064,7 @@ function WorkPlanInner() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Date début</label>
                   <input
@@ -1202,7 +1094,7 @@ function WorkPlanInner() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Statut</label>
                   <select
