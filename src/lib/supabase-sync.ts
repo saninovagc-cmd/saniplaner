@@ -294,6 +294,7 @@ export const CLOUD_MODULE_KEYS = {
   // Registre partagé des suppressions définitives (tombstones) commun à tous les postes
   TOMBSTONES: '11111111-9999-0000-0000-000000000014',
   MONTHLY_REPORTS: '11111111-9999-0000-0000-000000000015',
+  CHAT: '11111111-9999-0000-0000-000000000016',
 } as const;
 
 // Modules volumineux (missions avec pièces jointes base64 ~4.6 Mo) synchronisés en tâche de fond séparée
@@ -454,6 +455,7 @@ export function getGlobalLiveChannel() {
       globalLiveChannel = supabase.channel('saniplaner_live_sync', {
         config: {
           broadcast: { self: false },
+          presence: { key: SYNC_CLIENT_ID },
         },
       });
       globalLiveChannel.subscribe((status, err) => {
@@ -487,6 +489,20 @@ export function broadcastModuleUpdate(key: string, moduleName: string) {
         type: 'broadcast',
         event: 'MODULE_UPDATED',
         payload: { key, moduleName, timestamp: Date.now(), senderId: SYNC_CLIENT_ID },
+      }).catch(() => { /* silent safe fallback */ });
+    }
+  } catch {}
+}
+
+export function broadcastChatMessage(chatMessage: any) {
+  if (typeof window === 'undefined') return;
+  try {
+    const ch = getGlobalLiveChannel();
+    if (ch) {
+      ch.send({
+        type: 'broadcast',
+        event: 'CHAT_MESSAGE',
+        payload: { message: chatMessage, timestamp: Date.now(), senderClientId: SYNC_CLIENT_ID },
       }).catch(() => { /* silent safe fallback */ });
     }
   } catch {}

@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, MessageSquare } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function Header() {
-  const { currentUser, lastSyncTime, logout, toggleMobileSidebar } = useApp();
+  const { currentUser, lastSyncTime, logout, toggleMobileSidebar, unreadChatCount } = useApp();
   const [aiBadge, setAiBadge] = useState<{ total: number; critical: number }>({ total: 0, critical: 0 });
 
   useEffect(() => {
@@ -70,6 +70,22 @@ export default function Header() {
 
       {/* User Connected Card (Read-only, strictly locked to current user) & Déconnexion */}
       <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+        {/* Bouton Messagerie d'Équipe (Chat en direct) */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('sani-chat:toggle'))}
+          className="relative flex items-center space-x-1.5 px-2 sm:px-2.5 py-1.5 rounded-full bg-slate-800 hover:bg-slate-900 text-teal-100 hover:text-white text-[10px] sm:text-[11px] font-bold shadow-2xs transition cursor-pointer border border-teal-700/40"
+          title="Ouvrir la Messagerie d'Équipe (Alt+C)"
+        >
+          <MessageSquare className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+          <span className="hidden md:inline">Messagerie</span>
+          {unreadChatCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-black leading-tight bg-rose-500 text-white animate-pulse">
+              {unreadChatCount}
+            </span>
+          )}
+        </button>
+
         {/* Bouton Assistant IA (SaniBot) */}
         <button
           type="button"

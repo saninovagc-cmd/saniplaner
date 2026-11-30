@@ -25,7 +25,9 @@ import {
   BudgetExpenditure,
   MeetingSession,
   GalleryItem,
-  GalleryPhotoItem
+  GalleryPhotoItem,
+  ChatMessage,
+  ChatAttachment
 } from '@/types';
 import { 
   MOCK_USERS, 
@@ -67,6 +69,7 @@ import {
   getGlobalLiveChannel,
   disconnectGlobalLiveChannel,
   broadcastModuleUpdate,
+  broadcastChatMessage,
   checkModulesLastUpdated,
   MOCK_MEETING_IDS,
   filterOutMockMeetings,
@@ -344,6 +347,13 @@ interface AppContextType {
   setMobileSidebarOpen: (open: boolean) => void;
   toggleMobileSidebar: () => void;
   resetDemoData: () => void;
+  chatMessages: ChatMessage[];
+  sendChatMessage: (recipientId: 'ALL' | string, content: string, attachments?: ChatAttachment[]) => Promise<void>;
+  markChatAsRead: (partnerIdOrAll: string) => void;
+  deleteChatMessage: (messageId: string) => Promise<void>;
+  unreadChatCount: number;
+  unreadChatByPartner: Record<string, number>;
+  onlineUserIds: string[];
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -801,6 +811,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch { /* ignore */ }
     }
   }, [galleryItems]);
+
+  const CHAT_LS_KEY = 'saniplaner_chat_messages';
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('saniplaner_chat_messages');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
+  useEffect(() => {
+    chatMessagesRef.current = chatMessages;
+  }, [chatMessages]);
+
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(MOCK_AUDIT_LOGS);
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
 
@@ -1527,6 +1557,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setGalleryItems(list);
             try { localStorage.setItem('saniplaner_gallery', JSON.stringify(list)); } catch {}
           }
+
+          if (shouldApply(CLOUD_MODULE_KEYS.CHAT) && cloudStore[CLOUD_MODULE_KEYS.CHAT] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.CHAT])) {
+            const list = cloudStore[CLOUD_MODULE_KEYS.CHAT];
+            setChatMessages(prev => {
+              const map = new Map<string, ChatMessage>();
+              prev.forEach(m => { if (m?.id) map.set(m.id, m); });
+              list.forEach((m: any) => {
+                if (m?.id) {
+                  const existing = map.get(m.id);
+                  const readSet = new Set([...(existing?.read_by || []), ...(m.read_by || [])]);
+                  map.set(m.id, { ...(existing || {}), ...m, read_by: Array.from(readSet) });
+                }
+              });
+              const merged = Array.from(map.values())
+                .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+                .slice(-300);
+              try { localStorage.setItem(CHAT_LS_KEY, JSON.stringify(merged)); } catch {}
+              chatMessagesRef.current = merged;
+              return merged;
+            });
+          }
         } catch { /* non-blocking */ }
 
         // Requêtes fallback sur les tables legacy uniquement si le store principal était absent
@@ -1727,7 +1778,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (liveCh) {
           liveCh
             .on('broadcast', { event: 'GLOBAL_SYNC' }, handleRemoteEvent)
-            .on('broadcast', { event: 'MODULE_UPDATED' }, handleRemoteEvent);
+            .on('broadcast', { event: 'MODULE_UPDATED' }, handleRemoteEvent)
+            .on('broadcast', { event: 'CHAT_MESSAGE' }, (event: any) => {
+              const payload = event?.payload;
+              const msg: ChatMessage = payload?.message;
+              const senderClientId = payload?.senderClientId;
+              if (msg && senderClientId !== SYNC_CLIENT_ID) {
+                setChatMessages(prev => {
+                  if (prev.some(m => m.id === msg.id)) return prev;
+                  const next = [...prev, msg].slice(-300);
+                  safeLocalSet(CHAT_LS_KEY, next);
+                  chatMessagesRef.current = next;
+                  return next;
+                });
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('sani-chat:new-message', { detail: msg }));
+                }
+              }
+            });
+
+          // Suivi de présence en temps réel des agents
+          if (currentUser?.id) {
+            liveCh.track({
+              user_id: currentUser.id,
+              full_name: currentUser.full_name,
+              role: currentUser.role,
+              online_at: new Date().toISOString(),
+            }).catch(() => {});
+          }
+
+          liveCh.on('presence', { event: 'sync' }, () => {
+            try {
+              const state = liveCh?.presenceState();
+              if (state) {
+                const ids = new Set<string>();
+                Object.values(state).forEach((items: any) => {
+                  if (Array.isArray(items)) {
+                    items.forEach((it: any) => {
+                      if (it?.user_id) ids.add(it.user_id);
+                    });
+                  }
+                });
+                setOnlineUserIds(Array.from(ids));
+              }
+            } catch {}
+          });
         }
       } catch {}
     }
@@ -2309,8 +2404,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('saniplaner_weekly_activities');
         localStorage.removeItem('saniplaner_weekly_submissions');
         localStorage.removeItem('saniplaner_b13_items');
+        localStorage.removeItem('saniplaner_chat_messages');
       } catch {}
     }
+    chatMessagesRef.current = [];
+    setChatMessages([]);
     missionsRef.current = [];
     setMissions([]);
     meetingsRef.current = [];
@@ -2338,6 +2436,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveModuleToCloud(CLOUD_MODULE_KEYS.B13, 'b13', MOCK_B13_ITEMS);
     saveModuleToCloud(CLOUD_MODULE_KEYS.DOCUMENTS, 'documents', []);
     saveModuleToCloud(CLOUD_MODULE_KEYS.GALERIE, 'galerie', MOCK_GALLERY_ITEMS);
+    saveModuleToCloud(CLOUD_MODULE_KEYS.CHAT, 'chat', []);
     addAuditLog('PURGE_DONNEES_DEMO', 'ADMINISTRATION', 'Purge complète des données de démonstration');
     broadcastSync('ALL_MODULES_RESET');
   };
@@ -3175,6 +3274,108 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return users.filter(u => !u.is_hidden && u.id !== 'usr-superadmin' && !u.id.startsWith('store-') && !u.id.startsWith('11111111-9999') && (u.role as string) !== 'system');
   }, [users]);
 
+  // --- MESSAGERIE INSTANTANÉE D'ÉQUIPE (CHAT INTER-AGENTS) ---
+  const sendChatMessage = async (
+    recipientId: 'ALL' | string,
+    content: string,
+    attachments?: ChatAttachment[]
+  ) => {
+    if (!content.trim() && (!attachments || attachments.length === 0)) return;
+    if (!currentUser) return;
+
+    const newMsg: ChatMessage = {
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sender_id: currentUser.id,
+      sender_name: currentUser.full_name,
+      sender_role: currentUser.title || currentUser.role,
+      sender_avatar: currentUser.avatar_url,
+      recipient_id: recipientId,
+      recipient_name: recipientId === 'ALL'
+        ? 'Tous les agents'
+        : (users.find(u => u.id === recipientId)?.full_name || 'Agent'),
+      content: content.trim(),
+      attachments: attachments || [],
+      created_at: new Date().toISOString(),
+      read_by: [currentUser.id],
+    };
+
+    setChatMessages(prev => {
+      const next = [...prev, newMsg].slice(-300);
+      safeLocalSet(CHAT_LS_KEY, next);
+      chatMessagesRef.current = next;
+      return next;
+    });
+
+    broadcastChatMessage(newMsg);
+    saveModuleToCloud(CLOUD_MODULE_KEYS.CHAT, 'chat', chatMessagesRef.current.slice(-300)).catch(() => {});
+  };
+
+  const markChatAsRead = (partnerIdOrAll: string) => {
+    if (!currentUser) return;
+    setChatMessages(prev => {
+      let changed = false;
+      const next = prev.map(m => {
+        const isTarget = partnerIdOrAll === 'ALL'
+          ? m.recipient_id === 'ALL'
+          : (m.sender_id === partnerIdOrAll && m.recipient_id === currentUser.id);
+
+        if (isTarget && (!m.read_by || !m.read_by.includes(currentUser.id))) {
+          changed = true;
+          return {
+            ...m,
+            read_by: [...(m.read_by || []), currentUser.id],
+          };
+        }
+        return m;
+      });
+
+      if (changed) {
+        safeLocalSet(CHAT_LS_KEY, next);
+        chatMessagesRef.current = next;
+        saveModuleToCloud(CLOUD_MODULE_KEYS.CHAT, 'chat', next.slice(-300)).catch(() => {});
+      }
+      return changed ? next : prev;
+    });
+  };
+
+  const deleteChatMessage = async (messageId: string) => {
+    if (!currentUser) return;
+    setChatMessages(prev => {
+      const next = prev.filter(m => m.id !== messageId);
+      safeLocalSet(CHAT_LS_KEY, next);
+      chatMessagesRef.current = next;
+      saveModuleToCloud(CLOUD_MODULE_KEYS.CHAT, 'chat', next.slice(-300)).catch(() => {});
+      return next;
+    });
+    broadcastSync('CHAT_MESSAGE_DELETED', { messageId });
+  };
+
+  const unreadChatCount = useMemo(() => {
+    if (!currentUser || !Array.isArray(chatMessages)) return 0;
+    return chatMessages.filter(m => {
+      if (!m || m.sender_id === currentUser.id) return false;
+      const isForMe = m.recipient_id === 'ALL' || m.recipient_id === currentUser.id;
+      if (!isForMe) return false;
+      return !m.read_by || !m.read_by.includes(currentUser.id);
+    }).length;
+  }, [chatMessages, currentUser]);
+
+  const unreadChatByPartner = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!currentUser || !Array.isArray(chatMessages)) return map;
+    chatMessages.forEach(m => {
+      if (!m || m.sender_id === currentUser.id) return;
+      const isForMe = m.recipient_id === 'ALL' || m.recipient_id === currentUser.id;
+      if (!isForMe) return;
+      const isUnread = !m.read_by || !m.read_by.includes(currentUser.id);
+      if (!isUnread) return;
+
+      const key = m.recipient_id === 'ALL' ? 'ALL' : m.sender_id;
+      map[key] = (map[key] || 0) + 1;
+    });
+    return map;
+  }, [chatMessages, currentUser]);
+
   return (
     <AppContext.Provider value={{
       currentUser,
@@ -3266,7 +3467,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       mobileSidebarOpen,
       setMobileSidebarOpen,
       toggleMobileSidebar,
-      resetDemoData
+      resetDemoData,
+      chatMessages,
+      sendChatMessage,
+      markChatAsRead,
+      deleteChatMessage,
+      unreadChatCount,
+      unreadChatByPartner,
+      onlineUserIds,
     }}>
       {children}
     </AppContext.Provider>

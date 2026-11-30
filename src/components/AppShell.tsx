@@ -8,6 +8,7 @@ import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
 import FirstLoginModal from '@/components/FirstLoginModal';
 import SaniAIAssistant from '@/components/SaniAIAssistant';
+import TeamChatWidget from '@/components/chat/TeamChatWidget';
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -94,6 +95,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Header />
         <FirstLoginModal />
         <SaniAIAssistant />
+        <TeamChatWidget />
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 md:p-6 pb-8 bg-slate-50/50">
           {children}
         </main>

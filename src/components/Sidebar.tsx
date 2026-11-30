@@ -29,12 +29,13 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'livrables', label: 'Livrables PSI', href: '/livrables' },
   { id: 'documentation', label: 'Documentation & GED', href: '/documentation' },
   { id: 'rapports', label: 'Rapports & Exports', href: '/rapports', badge: 'PDF / XLS' },
+  { id: 'chat', label: 'Messagerie (Chat)', href: '/chat', badge: 'Direct' },
   { id: 'administration', label: 'Administration', href: '/administration', badge: 'Sécurité' },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const { currentUser, mobileSidebarOpen, setMobileSidebarOpen, timesheets, monthlyReports, users } = useApp();
+  const { currentUser, mobileSidebarOpen, setMobileSidebarOpen, timesheets, monthlyReports, users, unreadChatCount } = useApp();
 
   // Calcul des instances à valider (Dr Hope AKOHOUVI AMOU uniquement pour les timesheets) et corrections à apporter
   const pendingTimesheetsCount = useMemo(() => {
@@ -105,6 +106,10 @@ export default function Sidebar() {
               ) : item.id === 'timesheets' && myTimesheetCorrectionsCount > 0 ? (
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-rose-500 text-white animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${myTimesheetCorrectionsCount} feuille(s) de temps renvoyée(s) à corriger`}>
                   <span>{myTimesheetCorrectionsCount} à corriger</span>
+                </span>
+              ) : item.id === 'chat' && unreadChatCount > 0 ? (
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-rose-500 text-white animate-pulse shrink-0 ml-1.5 shadow-xs flex items-center space-x-1" title={`${unreadChatCount} message(s) non lu(s)`}>
+                  <span>{unreadChatCount}</span>
                 </span>
               ) : item.badge ? (
                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ml-1.5 ${

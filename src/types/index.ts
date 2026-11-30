@@ -885,3 +885,25 @@ export interface GalleryItem {
   created_at: string;
   updated_at?: string;
 }
+
+export interface ChatAttachment {
+  name: string;
+  url: string;
+  size_kb?: number;
+  type?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role?: string;
+  sender_avatar?: string;
+  recipient_id: 'ALL' | string; // 'ALL' pour toute l'équipe, ou identifiant de l'agent destinataire
+  recipient_name?: string;
+  content: string;
+  attachments?: ChatAttachment[];
+  created_at: string;
+  read_by?: string[];
+}
+
