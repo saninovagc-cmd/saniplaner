@@ -65,6 +65,7 @@ import {
   filterOutMockMissions,
   filterOutMockDeliverables,
   getGlobalLiveChannel,
+  disconnectGlobalLiveChannel,
   broadcastModuleUpdate,
   checkModulesLastUpdated,
   MOCK_MEETING_IDS,
@@ -1570,8 +1571,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Synchronisation automatique et abonnements temps réel
+  // Synchronisation automatique et abonnements temps réel (uniquement lorsque l'utilisateur est authentifié)
   useEffect(() => {
+    if (!isAuthenticated) {
+      initialFastSyncDoneRef.current = false;
+      initialMissionsSyncDoneRef.current = false;
+      return;
+    }
+
     // 1. Initialisation rapide (< 1 s) puis chargement différé des missions volumineuses
     syncNowInternal()
       .catch(() => {})
@@ -1579,49 +1586,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncMissionsInBackground().catch(() => {});
       });
 
-    // 2. Cross-tab synchronization via BroadcastChannel & Storage event
-    let bc: BroadcastChannel | null = null;
-    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-      try {
-        bc = new BroadcastChannel('saniplaner_sync_bus');
-        bc.onmessage = (event) => {
-          if (event?.data?.senderId === SYNC_CLIENT_ID) return;
-          syncNowInternal().catch(() => {});
-        };
-      } catch {}
-    }
+    let lastDiffCheckAt = 0;
+    let isCheckingDiff = false;
 
-    const handleStorageEvent = (e: StorageEvent) => {
-      if (e.key === 'saniplaner_missions') {
-        syncMissionsInBackground().catch(() => {});
-      } else if (e.key === MEETINGS_LS_KEY || e.key === MEETINGS_DELETED_LS_KEY) {
-        syncNowInternal([CLOUD_MODULE_KEYS.MEETINGS]).catch(() => {});
-      } else if (e.key === BUDGET_LS_KEY || e.key === BUDGET_DELETED_LS_KEY) {
-        syncNowInternal([CLOUD_MODULE_KEYS.BUDGET]).catch(() => {});
-      } else if (e.key === REPORTS_LS_KEY || e.key === REPORTS_DELETED_LS_KEY) {
-        syncNowInternal([CLOUD_MODULE_KEYS.MONTHLY_REPORTS]).catch(() => {});
-      } else if (
-        e.key === 'saniplaner_users' ||
-        e.key === 'saniplaner_sync_trigger'
+    const checkAndSyncChangedModules = async (forceIfHidden = false) => {
+      if (!initialFastSyncDoneRef.current || isCheckingDiff) return;
+      if (
+        !forceIfHidden &&
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
       ) {
-        syncNowInternal().catch(() => {});
+        return;
       }
-    };
-    window.addEventListener('storage', handleStorageEvent);
-
-    // 3. Focus-based sync immédiat lors du retour sur l'onglet
-    let focusTimer: NodeJS.Timeout | null = null;
-    const handleFocus = () => {
-      if (focusTimer) clearTimeout(focusTimer);
-      focusTimer = setTimeout(() => {
-        syncNowInternal().catch(() => {});
-      }, 400);
-    };
-    window.addEventListener('focus', handleFocus);
-
-    // 4. Heartbeat ultra-léger toutes les 5 secondes (comparaison par module sur horodatage ~1 Ko)
-    const heartbeatInterval = setInterval(async () => {
-      if (!initialFastSyncDoneRef.current) return;
+      const now = Date.now();
+      if (now - lastDiffCheckAt < 2500) return;
+      lastDiffCheckAt = now;
+      isCheckingDiff = true;
       try {
         const latest = await checkModulesLastUpdated();
         const known = syncedTimestampsRef.current;
@@ -1649,13 +1629,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (missionsChanged) {
           syncMissionsInBackground().catch(() => {});
         }
-      } catch {}
-    }, 5000);
+      } catch {
+        // ignore network hiccup
+      } finally {
+        isCheckingDiff = false;
+      }
+    };
 
-    // Synchronisation périodique de fond garantie toutes les 30 secondes
-    const fullSyncInterval = setInterval(() => {
-      syncNowInternal().catch(() => {});
-    }, 30000);
+    // 2. Cross-tab synchronization via BroadcastChannel & Storage event
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        bc = new BroadcastChannel('saniplaner_sync_bus');
+        bc.onmessage = (event) => {
+          if (event?.data?.senderId === SYNC_CLIENT_ID) return;
+          checkAndSyncChangedModules(true).catch(() => {});
+        };
+      } catch {}
+    }
+
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (e.key === 'saniplaner_missions') {
+        syncMissionsInBackground().catch(() => {});
+      } else if (e.key === MEETINGS_LS_KEY || e.key === MEETINGS_DELETED_LS_KEY) {
+        syncNowInternal([CLOUD_MODULE_KEYS.MEETINGS]).catch(() => {});
+      } else if (e.key === BUDGET_LS_KEY || e.key === BUDGET_DELETED_LS_KEY) {
+        syncNowInternal([CLOUD_MODULE_KEYS.BUDGET]).catch(() => {});
+      } else if (e.key === REPORTS_LS_KEY || e.key === REPORTS_DELETED_LS_KEY) {
+        syncNowInternal([CLOUD_MODULE_KEYS.MONTHLY_REPORTS]).catch(() => {});
+      } else if (
+        e.key === 'saniplaner_users' ||
+        e.key === 'saniplaner_sync_trigger'
+      ) {
+        checkAndSyncChangedModules(true).catch(() => {});
+      }
+    };
+    window.addEventListener('storage', handleStorageEvent);
+
+    // 3. Vérification différentielle légère lors du retour sur l'onglet (focus / visibilitychange)
+    let focusTimer: NodeJS.Timeout | null = null;
+    const handleFocus = () => {
+      if (focusTimer) clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => {
+        checkAndSyncChangedModules().catch(() => {});
+      }, 400);
+    };
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        checkAndSyncChangedModules().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    // 4. Heartbeat différentiel léger toutes les 25 secondes (~1 Ko d'horodatages, en pause si l'onglet est caché)
+    const heartbeatInterval = setInterval(() => {
+      checkAndSyncChangedModules().catch(() => {});
+    }, 25000);
 
     // 5. Supabase Realtime Channel global (Broadcast ciblé par module sans auto-blocage inter-postes)
     let liveCh: ReturnType<typeof supabase.channel> | null = null;
@@ -1705,10 +1737,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (realtimeDebounce) clearTimeout(realtimeDebounce);
       window.removeEventListener('storage', handleStorageEvent);
       window.removeEventListener('focus', handleFocus);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       clearInterval(heartbeatInterval);
-      clearInterval(fullSyncInterval);
+      disconnectGlobalLiveChannel();
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const addAuditLog = (action: string, module: string, entityRef: string) => {
     const newLog: AuditLogItem = {

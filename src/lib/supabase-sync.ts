@@ -468,6 +468,16 @@ export function getGlobalLiveChannel() {
   return globalLiveChannel;
 }
 
+export function disconnectGlobalLiveChannel() {
+  if (!globalLiveChannel) return;
+  try {
+    supabase.removeChannel(globalLiveChannel);
+  } catch {
+    // ignore cleanup error
+  }
+  globalLiveChannel = null;
+}
+
 export function broadcastModuleUpdate(key: string, moduleName: string) {
   if (typeof window === 'undefined') return;
   try {
@@ -521,14 +531,19 @@ export async function saveModuleToCloud<T>(
       let finalData = data;
       const deletedId = options?.deletedId;
       const backupId = key.replace('9999', '8888');
+      const needsTombstones =
+        key === CLOUD_MODULE_KEYS.MEETINGS ||
+        key === CLOUD_MODULE_KEYS.BUDGET ||
+        key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS;
+      const idsToRead = needsTombstones ? [key, CLOUD_MODULE_KEYS.TOMBSTONES] : [key];
 
-      // 1. Lire l'état existant (live + backup) en une seule requête groupée avec 1 réessai en cas d'erreur réseau
-      let pairRows: any[] | null = null;
+      // 1. Lire uniquement le slot live (et tombstones si nécessaire) — n'interroge le slot backup 8888 qu'en secours
+      let readRows: any[] | null = null;
       let selectError: any = null;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await supabase.from('profiles').select('id, post').in('id', [key, backupId]);
+        const res = await supabase.from('profiles').select('id, post').in('id', idsToRead);
         if (!res.error) {
-          pairRows = res.data || [];
+          readRows = res.data || [];
           selectError = null;
           break;
         }
@@ -541,8 +556,10 @@ export async function saveModuleToCloud<T>(
         return false;
       }
 
-      const existingRow = pairRows?.find((r: any) => r.id === key) || null;
-      const backupRow = pairRows?.find((r: any) => r.id === backupId) || null;
+      const existingRow = readRows?.find((r: any) => r.id === key) || null;
+      const tombstonesRow = needsTombstones
+        ? readRows?.find((r: any) => r.id === CLOUD_MODULE_KEYS.TOMBSTONES) || null
+        : null;
 
       // PROTECTION UNIVERSELLE : Ne JAMAIS écraser un tableau existant par un tableau vide (sauf si action de vidage explicite)
       if (Array.isArray(data) && data.length === 0 && !options?.isDeleteAction) {
@@ -553,10 +570,17 @@ export async function saveModuleToCloud<T>(
             if (Array.isArray(existingList) && existingList.length > 0) existingHasData = true;
           } catch { /* non-blocking */ }
         }
-        if (!existingHasData && backupRow && backupRow.post) {
+        if (!existingHasData) {
           try {
-            const backupList = JSON.parse(backupRow.post);
-            if (Array.isArray(backupList) && backupList.length > 0) existingHasData = true;
+            const { data: backupRows } = await supabase
+              .from('profiles')
+              .select('id, post')
+              .eq('id', backupId);
+            const backupRow = backupRows?.[0] || null;
+            if (backupRow && backupRow.post) {
+              const backupList = JSON.parse(backupRow.post);
+              if (Array.isArray(backupList) && backupList.length > 0) existingHasData = true;
+            }
           } catch { /* non-blocking */ }
         }
         if (existingHasData) {
@@ -680,23 +704,37 @@ export async function saveModuleToCloud<T>(
         } catch { /* use payload */ }
       }
 
+      // Helper local pour réutiliser les tombstones déjà chargés dans readRows sans refaire une requête réseau
+      const getTombstoneSet = async (tombName: string): Promise<Set<string>> => {
+        if (tombstonesRow && tombstonesRow.post) {
+          try {
+            const parsed = JSON.parse(tombstonesRow.post);
+            if (parsed && Array.isArray(parsed[tombName])) {
+              return new Set<string>(parsed[tombName]);
+            }
+            return new Set<string>();
+          } catch { /* fallback */ }
+        }
+        return readRows ? new Set<string>() : fetchCloudTombstones(tombName);
+      };
+
       // Séances : appliquer les suppressions partagées (tombstones) et exclure définitivement les séances de démonstration
       if (key === CLOUD_MODULE_KEYS.MEETINGS && Array.isArray(finalData)) {
-        const tombstones = await fetchCloudTombstones('meetings');
+        const tombstones = await getTombstoneSet('meetings');
         if (deletedId) tombstones.add(deletedId);
         finalData = filterOutMockMeetings(finalData as any[]).filter((m: any) => !tombstones.has(m.id)) as T;
       }
 
       // Budget / Comptabilité : appliquer les suppressions partagées (tombstones)
       if (key === CLOUD_MODULE_KEYS.BUDGET && Array.isArray(finalData)) {
-        const tombstones = await fetchCloudTombstones('budget');
+        const tombstones = await getTombstoneSet('budget');
         if (deletedId) tombstones.add(deletedId);
         finalData = (finalData as any[]).filter((e: any) => e && e.id && !tombstones.has(e.id)) as T;
       }
 
       // Rapports d'activité mensuels : appliquer les suppressions partagées (tombstones)
       if (key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS && Array.isArray(finalData)) {
-        const tombstones = await fetchCloudTombstones('monthly_reports');
+        const tombstones = await getTombstoneSet('monthly_reports');
         if (deletedId) tombstones.add(deletedId);
         finalData = (finalData as any[]).filter((r: any) => r && r.id && !tombstones.has(r.id)) as T;
       }
