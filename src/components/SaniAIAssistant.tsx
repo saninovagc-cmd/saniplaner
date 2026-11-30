@@ -366,7 +366,7 @@ export default function SaniAIAssistant() {
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-5 right-18 sm:right-20 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-tr from-teal-950 via-teal-900 to-emerald-700 hover:from-teal-950 hover:to-emerald-800 text-white shadow-xl border border-teal-400/30 transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer flex items-center justify-center group"
+        className="fixed bottom-5 right-[70px] sm:right-20 z-40 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-tr from-teal-950 via-teal-900 to-emerald-700 hover:from-teal-950 hover:to-emerald-800 text-white shadow-xl border border-teal-400/30 transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer flex items-center justify-center group"
         title={`Assistant IA SaniBot (Alt+A) • Santé ${snapshot.health.score}/100`}
         aria-label="Ouvrir SaniBot Assistant IA"
       >
@@ -428,7 +428,7 @@ export default function SaniAIAssistant() {
                     onClick={handleManualSync}
                     disabled={isSyncing}
                     className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-white/10 transition cursor-pointer disabled:opacity-50"
-                    title="Actualiser les données en direct (Supabase)"
+                    title="Actualiser les données en direct"
                     aria-label="Actualiser les données en direct"
                   >
                     <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />

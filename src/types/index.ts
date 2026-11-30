@@ -564,6 +564,7 @@ export interface AuditLogItem {
   module: string;
   entity_ref: string;
   timestamp: string;
+  details?: string;
 }
 
 // ----------------------------------------------------

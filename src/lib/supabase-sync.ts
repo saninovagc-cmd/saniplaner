@@ -169,20 +169,48 @@ export async function syncTimesheetToCloud(ts: MonthlyTimesheet): Promise<void> 
 // AUDIT LOG PERSISTENCE
 // ====================================================================
 
-export async function syncAuditLogToCloud(log: AuditLogItem): Promise<void> {
+export async function syncAuditLogToCloud(log: AuditLogItem, userId?: string): Promise<void> {
   if (!isSupabaseConfigured) return;
   try {
     await supabase.from('audit_logs').insert({
+      user_id: userId || null,
       user_name: log.user_name,
+      user_role: log.user_role,
       action: log.action,
       module: log.module,
       entity_type: log.module,
       entity_id: log.entity_ref,
       entity_name: log.entity_ref,
+      details: log.details || `${log.action} sur ${log.module} (${log.entity_ref})`,
       created_at: new Date().toISOString()
     });
   } catch {
     // Non-blocking
+  }
+}
+
+export async function fetchAuditLogsFromCloud(limit = 200): Promise<AuditLogItem[]> {
+  if (!isSupabaseConfigured) return [];
+  try {
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data.map((r: any) => ({
+      id: r.id,
+      user_name: r.user_name || 'Utilisateur',
+      user_role: r.user_role || 'Agent',
+      action: r.action || 'OPERATION',
+      module: r.module || r.entity_type || 'SYSTEME',
+      entity_ref: r.entity_name || r.entity_id || '',
+      timestamp: r.created_at ? r.created_at.replace('T', ' ').substring(0, 19) : '',
+      details: r.details || undefined,
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -503,6 +531,20 @@ export function broadcastChatMessage(chatMessage: any) {
         type: 'broadcast',
         event: 'CHAT_MESSAGE',
         payload: { message: chatMessage, timestamp: Date.now(), senderClientId: SYNC_CLIENT_ID },
+      }).catch(() => { /* silent safe fallback */ });
+    }
+  } catch {}
+}
+
+export function broadcastAuditLog(log: AuditLogItem) {
+  if (typeof window === 'undefined') return;
+  try {
+    const ch = getGlobalLiveChannel();
+    if (ch) {
+      ch.send({
+        type: 'broadcast',
+        event: 'AUDIT_LOG_ENTRY',
+        payload: { log, timestamp: Date.now(), senderClientId: SYNC_CLIENT_ID },
       }).catch(() => { /* silent safe fallback */ });
     }
   } catch {}

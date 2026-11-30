@@ -70,6 +70,8 @@ import {
   disconnectGlobalLiveChannel,
   broadcastModuleUpdate,
   broadcastChatMessage,
+  broadcastAuditLog,
+  fetchAuditLogsFromCloud,
   checkModulesLastUpdated,
   MOCK_MEETING_IDS,
   filterOutMockMeetings,
@@ -333,7 +335,7 @@ interface AppContextType {
   addPhotoToGalleryItem: (itemId: string, photo: GalleryPhotoItem) => void;
   deletePhotoFromGalleryItem: (itemId: string, photoId: string) => void;
   auditLogs: AuditLogItem[];
-  addAuditLog: (action: string, module: string, entityRef: string) => void;
+  addAuditLog: (action: string, module: string, entityRef: string, details?: string) => void;
   updateUser: (updatedUser: UserProfile) => void;
   changePassword: (userId: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
   isPasswordChangeRequired: boolean;
@@ -831,7 +833,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [chatMessages]);
 
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(MOCK_AUDIT_LOGS);
+  const AUDIT_LS_KEY = 'saniplaner_audit_logs';
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('saniplaner_audit_logs');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
 
   // Broadcast channel for instantaneous cross-tab AND cross-device synchronization
@@ -1578,6 +1592,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               return merged;
             });
           }
+
+          // Synchronisation temps réel du Journal d'Audit officiel depuis la table cloud
+          fetchAuditLogsFromCloud(200).then(cloudLogs => {
+            if (cloudLogs && cloudLogs.length > 0) {
+              setAuditLogs(prev => {
+                const map = new Map<string, AuditLogItem>();
+                prev.forEach(l => { if (l?.id) map.set(l.id, l); });
+                cloudLogs.forEach(l => { if (l?.id) map.set(l.id, l); });
+                const merged = Array.from(map.values())
+                  .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+                  .slice(0, 300);
+                try { localStorage.setItem(AUDIT_LS_KEY, JSON.stringify(merged)); } catch {}
+                return merged;
+              });
+            }
+          }).catch(() => {});
         } catch { /* non-blocking */ }
 
         // Requêtes fallback sur les tables legacy uniquement si le store principal était absent
@@ -1795,6 +1825,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   window.dispatchEvent(new CustomEvent('sani-chat:new-message', { detail: msg }));
                 }
               }
+            })
+            .on('broadcast', { event: 'AUDIT_LOG_ENTRY' }, (event: any) => {
+              const log: AuditLogItem = event?.payload?.log;
+              const senderClientId = event?.payload?.senderClientId;
+              if (log && senderClientId !== SYNC_CLIENT_ID) {
+                setAuditLogs(prev => {
+                  if (prev.some(l => l.id === log.id)) return prev;
+                  const next = [log, ...prev].slice(0, 300);
+                  try { localStorage.setItem(AUDIT_LS_KEY, JSON.stringify(next)); } catch {}
+                  return next;
+                });
+              }
             });
 
           // Suivi de présence en temps réel des agents
@@ -1841,18 +1883,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isAuthenticated]);
 
-  const addAuditLog = (action: string, module: string, entityRef: string) => {
+  const addAuditLog = (action: string, module: string, entityRef: string, details?: string) => {
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       user_name: currentUser?.full_name || 'Utilisateur',
-      user_role: currentUser?.title || 'Membre équipe',
+      user_role: currentUser?.title || currentUser?.role || 'Membre équipe',
       action,
       module,
       entity_ref: entityRef,
       timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      details: details || `${action} sur ${module} (${entityRef})`,
     };
-    setAuditLogs(prev => [newLog, ...prev]);
-    syncAuditLogToCloud(newLog);
+    setAuditLogs(prev => {
+      const next = [newLog, ...prev].slice(0, 300);
+      try { localStorage.setItem(AUDIT_LS_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+    broadcastAuditLog(newLog);
+    syncAuditLogToCloud(newLog, currentUser?.id);
   };
 
   const updateActivity = (updated: WorkPlanActivity) => {
