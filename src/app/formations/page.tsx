@@ -12,7 +12,9 @@ import {
   MilestoneType,
   ActorGender,
   ActorAttendance,
-  ActorEvaluationResult 
+  ActorEvaluationResult,
+  isReadOnlyRole,
+  isOperationalStaff,
 } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
@@ -37,7 +39,7 @@ const STATUS_LABELS: Record<TrainingStatus, { label: string; badge: string }> = 
 
 export default function FormationsPage() {
   const { trainings, addTraining, updateTraining, deleteTraining, activities, users, currentUser } = useApp();
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   const getNextTrainingCode = () => {
     const year = new Date().getFullYear();
@@ -836,7 +838,7 @@ export default function FormationsPage() {
               </button>
             ) : (
               <span className="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-500/20 text-white border border-blue-300/40">
-                👁️ Mode Consultation Seule (PSI / ABMS)
+                {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
               </span>
             )}
           </div>
@@ -1919,7 +1921,7 @@ export default function FormationsPage() {
                         Formateurs internes SaniNova (Équipe technique) :
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200 max-h-36 overflow-y-auto">
-                        {users.map(u => {
+                        {users.filter(u => isOperationalStaff(u)).map(u => {
                           const isSelected = (formData.trainer_ids || []).includes(u.id);
                           return (
                             <label key={u.id} className="flex items-center space-x-2 text-xs text-slate-700 cursor-pointer">
@@ -1956,21 +1958,21 @@ export default function FormationsPage() {
                           placeholder=""
                           value={newExtTrainer.name || ''}
                           onChange={(e) => setNewExtTrainer(prev => ({ ...prev, name: e.target.value }))}
-                          className="text-xs border border-slate-300 rounded-lg p-2 w-44"
+                          className="text-xs border border-slate-300 rounded-lg p-2 w-full sm:w-44"
                         />
                         <input
                           type="text"
                           placeholder=""
                           value={newExtTrainer.organization || ''}
                           onChange={(e) => setNewExtTrainer(prev => ({ ...prev, organization: e.target.value }))}
-                          className="text-xs border border-slate-300 rounded-lg p-2 w-36"
+                          className="text-xs border border-slate-300 rounded-lg p-2 w-full sm:w-36"
                         />
                         <input
                           type="text"
                           placeholder=""
                           value={newExtTrainer.role_title || ''}
                           onChange={(e) => setNewExtTrainer(prev => ({ ...prev, role_title: e.target.value }))}
-                          className="text-xs border border-slate-300 rounded-lg p-2 w-32"
+                          className="text-xs border border-slate-300 rounded-lg p-2 w-full sm:w-32"
                         />
                         <button
                           type="button"
@@ -2166,7 +2168,7 @@ export default function FormationsPage() {
 
                     {/* Table des acteurs déjà ajoutés */}
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
-                      <div className="bg-slate-100 p-2.5 font-bold text-xs text-slate-700 flex justify-between items-center">
+                      <div className="bg-slate-100 p-2.5 font-bold text-xs text-slate-700 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1.5">
                         <span>Tableau des apprenants de la session :</span>
                         <div className="text-[11px] font-mono space-x-2">
                           <span>Moy. Pré : <span className="font-bold">{formData.pre_test_avg}%</span></span>
@@ -2182,8 +2184,8 @@ export default function FormationsPage() {
                           Aucun acteur ajouté pour l’instant. Saisissez les participants ci-dessus.
                         </div>
                       ) : (
-                        <div className="max-h-60 overflow-y-auto">
-                          <table className="w-full text-left border-collapse text-xs">
+                        <div className="max-h-60 overflow-y-auto overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs min-w-[600px]">
                             <thead className="bg-slate-50 text-[10px] text-slate-500 uppercase sticky top-0">
                               <tr>
                                 <th className="p-2">Nom</th>
@@ -2541,11 +2543,11 @@ export default function FormationsPage() {
 
                 {/* Performance Pré / Post Test */}
                 <div className="bg-emerald-50/60 p-4 rounded-xl border border-emerald-200 space-y-2">
-                  <div className="flex items-center justify-between font-bold text-emerald-900">
+                  <div className="flex flex-wrap items-center justify-between gap-1 font-bold text-emerald-900">
                     <span> Évaluation de l’Impact Pédagogique :</span>
                     <span>Taux de Réussite : {viewModalTraining.passing_rate_pct || 0}%</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-3 text-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
                     <div className="bg-white p-2.5 rounded-lg border border-emerald-200">
                       <span className="text-[10px] text-slate-500 uppercase font-bold block">Pré-test Initial</span>
                       <span className="text-lg font-black text-slate-700">{viewModalTraining.pre_test_avg}%</span>
@@ -2582,8 +2584,8 @@ export default function FormationsPage() {
                       </h4>
                       <span className="text-[10px] text-slate-400">Notes sur 100</span>
                     </div>
-                    <div className="border border-slate-200 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
-                      <table className="w-full text-left border-collapse text-xs">
+                    <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-60 overflow-y-auto">
+                      <table className="w-full text-left border-collapse text-xs min-w-[620px]">
                         <thead className="bg-slate-50 text-[10px] text-slate-500 uppercase sticky top-0">
                           <tr>
                             <th className="p-2">Nom & Prénoms</th>

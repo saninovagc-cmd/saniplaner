@@ -32,6 +32,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         }
       } else if (isAuthenticated && isLoginPage) {
         const canAccessDashboard = currentUser?.role === 'direction' || 
+          currentUser?.role === 'conseil_admin' ||
           (currentUser?.allowed_modules && currentUser.allowed_modules.includes('dashboard'));
         
         let targetPath = '/';

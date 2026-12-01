@@ -63,8 +63,11 @@ export default function Sidebar() {
   // Filter modules based on user's authorized modules
   const visibleItems = NAV_ITEMS.filter((item) => {
     if (!currentUser) return false;
-    // Direction always sees all modules
-    if (currentUser.role === 'direction') return true;
+    // Direction & Conseil d'Administration always see all modules
+    if (currentUser.role === 'direction' || currentUser.role === 'conseil_admin') return true;
+
+    // Messagerie (Chat) accessible à tout le personnel interne
+    if (item.id === 'chat' && currentUser.role !== 'partenaire') return true;
 
     // If allowed_modules is customized for this user, respect it strictly
     if (currentUser.allowed_modules && Array.isArray(currentUser.allowed_modules)) {

@@ -488,13 +488,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(s);
           if (Array.isArray(parsed) && parsed.length > 0) {
+            const existingIds = new Set(parsed.map((u: UserProfile) => u.id));
+            const missingFromMock = MOCK_USERS.filter(m => !existingIds.has(m.id));
             const psiMock = MOCK_USERS.find(u => u.id === 'usr-psi-abms');
-            if (psiMock) {
-              const updated = parsed.map((u: UserProfile) => u.id === 'usr-psi-abms' ? { ...u, allowed_modules: psiMock.allowed_modules } : u);
-              try { localStorage.setItem('saniplaner_users', JSON.stringify(updated)); } catch {}
-              return updated;
-            }
-            return parsed;
+            const updated = [
+              ...parsed.map((u: UserProfile) =>
+                u.id === 'usr-psi-abms' && psiMock
+                  ? { ...u, allowed_modules: psiMock.allowed_modules }
+                  : u
+              ),
+              ...missingFromMock,
+            ];
+            try { localStorage.setItem('saniplaner_users', JSON.stringify(updated)); } catch {}
+            return updated;
           }
         } catch {}
       }
@@ -3201,7 +3207,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (cleanUser === 'geddeh' && u.id === 'usr-admin-1') ||
       (cleanUser === 'geddeh@saninovagc.com' && u.id === 'usr-admin-1') ||
       (cleanUser === 'wbolaro' && u.id === 'usr-driver-1') ||
-      (cleanUser === 'psiabms' && u.id === 'usr-psi-abms')
+      (cleanUser === 'psiabms' && u.id === 'usr-psi-abms') ||
+      ((cleanUser === 'gloko' || cleanUser === 'glokodjidjoho' || cleanUser === 'glokodjidjoho@saninovagc.com') && u.id === 'usr-ca-1')
     );
 
     if (!found) {

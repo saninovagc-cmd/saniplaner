@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
-import { GalleryItem, GalleryPhotoItem, MilestoneType } from '@/types';
+import { GalleryItem, GalleryPhotoItem, MilestoneType, isReadOnlyRole } from '@/types';
 import ModuleGuard from '@/components/ModuleGuard';
 
 // Helper pour compresser une image sans déformer le ratio (qualité haute fidélité)
@@ -96,7 +96,7 @@ export default function GaleriePage() {
     currentUser,
   } = useApp();
 
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   // Navigation & Filtres
   const [viewMode, setViewMode] = useState<'ALBUMS' | 'MOSAIC'>('ALBUMS');
@@ -505,7 +505,7 @@ export default function GaleriePage() {
                 </button>
               ) : (
                 <span className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-500/20 text-blue-200 border border-blue-400/40">
-                  👁️ Mode Consultation Seule (PSI / ABMS)
+                  {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
                 </span>
               )}
             </div>

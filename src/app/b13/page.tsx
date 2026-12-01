@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
-import { B13Item, MeetingSession, MeetingDecision, MeetingParticipant } from '@/types';
+import { B13Item, MeetingSession, MeetingDecision, MeetingParticipant, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 
@@ -70,7 +70,7 @@ export default function B13Page() {
     currentUser 
   } = useApp();
 
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   // Navigation par onglets (avec onglet dédié aux réunions GTT & livrables)
   const [activeTab, setActiveTab] = useState<'DELIVERABLES' | 'OPERATIONAL' | 'GTT_MEETINGS' | 'TIMELINE' | 'GUIDE'>('DELIVERABLES');
@@ -648,7 +648,7 @@ export default function B13Page() {
             </button>
             {isPartner && (
               <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1 shadow-2xs">
-                <span>👁️ Mode Consultation Seule (PSI / ABMS)</span>
+                <span>{currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}</span>
               </span>
             )}
           </div>
@@ -994,15 +994,15 @@ export default function B13Page() {
               <div className="space-y-4">
                 {/* Barre de contrôle et filtres */}
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
                     {/* Recherche */}
-                    <div className="relative">
+                    <div className="relative w-full sm:w-auto">
                       <input
                         type="text"
                         placeholder="Rechercher une activité..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 bg-white outline-none focus:border-teal-700 w-48 md:w-60 shadow-2xs font-medium"
+                        className="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 bg-white outline-none focus:border-teal-700 w-full sm:w-56 md:w-60 shadow-2xs font-medium"
                       />
                       <span className="absolute left-2.5 top-1.5 text-xs text-slate-400"></span>
                     </div>
@@ -1011,7 +1011,7 @@ export default function B13Page() {
                     <select
                       value={selectedSemester}
                       onChange={(e) => setSelectedSemester(e.target.value)}
-                      className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold outline-none focus:border-teal-700 shadow-2xs"
+                      className="w-full sm:w-auto text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold outline-none focus:border-teal-700 shadow-2xs"
                     >
                       <option value="ALL">Tous les semestres</option>
                       <option value="S1_2026_2027">Semestre 1 (S1)</option>
@@ -1022,7 +1022,7 @@ export default function B13Page() {
                     <select
                       value={selectedCategory}
                       onChange={(e) => setSelectedCategory(e.target.value)}
-                      className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold outline-none focus:border-teal-700 shadow-2xs"
+                      className="w-full sm:w-auto text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold outline-none focus:border-teal-700 shadow-2xs"
                     >
                       <option value="ALL">Toutes les sous-activités</option>
                       <option value="ILP_VALIDATION">Validation Données ILP</option>
@@ -2062,7 +2062,7 @@ export default function B13Page() {
                       onChange={(e) => setFormLeadExpertId(e.target.value)}
                       className="w-full border border-slate-300 rounded-lg p-2 font-semibold outline-none focus:border-teal-700"
                     >
-                      {users.map(u => (
+                      {users.filter(u => isOperationalStaff(u)).map(u => (
                         <option key={u.id} value={u.id}>
                           {u.full_name} ({u.role.replace('_', ' ')})
                         </option>

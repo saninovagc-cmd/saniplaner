@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useApp } from '@/context/AppContext';
+import { isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 
@@ -261,7 +262,7 @@ export default function ReportsPage() {
         );
       }
     } else if (templateId === 'rpt-perf-expert') {
-      const data = users.map(u => {
+      const data = users.filter(u => isOperationalStaff(u)).map(u => {
         const userActs = activities.filter(a => a.lead_expert_id === u.id);
         const avgUserProg = userActs.length > 0 
           ? Math.round(userActs.reduce((s, a) => s + a.progress_pct, 0) / userActs.length) 

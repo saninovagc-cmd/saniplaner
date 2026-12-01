@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
-import { DeliverableStatus } from '@/types';
+import { DeliverableStatus, isReadOnlyRole } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 
@@ -18,7 +18,7 @@ const WORKFLOW_STEPS: { key: DeliverableStatus; label: string; desc: string }[] 
 
 export default function DeliverablesPage() {
   const { deliverables, updateDeliverableStatus, users, currentUser } = useApp();
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   const [selectedMilestone, setSelectedMilestone] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -91,7 +91,7 @@ export default function DeliverablesPage() {
         <div className="flex items-center space-x-2">
           {isPartner && (
             <span className="px-2.5 py-1 rounded text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-              👁️ Mode Consultation Seule (PSI / ABMS)
+              {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
             </span>
           )}
           <button
@@ -122,13 +122,13 @@ export default function DeliverablesPage() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="w-full sm:w-auto">
             <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Jalon :</label>
             <select
               value={selectedMilestone}
               onChange={(e) => setSelectedMilestone(e.target.value)}
-              className="text-xs border-2 border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none"
+              className="w-full sm:w-auto text-xs border-2 border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none"
             >
               <option value="ALL">Tous les jalons</option>
               <option value="B09">B09 - Promptitude eSIGL</option>
@@ -137,12 +137,12 @@ export default function DeliverablesPage() {
             </select>
           </div>
 
-          <div>
+          <div className="w-full sm:w-auto">
             <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Circuit / Étape :</label>
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="text-xs border-2 border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none"
+              className="w-full sm:w-auto text-xs border-2 border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none"
             >
               <option value="ALL">Toutes les étapes</option>
               <option value="PREPARATION">1. Préparation</option>

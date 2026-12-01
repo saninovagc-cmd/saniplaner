@@ -1,5 +1,6 @@
 export type UserRole = 
   | 'direction'
+  | 'conseil_admin'
   | 'senior_advisor'
   | 'sis_specialist'
   | 'fasp_specialist'
@@ -93,6 +94,26 @@ export interface UserProfile {
 }
 
 export type User = UserProfile;
+
+/** Membre du Conseil d'Administration de SANINOVA (supervision globale en lecture seule + accès Chat) */
+export function isBoardMember(user?: UserProfile | null): boolean {
+  return Boolean(user && user.role === 'conseil_admin');
+}
+
+/** Profil en consultation / lecture seule sur les modules métiers (Partenaire ou Conseil d'Administration) */
+export function isReadOnlyRole(user?: UserProfile | null): boolean {
+  return Boolean(user && (user.role === 'partenaire' || user.role === 'conseil_admin'));
+}
+
+/** Personnel opérationnel soumis aux plannings hebdomadaires, timesheets, rapports mensuels et affectations terrain */
+export function isOperationalStaff(user?: UserProfile | null): boolean {
+  if (!user) return false;
+  if (user.is_active === false || user.is_hidden) return false;
+  if (user.id === 'usr-superadmin' || user.id.startsWith('store-') || user.id.startsWith('11111111-9999')) return false;
+  const r = user.role as string;
+  if (r === 'partenaire' || r === 'conseil_admin' || r === 'system') return false;
+  return true;
+}
 
 export interface GeographicZone {
   id: string;

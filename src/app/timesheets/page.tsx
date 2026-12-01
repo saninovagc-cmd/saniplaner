@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '@/context/AppContext';
-import { MonthlyTimesheet, TimesheetStatus, TimesheetDayRecord, TimesheetDayType } from '@/types';
+import { MonthlyTimesheet, TimesheetStatus, TimesheetDayRecord, TimesheetDayType, isBoardMember, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel } from '@/lib/export-utils';
 import {
   exportTechnicalTimesheetToExcel,
@@ -95,22 +95,24 @@ export default function TimesheetsPage() {
   const [dayActivityFilter, setDayActivityFilter] = useState<'ALL' | 'PLANNED' | 'B09' | 'B13'>('ALL');
   const [quickFillActivityCode, setQuickFillActivityCode] = useState<string>('');
 
+  const isBoard = isBoardMember(currentUser);
+  const isReadOnly = isReadOnlyRole(currentUser);
   const isValidator = isSoleTimesheetValidator(currentUser);
   const isDirection = isValidator || currentUser?.is_super_admin === true;
-  const canViewAllStaff = isValidator || currentUser?.is_super_admin === true;
+  const canViewAllStaff = isValidator || currentUser?.is_super_admin === true || isBoard;
 
   const staffMembers = useMemo(
     () =>
       users.filter(
-        u => u && u.is_active !== false && u.role !== 'partenaire' && !u.is_hidden
+        u => isOperationalStaff(u)
       ),
     [users]
   );
 
   const canFilterByPersonnel = useMemo(() => {
     if (!currentUser) return false;
-    return isValidator || currentUser?.is_super_admin === true;
-  }, [currentUser, isValidator]);
+    return isValidator || currentUser?.is_super_admin === true || isBoard;
+  }, [currentUser, isValidator, isBoard]);
 
   const pendingReportsForMeCount = useMemo(() => {
     if (!currentUser || !isValidator) return 0;
@@ -788,12 +790,18 @@ export default function TimesheetsPage() {
                 Export Excel Liste
               </button>
 
-              <button
-                onClick={() => handleOpenCalendar()}
-                className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
-              >
-                <span>+ Renseigner ma Feuille de Temps</span>
-              </button>
+              {!isReadOnly ? (
+                <button
+                  onClick={() => handleOpenCalendar()}
+                  className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
+                >
+                  <span>+ Renseigner ma Feuille de Temps</span>
+                </button>
+              ) : (
+                <span className="px-2.5 py-1.5 rounded text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                  Supervision Globale (Lecture seule)
+                </span>
+              )}
             </div>
           ) : null}
         </div>
@@ -1098,24 +1106,26 @@ export default function TimesheetsPage() {
               </button>
             )}
 
-            <button
-              onClick={() => handleSelectTab('MES_TIMESHEETS')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
-                activeTab === 'MES_TIMESHEETS'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              <span>Mes Feuilles</span>
-              {myCorrectionsNeeded.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
-                  {myCorrectionsNeeded.length} à corriger
+            {!isReadOnly && (
+              <button
+                onClick={() => handleSelectTab('MES_TIMESHEETS')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+                  activeTab === 'MES_TIMESHEETS'
+                    ? 'bg-teal-700 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <span>Mes Feuilles</span>
+                {myCorrectionsNeeded.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                    {myCorrectionsNeeded.length} à corriger
+                  </span>
+                )}
+                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
+                  {accessibleTimesheets.filter(t => t.expert_id === (currentUser?.id || '')).length}
                 </span>
-              )}
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
-                {accessibleTimesheets.filter(t => t.expert_id === (currentUser?.id || '')).length}
-              </span>
-            </button>
+              </button>
+            )}
 
             <button
               onClick={() => handleSelectTab('VALIDES')}

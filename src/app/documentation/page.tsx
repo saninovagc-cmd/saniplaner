@@ -3,12 +3,12 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
-import { DocumentItem } from '@/types';
+import { DocumentItem, isReadOnlyRole } from '@/types';
 import ModuleGuard from '@/components/ModuleGuard';
 
 function DocumentationInner() {
   const { documents, addDocument, currentUser } = useApp();
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
   const searchParams = useSearchParams();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -118,7 +118,7 @@ Statut : Certifié conforme aux exigences de vérification du bailleur PSI/ABMS.
           </button>
         ) : (
           <span className="px-3 py-1.5 rounded text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-            👁️ Mode Consultation Seule (PSI / ABMS)
+            {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
           </span>
         )}
       </div>
@@ -135,12 +135,12 @@ Statut : Certifié conforme aux exigences de vérification du bailleur PSI/ABMS.
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row flex-wrap sm:items-center gap-2 w-full md:w-auto">
           <span className="text-xs text-slate-600 font-medium">Jalon :</span>
           <select
             value={selectedMilestone}
             onChange={(e) => setSelectedMilestone(e.target.value)}
-            className="text-xs border border-slate-200 rounded px-2.5 py-1 bg-slate-50 font-medium outline-none"
+            className="w-full sm:w-auto text-xs border border-slate-200 rounded px-2.5 py-1.5 bg-slate-50 font-medium outline-none"
           >
             <option value="ALL">Tous les jalons</option>
             <option value="B09">B09 - Promptitude eSIGL</option>
@@ -148,11 +148,11 @@ Statut : Certifié conforme aux exigences de vérification du bailleur PSI/ABMS.
             <option value="TRANSVERSAL">Transversal</option>
           </select>
 
-          <span className="text-xs text-slate-600 font-medium ml-2">Catégorie :</span>
+          <span className="text-xs text-slate-600 font-medium sm:ml-2">Catégorie :</span>
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="text-xs border border-slate-200 rounded px-2.5 py-1 bg-slate-50 font-medium outline-none"
+            className="w-full sm:w-auto text-xs border border-slate-200 rounded px-2.5 py-1.5 bg-slate-50 font-medium outline-none"
           >
             <option value="ALL">Toutes catégories</option>
             <option value="PREUVE_VERIFICATION">Preuve de Vérification</option>

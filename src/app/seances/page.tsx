@@ -10,7 +10,9 @@ import {
   MeetingParticipant, 
   MeetingDecision, 
   MeetingPhoto,
-  MilestoneType 
+  MilestoneType,
+  isReadOnlyRole,
+  isOperationalStaff,
 } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
@@ -100,7 +102,7 @@ const STATUS_LABELS: Record<MeetingStatus, { label: string; badge: string }> = {
 
 export default function SeancesPage() {
   const { meetings, addMeeting, updateMeeting, deleteMeeting, activities, users, currentUser } = useApp();
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   // Navigation tab (Default: 'LISTE' to display all meetings immediately)
   const [activeTab, setActiveTab] = useState<'LISTE' | 'PHOTOS'>('LISTE');
@@ -899,7 +901,7 @@ export default function SeancesPage() {
                 </button>
               ) : (
                 <span className="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-500/20 text-white border border-blue-300/40">
-                  👁️ Mode Consultation Seule (PSI / ABMS)
+                  {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
                 </span>
               )}
             </div>
@@ -1901,7 +1903,7 @@ export default function SeancesPage() {
                             }}
                             className="w-full text-xs border border-slate-300 rounded p-2 outline-none focus:border-teal-700 font-semibold bg-white"
                           >
-                            {users.map(u => (
+                            {users.filter(u => isOperationalStaff(u)).map(u => (
                               <option key={u.id} value={u.id}>
                                 {u.full_name} ({u.title})
                               </option>
@@ -1929,7 +1931,7 @@ export default function SeancesPage() {
                           }}
                           className="w-full text-xs border border-slate-300 rounded p-2 outline-none focus:border-teal-700 font-semibold bg-white"
                         >
-                          {users.map(u => (
+                          {users.filter(u => isOperationalStaff(u)).map(u => (
                             <option key={u.id} value={u.id}>
                               {u.full_name} ({u.title})
                             </option>

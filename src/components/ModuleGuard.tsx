@@ -17,8 +17,8 @@ export default function ModuleGuard({ moduleId, children }: ModuleGuardProps) {
     return <>{children}</>;
   }
 
-  // Direction always has full access to all modules
-  if (currentUser.role === 'direction') {
+  // Direction & Conseil d'Administration always have access to all modules
+  if (currentUser.role === 'direction' || currentUser.role === 'conseil_admin') {
     return <>{children}</>;
   }
 

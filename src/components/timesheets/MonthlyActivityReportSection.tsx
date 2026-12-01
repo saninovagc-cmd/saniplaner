@@ -10,6 +10,9 @@ import {
   MonthlyReportDifficultyRow,
   MonthlyReportOperationalIndicatorRow,
   MonthlyReportStatus,
+  isBoardMember,
+  isReadOnlyRole,
+  isOperationalStaff,
 } from '@/types';
 import { FISCAL_MONTHS, FISCAL_QUARTERS } from '@/lib/fiscal-weeks';
 import { canUserApproveTimesheet, getTimesheetApprover } from '@/lib/timesheet-export';
@@ -144,6 +147,8 @@ export default function MonthlyActivityReportSection({
   const [rejectionReason, setRejectionReason] = useState<string>('');
 
   // Rôles & Habilitations
+  const isBoard = isBoardMember(currentUser);
+  const isReadOnly = isReadOnlyRole(currentUser);
   const isDirection =
     currentUser?.role === 'direction' ||
     currentUser?.id === 'usr-dir' ||
@@ -153,23 +158,23 @@ export default function MonthlyActivityReportSection({
   const staffMembers = useMemo(
     () =>
       users.filter(
-        u => u && u.is_active !== false && u.role !== 'partenaire' && !u.is_hidden
+        u => isOperationalStaff(u)
       ),
     [users]
   );
 
   const canFilterByPersonnel = useMemo(() => {
     if (!currentUser) return false;
-    if (isDirection || isSE) return true;
+    if (isDirection || isSE || isBoard) return true;
     return staffMembers.some(
       u =>
         u.id !== currentUser.id &&
         canUserApproveTimesheet(currentUser.id, u.id, currentUser.role, users)
     );
-  }, [currentUser, isDirection, isSE, staffMembers, users]);
+  }, [currentUser, isDirection, isSE, isBoard, staffMembers, users]);
 
   const canValidateReport = (report: MonthlyActivityReport): boolean => {
-    if (!currentUser) return false;
+    if (!currentUser || isReadOnly) return false;
     if (report.expert_id === currentUser.id && !isDirection) return false;
     if (isDirection || isSE) return true;
     return canUserApproveTimesheet(currentUser.id, report.expert_id, currentUser.role, users);
@@ -574,13 +579,19 @@ export default function MonthlyActivityReportSection({
               Export Excel Liste
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleOpenReportModal(undefined, false, currentUser?.id)}
-              className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold shadow-xs transition"
-            >
-              + Rédiger mon Rapport Mensuel
-            </button>
+            {!isReadOnly ? (
+              <button
+                type="button"
+                onClick={() => handleOpenReportModal(undefined, false, currentUser?.id)}
+                className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold shadow-xs transition"
+              >
+                + Rédiger mon Rapport Mensuel
+              </button>
+            ) : (
+              <span className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                Supervision Globale (Lecture seule)
+              </span>
+            )}
           </div>
         </div>
 
@@ -704,7 +715,7 @@ export default function MonthlyActivityReportSection({
       </div>
 
       {/* BANDEAU PERSONNEL : ÉTAT DE MON RAPPORT MENSUEL */}
-      {currentUser && currentUser.role !== 'partenaire' && (
+      {currentUser && !isReadOnly && (
         <div
           className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
             myTrackingReport?.status === 'VALIDE'
@@ -837,7 +848,7 @@ export default function MonthlyActivityReportSection({
 
       {/* ONGLETS DE VUE */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
-        {canFilterByPersonnel && (
+        {canFilterByPersonnel && !isReadOnly && (
           <button
             type="button"
             onClick={() => setActiveTab('A_VALIDER')}
@@ -879,7 +890,7 @@ export default function MonthlyActivityReportSection({
           </span>
         </button>
 
-        {canFilterByPersonnel && (
+        {canFilterByPersonnel && !isReadOnly && (
           <button
             type="button"
             onClick={() => setActiveTab('MES_RAPPORTS')}

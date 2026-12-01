@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
-import { WeeklyActivity, WeeklyActivityStatus, MilestoneType, WeeklyActivityPhoto } from '@/types';
+import { WeeklyActivity, WeeklyActivityStatus, MilestoneType, WeeklyActivityPhoto, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 import {
@@ -135,7 +135,7 @@ export default function PlanningHebdoPage() {
     users, 
     currentUser,
   } = useApp();
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   const [selectedWeek, setSelectedWeek] = useState<number | 'ALL'>('ALL');
   const [selectedQuarter, setSelectedQuarter] = useState<string>('ALL');
@@ -507,7 +507,7 @@ export default function PlanningHebdoPage() {
 
   // Check if current user can edit/delete activity
   const canEditActivity = (act: WeeklyActivity | null) => {
-    if (!act) return false;
+    if (!act || isPartner) return false;
     if (currentUser?.role === 'direction') return true;
     return act.expert_id === currentUser?.id;
   };
@@ -584,7 +584,7 @@ export default function PlanningHebdoPage() {
 
   // Regroupement par agent (1 ligne par agent) + agents n'ayant pas soumis pour la période filtrée
   const groupedAgentPlanning = useMemo(() => {
-    const operationalUsers = users.filter(u => u.role !== 'partenaire');
+    const operationalUsers = users.filter(u => isOperationalStaff(u));
     const targetAgents = selectedExpert !== 'ALL'
       ? operationalUsers.filter(u => u.id === selectedExpert)
       : operationalUsers;
@@ -695,7 +695,7 @@ export default function PlanningHebdoPage() {
 
   // Submission statuses for the active week (uniquement le staff opérationnel SaniNova)
   const teamSubmissions = useMemo(() => {
-    return users.filter(u => u.role !== 'partenaire').map(user => {
+    return users.filter(u => isOperationalStaff(u)).map(user => {
       const sub = weeklySubmissions.find(s => s.expert_id === user.id && matchesFiscalWeek(s.week_number, activeWeekNum));
       const isSubmitted = sub ? sub.is_submitted : false;
       const submissionDate = sub?.submission_date;
@@ -1294,12 +1294,18 @@ export default function PlanningHebdoPage() {
               <span>Export PDF</span>
             </button>
 
-            <button
-              onClick={handleOpenCreateActivity}
-              className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
-            >
-              <span>+ Renseigner ma Semaine</span>
-            </button>
+            {!isPartner ? (
+              <button
+                onClick={handleOpenCreateActivity}
+                className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
+              >
+                <span>+ Renseigner ma Semaine</span>
+              </button>
+            ) : (
+              <span className="px-2.5 py-1.5 rounded text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                Mode Consultation (Lecture seule)
+              </span>
+            )}
           </div>
         </div>
 
@@ -1389,7 +1395,7 @@ export default function PlanningHebdoPage() {
               <select
                 value={selectedWeek}
                 onChange={(e) => handleSelectWeek(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                className="border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-700 bg-white"
+                className="w-full sm:w-auto max-w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-700 bg-white"
               >
                 <option value="ALL">Toutes les semaines de l’Année Fiscale ({weeklyActivities.length} activités)</option>
                 {FISCAL_WEEKS_LIST.map((w) => {
@@ -1469,20 +1475,37 @@ export default function PlanningHebdoPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div className="flex items-center space-x-3">
               <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${
-                isCurrentUserSubmitted ? 'bg-emerald-600' : 'bg-rose-600 animate-pulse'
+                isPartner
+                  ? 'bg-teal-600'
+                  : isCurrentUserSubmitted
+                    ? 'bg-emerald-600'
+                    : 'bg-rose-600 animate-pulse'
               }`} />
               <div>
                 <div className="flex items-center space-x-2">
-                  <span className="font-bold text-xs text-slate-900">
-                    Statut de Soumission ({currentUser?.full_name || 'Utilisateur'}) :
-                  </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                    isCurrentUserSubmitted 
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
-                      : 'bg-rose-100 text-rose-800 border border-rose-300'
-                  }`}>
-                    {isCurrentUserSubmitted ? 'Soumis & Conforme (Vert)' : 'Non Soumis (Rouge)'}
-                  </span>
+                  {isPartner ? (
+                    <>
+                      <span className="font-bold text-xs text-slate-900">
+                        Suivi des Soumissions Hebdomadaires de l&apos;Équipe :
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-50 text-amber-900 border border-amber-200">
+                        Supervision Globale (Non soumis à déclaration)
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-bold text-xs text-slate-900">
+                        Statut de Soumission ({currentUser?.full_name || 'Utilisateur'}) :
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        isCurrentUserSubmitted 
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
+                          : 'bg-rose-100 text-rose-800 border border-rose-300'
+                      }`}>
+                        {isCurrentUserSubmitted ? 'Soumis & Conforme (Vert)' : 'Non Soumis (Rouge)'}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   {submittedCount} sur {teamSubmissions.length} experts ont validé leur planning pour la Semaine {activeWeekNum}.
@@ -1612,14 +1635,14 @@ export default function PlanningHebdoPage() {
         <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs space-y-3 text-xs">
           {/* Ligne 1 : Barre de recherche, Quick-toggles Staff et Boutons Export */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="relative w-full sm:w-64">
                 <input
                   type="text"
                   placeholder="Rechercher activité, lieu, résultat..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="border border-slate-300 rounded px-3 py-1.5 outline-none focus:border-teal-700 w-64 text-xs pr-6"
+                  className="border border-slate-300 rounded px-3 py-1.5 outline-none focus:border-teal-700 w-full text-xs pr-6"
                 />
                 {searchQuery && (
                   <button
@@ -1676,8 +1699,8 @@ export default function PlanningHebdoPage() {
                   onChange={(e) => setSelectedExpert(e.target.value)}
                   className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
                 >
-                  <option value="ALL">Tout le staff ({users.filter(u => u.role !== 'partenaire').length})</option>
-                  {users.filter(u => u.role !== 'partenaire').map(u => (
+                  <option value="ALL">Tout le staff ({users.filter(u => isOperationalStaff(u)).length})</option>
+                  {users.filter(u => isOperationalStaff(u)).map(u => (
                     <option key={u.id} value={u.id}>
                       {u.full_name} {u.id === currentUser?.id ? '(Moi)' : ''}
                     </option>
@@ -1861,18 +1884,265 @@ export default function PlanningHebdoPage() {
                 </div>
               )}
 
-              <div className="pt-2">
-                <button
-                  onClick={handleOpenCreateActivity}
-                  className="px-4 py-2 bg-teal-800 text-white rounded text-xs font-bold hover:bg-teal-900 transition shadow-xs"
-                >
-                  + Renseigner ma Semaine {activeWeekNum}
-                </button>
-              </div>
+              {!isPartner && (
+                <div className="pt-2">
+                  <button
+                    onClick={handleOpenCreateActivity}
+                    className="px-4 py-2 bg-teal-800 text-white rounded text-xs font-bold hover:bg-teal-900 transition shadow-xs"
+                  >
+                    + Renseigner ma Semaine {activeWeekNum}
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="bg-white rounded-xl border-2 border-slate-300 overflow-hidden shadow-xs">
-              <div className="overflow-x-auto no-scrollbar">
+            <>
+              {/* VUE MOBILE (< md) : CARTES REGROUPÉES PAR AGENT */}
+              <div className="md:hidden space-y-3 p-3">
+                {groupedAgentPlanning.submittedGroups.map((group) => {
+                  const isMineGroup = group.id === currentUser?.id;
+                  return (
+                    <div
+                      key={`mob-${group.id}`}
+                      className="bg-white rounded-xl border-2 border-slate-300 overflow-hidden shadow-xs"
+                    >
+                      <div className="bg-slate-50 border-b border-slate-200 px-3.5 py-2.5 flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 mt-1 shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 text-xs leading-snug">
+                              {group.user?.full_name || 'Non assigné'}
+                            </div>
+                            {group.user?.title && (
+                              <div className="text-[10px] text-slate-500 mt-0.5 leading-snug truncate">
+                                {group.user.title}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isMineGroup && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              Moi
+                            </span>
+                          )}
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                            {group.activities.length} act.
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-slate-200">
+                        {group.activities.map((act) => {
+                          const statusConf = STATUS_CONFIG[act.status] || STATUS_CONFIG.EN_COURS;
+                          const canEdit = canEditActivity(act);
+                          const actDays = act.days || (act.day_of_week === 'Toute la semaine' ? [...WORK_DAYS] : act.day_of_week.split(',').map(s => s.trim()));
+                          const isFullWeek = act.day_of_week === 'Toute la semaine' || actDays.length === WORK_DAYS.length;
+
+                          return (
+                            <div key={`mob-act-${act.id}`} className="p-3 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-bold text-[10px] bg-slate-900 text-teal-300 px-1.5 py-0.5 rounded">
+                                    S{String(act.week_number).padStart(2, '0')}
+                                  </span>
+                                  {act.start_date && (
+                                    <span className="text-[10px] text-slate-500 font-mono">
+                                      {act.start_date.substring(5)}
+                                    </span>
+                                  )}
+                                  {isFullWeek ? (
+                                    <span className="font-bold text-[10px] bg-teal-50 text-teal-800 px-1.5 py-0.5 rounded border border-teal-200">
+                                      Toute la semaine (5j)
+                                    </span>
+                                  ) : (
+                                    actDays.map((d, i) => (
+                                      <span key={i} className="font-bold text-[9.5px] bg-slate-100 text-slate-800 px-1.5 py-0.2 rounded border border-slate-200">
+                                        {d.substring(0, 3)}
+                                      </span>
+                                    ))
+                                  )}
+                                </div>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  act.milestone === 'B09' ? 'badge-b09' : act.milestone === 'B13' ? 'badge-b13' : 'badge-transversal'
+                                }`}>
+                                  {act.milestone}
+                                </span>
+                              </div>
+
+                              {act.work_plan_code && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-teal-100 text-teal-900 border border-teal-200 shrink-0">
+                                    Work Plan [{act.work_plan_code}]
+                                  </span>
+                                  <span className="text-[10px] text-slate-500 truncate">
+                                    {activities.find(a => a.code === act.work_plan_code)?.title}
+                                  </span>
+                                </div>
+                              )}
+
+                              <div className="font-bold text-slate-900 text-xs leading-snug">
+                                {act.title}
+                              </div>
+
+                              <div className="text-[11px] text-slate-600">
+                                <span className="text-slate-500">Lieu :</span> <span className="font-medium text-slate-800">{act.location}</span>
+                              </div>
+
+                              {act.expected_output && (
+                                <div className="text-[11px] text-slate-600 line-clamp-2">
+                                  <span className="text-slate-500">Résultat :</span> {act.expected_output}
+                                </div>
+                              )}
+
+                              {((act.collaborators_ids && act.collaborators_ids.length > 0) || (act.external_participants && act.external_participants.length > 0)) && (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {act.collaborators_ids && act.collaborators_ids.length > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                                      +{act.collaborators_ids.length} interne{act.collaborators_ids.length > 1 ? 's' : ''}
+                                    </span>
+                                  )}
+                                  {act.external_participants && act.external_participants.length > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                      +{act.external_participants.length} ext.
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {act.execution_notes && (
+                                <div className="text-[10.5px] text-teal-800 bg-teal-50/70 border border-teal-200/60 rounded px-2 py-1 italic">
+                                  <span className="font-semibold not-italic">Note :</span> {act.execution_notes}
+                                </div>
+                              )}
+
+                              <div className="flex items-center justify-between gap-3 pt-1">
+                                <div className="flex items-center space-x-2">
+                                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${statusConf.badgeClass}`}>
+                                    {statusConf.label}
+                                  </span>
+                                  <span className={`font-mono font-bold text-[11px] ${
+                                    act.progress_pct === 100 ? 'text-emerald-700' : 'text-slate-700'
+                                  }`}>
+                                    {act.progress_pct}%
+                                  </span>
+                                </div>
+                                <div className="flex-1 max-w-[110px] bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-1.5 rounded-full ${act.progress_pct === 100 ? 'bg-emerald-600' : 'bg-teal-700'}`}
+                                    style={{ width: `${act.progress_pct}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingActivityId(act.id)}
+                                  className="px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded text-[11px] font-bold transition shadow-2xs"
+                                >
+                                  Voir
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenActualiserModal(act)}
+                                  disabled={!canEdit}
+                                  className={`px-2.5 py-1.5 rounded text-[11px] font-bold transition border ${
+                                    canEdit
+                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 shadow-2xs'
+                                      : 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                                  }`}
+                                >
+                                  Actualiser
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditActivity(act)}
+                                  disabled={!canEdit}
+                                  className={`px-2.5 py-1.5 rounded text-[11px] font-bold transition border ${
+                                    canEdit
+                                      ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                                      : 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                                  }`}
+                                >
+                                  Modifier
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDeleteModal(act)}
+                                  disabled={!canEdit}
+                                  className={`px-2.5 py-1.5 rounded text-[11px] font-bold transition border ${
+                                    canEdit
+                                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                      : 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                                  }`}
+                                >
+                                  Supprimer
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {groupedAgentPlanning.notSubmittedAgents.map((user) => {
+                  const isMineUser = user.id === currentUser?.id;
+                  return (
+                    <div
+                      key={`mob-missing-${user.id}`}
+                      className="rounded-xl border-2 border-rose-200 border-l-4 border-l-rose-600 bg-rose-50/70 p-3 space-y-2 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-rose-600 mt-1 shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 text-xs leading-snug">
+                              {user.full_name}
+                            </div>
+                            {user.title && (
+                              <div className="text-[10px] text-slate-600 mt-0.5 leading-snug truncate">
+                                {user.title}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        {isMineUser && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                            Moi
+                          </span>
+                        )}
+                      </div>
+                      <div className="w-full rounded-lg bg-rose-600 text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                        <div className="flex items-center space-x-2">
+                          <span className="w-2 h-2 rounded-full bg-white shrink-0" />
+                          <span className="font-extrabold text-[11px] uppercase tracking-wider">
+                            Planning non soumis
+                          </span>
+                          <span className="text-[10px] text-rose-100 font-medium">
+                            &bull; {groupedAgentPlanning.periodFilterLabel}
+                          </span>
+                        </div>
+                        {isMineUser && !isPartner && (
+                          <button
+                            type="button"
+                            onClick={handleOpenCreateActivity}
+                            className="px-2.5 py-1 bg-white hover:bg-rose-50 text-rose-700 rounded text-[11px] font-extrabold transition shadow-2xs"
+                          >
+                            + Renseigner mon planning
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* VUE TABLEAU DESKTOP/TABLETTE (>= md) */}
+              <div className="hidden md:block bg-white rounded-xl border-2 border-slate-300 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse min-w-[920px]">
                   <thead>
                     <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-300 font-bold text-[10px] uppercase tracking-wider">
@@ -2158,6 +2428,7 @@ export default function PlanningHebdoPage() {
                 </table>
               </div>
             </div>
+            </>
           )}
         </div>
       </>
@@ -2411,7 +2682,7 @@ export default function PlanningHebdoPage() {
                 className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-xs bg-white text-slate-800 focus:ring-1 focus:ring-teal-700"
               >
                 <option value="ALL">Tous les collaborateurs</option>
-                {users.map(u => (
+                {users.filter(u => isOperationalStaff(u)).map(u => (
                   <option key={u.id} value={u.id}>
                     {u.full_name} ({u.title})
                   </option>
@@ -3284,7 +3555,7 @@ export default function PlanningHebdoPage() {
                       </div>
                       <div className="max-h-36 overflow-y-auto space-y-1 border border-slate-200 bg-white rounded p-2">
                         {users
-                          .filter(u => u.id !== (editingActivity?.expert_id || currentUser?.id) && u.role !== 'partenaire')
+                          .filter(u => u.id !== (editingActivity?.expert_id || currentUser?.id) && isOperationalStaff(u))
                           .map(user => {
                             const isChecked = selectedCollaboratorIds.includes(user.id);
                             return (

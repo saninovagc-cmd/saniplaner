@@ -3,7 +3,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
-import { WorkPlanActivity, WorkPlanSubActivity, MilestoneType, ActivityStatus } from '@/types';
+import { WorkPlanActivity, WorkPlanSubActivity, MilestoneType, ActivityStatus, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 import WorkPlanSubActivitiesView from '@/components/work-plan/WorkPlanSubActivitiesView';
@@ -12,7 +12,7 @@ function WorkPlanInner() {
   const { activities, updateActivity, updateSubActivity, addSubActivity, deleteSubActivity, addActivity, users, projectRisks, updateProjectRisk, currentUser } = useApp();
   const searchParams = useSearchParams();
 
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   const [viewMode, setViewMode] = useState<'table' | 'subactivities' | 'kanban' | 'gantt' | 'risks'>('table');
   const [selectedMilestone, setSelectedMilestone] = useState<string>('ALL');
@@ -371,7 +371,7 @@ function WorkPlanInner() {
             </button>
           ) : (
             <span className="px-3 py-1.5 rounded text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-              👁️ Mode Consultation Seule (PSI / ABMS)
+              {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
             </span>
           )}
         </div>
@@ -430,7 +430,7 @@ function WorkPlanInner() {
               className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
             >
               <option value="ALL">Tous les responsables</option>
-              {users.map((u) => (
+              {users.filter(u => isOperationalStaff(u)).map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.full_name}
                 </option>
@@ -1142,7 +1142,7 @@ function WorkPlanInner() {
                 </p>
                 <div className="max-h-36 overflow-y-auto space-y-1 border border-slate-200 bg-white rounded p-2">
                   {users
-                    .filter(u => u.id !== (editingActivity?.lead_expert_id || currentUser?.id) && u.role !== 'partenaire')
+                    .filter(u => u.id !== (editingActivity?.lead_expert_id || currentUser?.id) && isOperationalStaff(u))
                     .map(user => {
                       const isChecked = selectedCollaboratorIds.includes(user.id);
                       return (

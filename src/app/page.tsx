@@ -7,7 +7,7 @@ import { useApp } from '@/context/AppContext';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import { getCurrentFiscalWeekNum } from '@/lib/fiscal-weeks';
 import ModuleGuard from '@/components/ModuleGuard';
-import { ALL_MODULES } from '@/types';
+import { ALL_MODULES, isBoardMember, isOperationalStaff } from '@/types';
 
 // Configuration des 9 zones sanitaires contractuelles du Jalon B09
 const OFFICIAL_9_ZONES_CONFIG = [
@@ -264,6 +264,11 @@ export default function DashboardPage() {
                 Portail Bailleur & Bénéficiaire Principal
               </span>
             )}
+            {isBoardMember(currentUser) && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                Conseil d&apos;Administration &bull; Supervision Globale (Lecture seule)
+              </span>
+            )}
           </div>
           <h1 className="text-xl font-bold text-slate-900 mt-1 uppercase tracking-tight">
             {isPartnerView ? 'Tableau de Bord de Suivi Contractuel — PSI / ABMS Bénin' : 'Tableau de Bord Exécutif & de Pilotage Opérationnel'}
@@ -456,9 +461,9 @@ export default function DashboardPage() {
           href="/planning-hebdo"
           className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs hover:border-slate-400 hover:shadow-sm transition block group"
         >
-          <div className="flex justify-between items-start">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
                   Module 03 : Hebdomadaire
                 </span>
@@ -471,12 +476,12 @@ export default function DashboardPage() {
                 Planning Hebdomadaire des Activités de l’Équipe
               </h3>
             </div>
-            <span className="text-xs font-bold text-teal-800 bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+            <span className="text-xs font-bold text-teal-800 bg-slate-50 px-2.5 py-1 rounded border border-slate-200 self-start shrink-0">
               Voir Planning &rarr;
             </span>
           </div>
 
-          <div className="grid grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-100 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-100 text-center">
             <div className="bg-slate-50 p-2 rounded">
               <span className="block text-base font-bold text-slate-900">{currentWeekActs.length}</span>
               <span className="text-[10px] text-slate-500 uppercase font-semibold">Planifiées S07</span>
@@ -501,9 +506,9 @@ export default function DashboardPage() {
           href="/seances"
           className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs hover:border-slate-400 hover:shadow-sm transition block group"
         >
-          <div className="flex justify-between items-start">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 uppercase tracking-wide">
                   Module 02 : Gouvernance
                 </span>
@@ -513,12 +518,12 @@ export default function DashboardPage() {
                 Sessions GTT, Réunions de Coordination & Ateliers
               </h3>
             </div>
-            <span className="text-xs font-bold text-indigo-800 bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+            <span className="text-xs font-bold text-indigo-800 bg-slate-50 px-2.5 py-1 rounded border border-slate-200 self-start shrink-0">
               Gérer Séances &rarr;
             </span>
           </div>
 
-          <div className="grid grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-100 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-100 text-center">
             <div className="bg-slate-50 p-2 rounded">
               <span className="block text-base font-bold text-indigo-900">{totalMeetings}</span>
               <span className="text-[10px] text-slate-500 uppercase font-semibold">Total Séances</span>
@@ -858,7 +863,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {(users || []).filter(u => u && u.role !== 'partenaire').map((u) => {
+            {(users || []).filter(u => isOperationalStaff(u)).map((u) => {
               // Activités réelles hebdomadaires saisies
               const userWeeklyActs = (weeklyActivities || []).filter(w => w?.expert_id === u.id);
               // Activités Work Plan assignées

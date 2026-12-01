@@ -13,7 +13,9 @@ import {
   BudgetExpenditure, 
   BudgetRubriqueCode, 
   ExpensePaymentMethod, 
-  ExpenseStatus 
+  ExpenseStatus,
+  isReadOnlyRole,
+  isOperationalStaff,
 } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
@@ -82,6 +84,7 @@ export default function BudgetPage() {
     currentUser 
   } = useApp();
 
+  const isReadOnly = isReadOnlyRole(currentUser);
   const [activeTab, setActiveTab] = useState<'depenses' | 'synthese' | 'echeancier' | 'performance' | 'equipe' | 'activites'>('depenses');
   const [filterMilestone, setFilterMilestone] = useState<'TOUS' | 'B09' | 'B13' | 'TRANSVERSAL'>('TOUS');
 
@@ -1013,25 +1016,33 @@ export default function BudgetPage() {
             <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-xs space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={openNewExpenseModal}
-                    className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg shadow-sm transition flex items-center space-x-1.5 cursor-pointer"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                    </svg>
-                    <span>Enregistrer une Dépense</span>
-                  </button>
+                  {!isReadOnly ? (
+                    <>
+                      <button
+                        onClick={openNewExpenseModal}
+                        className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg shadow-sm transition flex items-center space-x-1.5 cursor-pointer"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                        </svg>
+                        <span>Enregistrer une Dépense</span>
+                      </button>
 
-                  <button
-                    onClick={() => setImportModalOpen(true)}
-                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center space-x-1.5 cursor-pointer"
-                  >
-                    <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                    </svg>
-                    <span>Charger un Relevé (Excel/CSV)</span>
-                  </button>
+                      <button
+                        onClick={() => setImportModalOpen(true)}
+                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center space-x-1.5 cursor-pointer"
+                      >
+                        <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                        </svg>
+                        <span>Charger un Relevé (Excel/CSV)</span>
+                      </button>
+                    </>
+                  ) : (
+                    <span className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                      Supervision Financière (Lecture seule)
+                    </span>
+                  )}
                 </div>
 
                 {filteredExpenditures.length !== expenditures.length && (
@@ -1277,26 +1288,30 @@ export default function BudgetPage() {
                                   </svg>
                                   <span>Voir</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditExpenseModal(exp)}
-                                  className="p-1 rounded text-slate-500 hover:text-teal-700 hover:bg-slate-100 transition"
-                                  title="Modifier cette dépense"
-                                >
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                  </svg>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteExpense(exp)}
-                                  className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                                  title="Supprimer cette dépense"
-                                >
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                  </svg>
-                                </button>
+                                {!isReadOnly && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditExpenseModal(exp)}
+                                      className="p-1 rounded text-slate-500 hover:text-teal-700 hover:bg-slate-100 transition"
+                                      title="Modifier cette dépense"
+                                    >
+                                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                      </svg>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteExpense(exp)}
+                                      className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                      title="Supprimer cette dépense"
+                                    >
+                                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                      </svg>
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1593,7 +1608,7 @@ export default function BudgetPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {users.map((u) => (
+                    {users.filter(u => isOperationalStaff(u)).map((u) => (
                       <tr key={u.id} className="hover:bg-teal-50/40 transition even:bg-slate-50/50">
                         <td className="py-2.5 px-4 font-bold text-slate-900 border-r border-slate-200">{u.full_name}</td>
                         <td className="py-2.5 px-4 text-slate-600 text-[11px] max-w-xs truncate border-r border-slate-200">{u.title}</td>
@@ -1883,7 +1898,7 @@ export default function BudgetPage() {
                         <option value="">-- Sélectionner un membre de l'équipe --</option>
                         <option value="Équipe Projet SaniNova (Personnel & Experts)">Équipe Projet SaniNova (Paiement groupé de l'équipe)</option>
                         <optgroup label="Experts et Collaborateurs du Projet">
-                          {users.map(u => (
+                          {users.filter(u => isOperationalStaff(u)).map(u => (
                             <option key={u.id} value={u.full_name}>
                               {u.full_name} &bull; {u.title.split('—')[0].trim()}
                             </option>
@@ -2290,32 +2305,36 @@ export default function BudgetPage() {
                           <p className="text-[11px] text-amber-800">
                             Seul le nom/référence du fichier a été saisi précédemment sans téléverser le document complet.
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const expToEdit = receiptModalExpense;
-                              setReceiptModalExpense(null);
-                              openEditExpenseModal(expToEdit);
-                            }}
-                            className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded text-[11px] font-bold transition cursor-pointer"
-                          >
-                            Joindre le fichier
-                          </button>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const expToEdit = receiptModalExpense;
+                                setReceiptModalExpense(null);
+                                openEditExpenseModal(expToEdit);
+                              }}
+                              className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded text-[11px] font-bold transition cursor-pointer"
+                            >
+                              Joindre le fichier
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <div className="p-4 bg-white border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <span>Aucune pièce justificative attachée à cette écriture.</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const expToEdit = receiptModalExpense;
-                              setReceiptModalExpense(null);
-                              openEditExpenseModal(expToEdit);
-                            }}
-                            className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold transition cursor-pointer self-start sm:self-auto"
-                          >
-                            Ajouter une pièce
-                          </button>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const expToEdit = receiptModalExpense;
+                                setReceiptModalExpense(null);
+                                openEditExpenseModal(expToEdit);
+                              }}
+                              className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold transition cursor-pointer self-start sm:self-auto"
+                            >
+                              Ajouter une pièce
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2332,17 +2351,19 @@ export default function BudgetPage() {
                     Télécharger Fiche (PDF)
                   </button>
                   <div className="flex items-center space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const expToEdit = receiptModalExpense;
-                        setReceiptModalExpense(null);
-                        openEditExpenseModal(expToEdit);
-                      }}
-                      className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-semibold transition cursor-pointer"
-                    >
-                      Modifier
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const expToEdit = receiptModalExpense;
+                          setReceiptModalExpense(null);
+                          openEditExpenseModal(expToEdit);
+                        }}
+                        className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-semibold transition cursor-pointer"
+                      >
+                        Modifier
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setReceiptModalExpense(null)}

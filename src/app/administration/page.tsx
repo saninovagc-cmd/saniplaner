@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { GEOGRAPHIC_ZONES } from '@/lib/mock-data';
-import { ALL_MODULES, UserProfile, UserRole } from '@/types';
+import { ALL_MODULES, UserProfile, UserRole, isOperationalStaff } from '@/types';
 import ModuleGuard from '@/components/ModuleGuard';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import {
@@ -336,8 +336,14 @@ export default function AdministrationPage() {
                         </td>
                         <td className="p-3.5 font-mono text-slate-600">@{u.username || '—'}</td>
                         <td className="p-3.5">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700">
-                            {u.role}
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                            u.role === 'conseil_admin'
+                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                              : u.role === 'direction'
+                              ? 'bg-teal-100 text-teal-900 border border-teal-200'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}>
+                            {u.role === 'conseil_admin' ? "Conseil d'Admin" : u.role}
                           </span>
                         </td>
                         <td className="p-3.5 text-slate-600 max-w-xs truncate" title={u.title}>
@@ -352,13 +358,17 @@ export default function AdministrationPage() {
                           </div>
                         </td>
                         <td className="p-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditUser(u)}
-                            className="px-2.5 py-1 text-xs font-semibold bg-teal-50 hover:bg-teal-100 text-teal-800 rounded border border-teal-200 transition"
-                          >
-                            Gérer Droits
-                          </button>
+                          {isDirection ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditUser(u)}
+                              className="px-2.5 py-1 text-xs font-semibold bg-teal-50 hover:bg-teal-100 text-teal-800 rounded border border-teal-200 transition"
+                            >
+                              Gérer Droits
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">Lecture seule</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -397,6 +407,7 @@ export default function AdministrationPage() {
                     className="w-full border border-slate-200 rounded p-2 text-xs font-medium text-slate-800"
                   >
                     <option value="direction">Direction (Accès total)</option>
+                    <option value="conseil_admin">Conseil d&apos;Administration (Supervision globale)</option>
                     <option value="coord_adj">Coordonnateur Adjoint</option>
                     <option value="se_specialist">Spécialiste S&amp;E</option>
                     <option value="finance">Responsable Finance &amp; Comptabilité</option>
@@ -534,7 +545,7 @@ export default function AdministrationPage() {
                       <td className="p-3.5 font-bold text-slate-800">{z.department}</td>
                       <td className="p-3.5 font-medium text-slate-700">{z.zone_name}</td>
                       <td className="p-3.5 text-slate-600">
-                        {users.filter(u => u.assigned_departments?.includes(z.department)).map(u => u.full_name).join(', ') || 'Équipe zonale'}
+                        {users.filter(u => isOperationalStaff(u) && u.assigned_departments?.includes(z.department)).map(u => u.full_name).join(', ') || 'Équipe zonale'}
                       </td>
                       <td className="p-3.5">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -602,31 +613,33 @@ export default function AdministrationPage() {
                 </button>
               )}
 
-              <div className="pt-6 border-t border-slate-200 mt-6">
-                <div className="bg-rose-50 border border-rose-200 rounded-lg p-4 space-y-2">
-                  <div className="flex items-center space-x-2">
-                    <ShieldAlert className="w-4 h-4 text-rose-700" />
-                    <h4 className="font-bold text-xs uppercase tracking-wide text-rose-900">
-                      Purge des Données de Démonstration (Démarrage Officiel)
-                    </h4>
+              {isDirection && (
+                <div className="pt-6 border-t border-slate-200 mt-6">
+                  <div className="bg-rose-50 border border-rose-200 rounded-lg p-4 space-y-2">
+                    <div className="flex items-center space-x-2">
+                      <ShieldAlert className="w-4 h-4 text-rose-700" />
+                      <h4 className="font-bold text-xs uppercase tracking-wide text-rose-900">
+                        Purge des Données de Démonstration (Démarrage Officiel)
+                      </h4>
+                    </div>
+                    <p className="text-xs text-rose-700">
+                      Cette action vide toutes les missions de test, feuilles de temps de démonstration et saisies d’essai en local pour vous permettre de démarrer sur une plateforme propre et prête pour l’exploitation réelle.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Confirmez-vous la suppression de toutes les données de démonstration (missions de test, feuilles de temps fictives) ?')) {
+                          resetDemoData();
+                          alert('Données de démonstration supprimées avec succès. La plateforme est prête pour les saisies officielles.');
+                        }
+                      }}
+                      className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded text-xs font-bold shadow-xs transition cursor-pointer"
+                    >
+                      Supprimer les données de démonstration
+                    </button>
                   </div>
-                  <p className="text-xs text-rose-700">
-                    Cette action vide toutes les missions de test, feuilles de temps de démonstration et saisies d’essai en local pour vous permettre de démarrer sur une plateforme propre et prête pour l’exploitation réelle.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (window.confirm('Confirmez-vous la suppression de toutes les données de démonstration (missions de test, feuilles de temps fictives) ?')) {
-                        resetDemoData();
-                        alert('Données de démonstration supprimées avec succès. La plateforme est prête pour les saisies officielles.');
-                      }
-                    }}
-                    className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded text-xs font-bold shadow-xs transition cursor-pointer"
-                  >
-                    Supprimer les données de démonstration
-                  </button>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         )}

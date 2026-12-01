@@ -212,7 +212,7 @@ function userNameById(users: UserProfile[], id?: string): string {
  */
 function hasModuleAccess(user: UserProfile | undefined, moduleId: AppModuleId): boolean {
   if (!user) return false;
-  if (user.role === 'direction' || user.is_super_admin === true) return true;
+  if (user.role === 'direction' || user.role === 'conseil_admin' || user.is_super_admin === true) return true;
   if (Array.isArray(user.allowed_modules)) {
     return user.allowed_modules.includes(moduleId);
   }
@@ -402,6 +402,7 @@ export function buildAIAssistantSnapshot(
 
   const role = currentUser?.role || 'rsco';
   const isPartner = role === 'partenaire' || currentUser?.username === 'psiabms';
+  const isBoard = role === 'conseil_admin';
   const isSoleValidator = isSoleTimesheetValidator(currentUser);
   const isDirection =
     role === 'direction' ||
@@ -410,7 +411,7 @@ export function buildAIAssistantSnapshot(
   const isSE = role === 'se_specialist' || currentUser?.id === 'usr-se';
   const isManager =
     !isPartner &&
-    (isDirection || isSE || role === 'senior_advisor' || isSoleValidator);
+    (isDirection || isBoard || isSE || role === 'senior_advisor' || isSoleValidator);
 
   // Aligné exactement sur planning-hebdo/page.tsx et timesheets/page.tsx
   const operationalStaff = users.filter(
@@ -418,11 +419,13 @@ export function buildAIAssistantSnapshot(
       u &&
       u.is_active !== false &&
       u.role !== 'partenaire' &&
+      u.role !== 'conseil_admin' &&
       !u.is_hidden &&
       u.id !== 'usr-superadmin'
   );
   const isOperationalSelf =
     !isPartner &&
+    !isBoard &&
     currentUser?.is_active !== false &&
     !currentUser?.is_hidden &&
     currentUser?.id !== 'usr-superadmin';
@@ -1554,6 +1557,7 @@ export function answerAIAssistantQuestion(
         u &&
         u.is_active !== false &&
         u.role !== 'partenaire' &&
+        u.role !== 'conseil_admin' &&
         !u.is_hidden &&
         u.id !== 'usr-superadmin'
     );

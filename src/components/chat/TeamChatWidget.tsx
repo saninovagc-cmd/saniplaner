@@ -511,9 +511,14 @@ export default function TeamChatWidget() {
 
                       {/* Infos contact */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-900 truncate">
-                            {user.full_name}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1">
+                            <span className="truncate">{user.full_name}</span>
+                            {user.role === 'conseil_admin' && (
+                              <span className="px-1 py-0.2 rounded text-[8.5px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                                CA
+                              </span>
+                            )}
                           </span>
                           {unread > 0 && (
                             <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-rose-500 text-white animate-pulse">

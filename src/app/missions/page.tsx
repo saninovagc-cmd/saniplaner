@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
-import { FieldMission, MissionStatus, MissionIOVItem, MissionRecommendation, MissionTDRFile, MissionPersonOrder, MissionTeam, MissionTeamReport } from '@/types';
+import { FieldMission, MissionStatus, MissionIOVItem, MissionRecommendation, MissionTDRFile, MissionPersonOrder, MissionTeam, MissionTeamReport, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 import jsPDF from 'jspdf';
@@ -70,7 +70,7 @@ const ALL_DEPARTMENTS = Object.keys(DEPARTMENT_ZONES_CONFIG);
 
 export default function MissionsPage() {
   const { missions, addMission, updateMission, updateMissionStatus, deleteMission, users, currentUser, activities } = useApp();
-  const isPartner = currentUser?.role === 'partenaire';
+  const isPartner = isReadOnlyRole(currentUser);
 
   const getNextMissionCode = () => {
     const year = new Date().getFullYear();
@@ -1765,7 +1765,7 @@ export default function MissionsPage() {
               </button>
             ) : (
               <span className="px-3 py-1.5 rounded text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                👁️ Mode Consultation Seule (PSI / ABMS)
+                {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
               </span>
             )}
           </div>
@@ -1944,7 +1944,7 @@ export default function MissionsPage() {
                     className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
                   >
                     <option value="ALL">Tous les experts</option>
-                    {users.map(u => (
+                    {users.filter(u => isOperationalStaff(u)).map(u => (
                       <option key={u.id} value={u.id}>{u.full_name}</option>
                     ))}
                   </select>
@@ -3887,7 +3887,7 @@ export default function MissionsPage() {
                                 onChange={(e) => handleUpdateTeam(team.id, { lead_expert_id: e.target.value })}
                                 className="w-full border border-slate-300 rounded p-1.5 text-xs font-semibold text-slate-800 bg-white outline-none focus:border-teal-700"
                               >
-                                {users.map(u => (
+                                {users.filter(u => isOperationalStaff(u)).map(u => (
                                   <option key={u.id} value={u.id}>
                                     {u.full_name} ({u.title})
                                   </option>
