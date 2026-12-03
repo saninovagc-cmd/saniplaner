@@ -83,6 +83,7 @@ import {
   HEAVY_MODULE_KEYS,
   SYNC_CLIENT_ID
 } from '@/lib/supabase-sync';
+import { deleteDocumentStorage } from '@/lib/document-storage';
 
 // ====================================================================
 // SÉANCES : persistance robuste (anti-disparition)
@@ -330,7 +331,9 @@ interface AppContextType {
   deliverables: Deliverable[];
   updateDeliverableStatus: (id: string, status: DeliverableStatus, comments?: string) => void;
   documents: DocumentItem[];
-  addDocument: (doc: DocumentItem) => void;
+  addDocument: (doc: DocumentItem) => Promise<boolean>;
+  updateDocument: (doc: DocumentItem) => Promise<boolean>;
+  deleteDocument: (id: string) => Promise<boolean>;
   galleryItems: GalleryItem[];
   addGalleryItem: (item: GalleryItem) => void;
   updateGalleryItem: (item: GalleryItem) => void;
@@ -798,7 +801,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return [];
   });
-  const [documents, setDocuments] = useState<DocumentItem[]>(MOCK_DOCUMENTS);
+  const [documents, setDocuments] = useState<DocumentItem[]>(() => {
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('saniplaner_documents');
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) return parsed;
+        } catch { /* ignore */ }
+      }
+    }
+    return MOCK_DOCUMENTS;
+  });
+  const documentsRef = useRef<DocumentItem[]>(documents);
+  const activeDocumentWritesRef = useRef(0);
+  useEffect(() => {
+    documentsRef.current = documents;
+  }, [documents]);
   const [galleryItems, setGalleryItems] = useState<GalleryItem[]>(() => {
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('saniplaner_gallery');
@@ -1585,8 +1604,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             try { localStorage.setItem('saniplaner_deliverables', JSON.stringify(cleanDelivs)); } catch {}
           }
 
-          if (shouldApply(CLOUD_MODULE_KEYS.DOCUMENTS) && cloudStore[CLOUD_MODULE_KEYS.DOCUMENTS] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.DOCUMENTS])) {
-            setDocuments(cloudStore[CLOUD_MODULE_KEYS.DOCUMENTS]);
+          if (shouldApply(CLOUD_MODULE_KEYS.DOCUMENTS) && cloudStore[CLOUD_MODULE_KEYS.DOCUMENTS] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.DOCUMENTS]) && activeDocumentWritesRef.current === 0) {
+            const list = cloudStore[CLOUD_MODULE_KEYS.DOCUMENTS];
+            documentsRef.current = list;
+            setDocuments(list);
+            try { localStorage.setItem('saniplaner_documents', JSON.stringify(list)); } catch {}
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.GALERIE) && cloudStore[CLOUD_MODULE_KEYS.GALERIE] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.GALERIE])) {
@@ -3108,14 +3130,74 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     broadcastSync('DELIVERABLES_UPDATED');
   };
 
-  const addDocument = (doc: DocumentItem) => {
-    setDocuments(prev => {
-      const next = [doc, ...prev];
-      saveModuleToCloud(CLOUD_MODULE_KEYS.DOCUMENTS, 'documents', next);
-      return next;
-    });
-    addAuditLog('DEPOT_DOCUMENT', 'DOCUMENTATION', doc.file_name);
-    broadcastSync('DOCUMENTS_UPDATED');
+  const addDocument = async (doc: DocumentItem): Promise<boolean> => {
+    const stampedDoc: DocumentItem = {
+      ...doc,
+      updated_at: doc.updated_at || new Date().toISOString(),
+    };
+    const next = [stampedDoc, ...documentsRef.current.filter(d => d.id !== stampedDoc.id)];
+    documentsRef.current = next;
+    setDocuments(next);
+    safeLocalSet('saniplaner_documents', next);
+    activeDocumentWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.DOCUMENTS, 'documents', next);
+      addAuditLog('DEPOT_DOCUMENT', 'DOCUMENTATION', stampedDoc.file_name);
+      broadcastSync('DOCUMENTS_UPDATED');
+    } finally {
+      activeDocumentWritesRef.current = Math.max(0, activeDocumentWritesRef.current - 1);
+    }
+    return ok;
+  };
+
+  const updateDocument = async (doc: DocumentItem): Promise<boolean> => {
+    const stampedDoc: DocumentItem = {
+      ...doc,
+      updated_at: new Date().toISOString(),
+    };
+    const exists = documentsRef.current.some(d => d.id === stampedDoc.id);
+    const next = exists
+      ? documentsRef.current.map(d => (d.id === stampedDoc.id ? stampedDoc : d))
+      : [stampedDoc, ...documentsRef.current];
+    documentsRef.current = next;
+    setDocuments(next);
+    safeLocalSet('saniplaner_documents', next);
+    activeDocumentWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.DOCUMENTS, 'documents', next);
+      addAuditLog('MISE_A_JOUR_DOCUMENT', 'DOCUMENTATION', stampedDoc.file_name);
+      broadcastSync('DOCUMENTS_UPDATED');
+    } finally {
+      activeDocumentWritesRef.current = Math.max(0, activeDocumentWritesRef.current - 1);
+    }
+    return ok;
+  };
+
+  const deleteDocument = async (id: string): Promise<boolean> => {
+    const target = documentsRef.current.find(d => d.id === id);
+    const next = documentsRef.current.filter(d => d.id !== id);
+    documentsRef.current = next;
+    setDocuments(next);
+    safeLocalSet('saniplaner_documents', next);
+    activeDocumentWritesRef.current += 1;
+    let ok = true;
+    try {
+      await addCloudTombstones('documents', [id]);
+      if (target) {
+        await deleteDocumentStorage(target);
+      }
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.DOCUMENTS, 'documents', next, {
+        deletedId: id,
+        isDeleteAction: true,
+      });
+      addAuditLog('SUPPRESSION_DOCUMENT', 'DOCUMENTATION', target?.file_name || id);
+      broadcastSync('DOCUMENTS_UPDATED');
+    } finally {
+      activeDocumentWritesRef.current = Math.max(0, activeDocumentWritesRef.current - 1);
+    }
+    return ok;
   };
 
   const addGalleryItem = (item: GalleryItem) => {
@@ -3552,6 +3634,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateDeliverableStatus,
       documents,
       addDocument,
+      updateDocument,
+      deleteDocument,
       galleryItems,
       addGalleryItem,
       updateGalleryItem,

@@ -565,16 +565,37 @@ export interface Deliverable {
   comments?: string;
 }
 
+export type DocumentFileType =
+  | 'PDF'
+  | 'EXCEL'
+  | 'WORD'
+  | 'POWERPOINT'
+  | 'IMAGE'
+  | 'VIDEO'
+  | 'AUDIO'
+  | 'ARCHIVE'
+  | 'TEXT'
+  | 'AUTRE';
+
 export interface DocumentItem {
   id: string;
   title: string;
   file_name: string;
-  file_type: 'PDF' | 'EXCEL' | 'WORD' | 'IMAGE';
+  file_type: DocumentFileType;
+  mime_type?: string;
   file_size_kb: number;
+  original_size_kb?: number;
+  is_compressed?: boolean;
+  storage_mode?: 'chunks' | 'storage' | 'inline' | 'metadata_only';
+  chunk_ids?: string[];
+  file_url?: string;
+  description?: string;
   milestone: MilestoneType;
   department?: string;
   uploaded_by: string;
+  uploaded_by_id?: string;
   upload_date: string;
+  updated_at?: string;
   category: 'PREUVE_VERIFICATION' | 'RAPPORT_MISSION' | 'LISTE_PRESENCE' | 'FICHIER_QAT' | 'FICHE_POA' | 'AUTRE';
 }
 

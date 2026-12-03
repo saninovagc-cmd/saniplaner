@@ -822,7 +822,8 @@ export async function saveModuleToCloud<T>(
       const needsTombstones =
         key === CLOUD_MODULE_KEYS.MEETINGS ||
         key === CLOUD_MODULE_KEYS.BUDGET ||
-        key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS;
+        key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS ||
+        key === CLOUD_MODULE_KEYS.DOCUMENTS;
       const idsToRead = needsTombstones ? [key, CLOUD_MODULE_KEYS.TOMBSTONES] : [key];
 
       // 1. Lire uniquement le slot live (et tombstones si nécessaire) — n'interroge le slot backup 8888 qu'en secours
@@ -1031,6 +1032,13 @@ export async function saveModuleToCloud<T>(
         finalData = (finalData as any[]).filter((r: any) => r && r.id && !tombstones.has(r.id)) as T;
       }
 
+      // Documentation & GED : appliquer les suppressions partagées (tombstones)
+      if (key === CLOUD_MODULE_KEYS.DOCUMENTS && Array.isArray(finalData)) {
+        const tombstones = await getTombstoneSet('documents');
+        if (deletedId) tombstones.add(deletedId);
+        finalData = (finalData as any[]).filter((d: any) => d && d.id && !tombstones.has(d.id)) as T;
+      }
+
       // Sauvegarde assainie et dédupliquée pour MISSIONS et DELIVERABLES (exclut les mocks tests)
       if (key === CLOUD_MODULE_KEYS.MISSIONS && Array.isArray(finalData)) {
         finalData = deduplicateMissionPayloads(filterOutMockMissions(finalData as any[])) as T;
@@ -1075,7 +1083,8 @@ export async function saveModuleToCloud<T>(
         (finalData && (!Array.isArray(finalData) || finalData.length > 0)) ||
         ((key === CLOUD_MODULE_KEYS.MEETINGS ||
           key === CLOUD_MODULE_KEYS.BUDGET ||
-          key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS) &&
+          key === CLOUD_MODULE_KEYS.MONTHLY_REPORTS ||
+          key === CLOUD_MODULE_KEYS.DOCUMENTS) &&
           options?.isDeleteAction);
       if (shouldSyncBackup) {
         try {
@@ -1152,7 +1161,8 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
     if (
       storeIdSet.has(CLOUD_MODULE_KEYS.MEETINGS) ||
       storeIdSet.has(CLOUD_MODULE_KEYS.BUDGET) ||
-      storeIdSet.has(CLOUD_MODULE_KEYS.MONTHLY_REPORTS)
+      storeIdSet.has(CLOUD_MODULE_KEYS.MONTHLY_REPORTS) ||
+      storeIdSet.has(CLOUD_MODULE_KEYS.DOCUMENTS)
     ) {
       storeIdSet.add(CLOUD_MODULE_KEYS.TOMBSTONES);
     }
@@ -1233,6 +1243,10 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
     if (tomb && Array.isArray(tomb.timesheets) && Array.isArray(map[CLOUD_MODULE_KEYS.TIMESHEETS])) {
       const deadTimesheets = new Set<string>(tomb.timesheets);
       map[CLOUD_MODULE_KEYS.TIMESHEETS] = map[CLOUD_MODULE_KEYS.TIMESHEETS].filter((t: any) => t && !deadTimesheets.has(t.id));
+    }
+    if (tomb && Array.isArray(tomb.documents) && Array.isArray(map[CLOUD_MODULE_KEYS.DOCUMENTS])) {
+      const deadDocs = new Set<string>(tomb.documents);
+      map[CLOUD_MODULE_KEYS.DOCUMENTS] = map[CLOUD_MODULE_KEYS.DOCUMENTS].filter((d: any) => d && !deadDocs.has(d.id));
     }
     // Auto-récupération par module : uniquement pour les modules critiques inclus dans cette requête
     const criticalKeys = [
