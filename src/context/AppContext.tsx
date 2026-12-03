@@ -14,6 +14,7 @@ import {
   Training, 
   Deliverable, 
   DocumentItem, 
+  PeriodicReportRecord,
   AuditLogItem,
   DeliverableStatus,
   MissionStatus,
@@ -334,6 +335,10 @@ interface AppContextType {
   addDocument: (doc: DocumentItem) => Promise<boolean>;
   updateDocument: (doc: DocumentItem) => Promise<boolean>;
   deleteDocument: (id: string) => Promise<boolean>;
+  periodicReports: PeriodicReportRecord[];
+  addPeriodicReport: (report: PeriodicReportRecord) => Promise<boolean>;
+  updatePeriodicReport: (report: PeriodicReportRecord) => Promise<boolean>;
+  deletePeriodicReport: (id: string) => Promise<boolean>;
   galleryItems: GalleryItem[];
   addGalleryItem: (item: GalleryItem) => void;
   updateGalleryItem: (item: GalleryItem) => void;
@@ -818,6 +823,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     documentsRef.current = documents;
   }, [documents]);
+
+  const [periodicReports, setPeriodicReports] = useState<PeriodicReportRecord[]>(() => {
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('saniplaner_periodic_reports');
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) return parsed;
+        } catch { /* ignore */ }
+      }
+    }
+    return [];
+  });
+  const periodicReportsRef = useRef<PeriodicReportRecord[]>(periodicReports);
+  const activePeriodicReportWritesRef = useRef(0);
+  useEffect(() => {
+    periodicReportsRef.current = periodicReports;
+  }, [periodicReports]);
   const [galleryItems, setGalleryItems] = useState<GalleryItem[]>(() => {
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('saniplaner_gallery');
@@ -1609,6 +1632,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             documentsRef.current = list;
             setDocuments(list);
             try { localStorage.setItem('saniplaner_documents', JSON.stringify(list)); } catch {}
+          }
+
+          if (shouldApply(CLOUD_MODULE_KEYS.PERIODIC_REPORTS) && cloudStore[CLOUD_MODULE_KEYS.PERIODIC_REPORTS] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.PERIODIC_REPORTS]) && activePeriodicReportWritesRef.current === 0) {
+            const list = cloudStore[CLOUD_MODULE_KEYS.PERIODIC_REPORTS];
+            periodicReportsRef.current = list;
+            setPeriodicReports(list);
+            try { localStorage.setItem('saniplaner_periodic_reports', JSON.stringify(list)); } catch {}
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.GALERIE) && cloudStore[CLOUD_MODULE_KEYS.GALERIE] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.GALERIE])) {
@@ -3200,6 +3230,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return ok;
   };
 
+  const addPeriodicReport = async (report: PeriodicReportRecord): Promise<boolean> => {
+    const stamped: PeriodicReportRecord = {
+      ...report,
+      updated_at: report.updated_at || new Date().toISOString(),
+    };
+    const next = [stamped, ...periodicReportsRef.current.filter(r => r.id !== stamped.id)];
+    periodicReportsRef.current = next;
+    setPeriodicReports(next);
+    safeLocalSet('saniplaner_periodic_reports', next);
+    activePeriodicReportWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.PERIODIC_REPORTS, 'periodic_reports', next);
+      addAuditLog('DEPOT_RAPPORT_PERIODIQUE', 'RAPPORTS', `${stamped.periodicity} - ${stamped.period_label} (${stamped.title})`);
+      broadcastSync('PERIODIC_REPORTS_UPDATED');
+    } finally {
+      activePeriodicReportWritesRef.current = Math.max(0, activePeriodicReportWritesRef.current - 1);
+    }
+    return ok;
+  };
+
+  const updatePeriodicReport = async (report: PeriodicReportRecord): Promise<boolean> => {
+    const stamped: PeriodicReportRecord = {
+      ...report,
+      updated_at: new Date().toISOString(),
+    };
+    const exists = periodicReportsRef.current.some(r => r.id === stamped.id);
+    const next = exists
+      ? periodicReportsRef.current.map(r => (r.id === stamped.id ? stamped : r))
+      : [stamped, ...periodicReportsRef.current];
+    periodicReportsRef.current = next;
+    setPeriodicReports(next);
+    safeLocalSet('saniplaner_periodic_reports', next);
+    activePeriodicReportWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.PERIODIC_REPORTS, 'periodic_reports', next);
+      addAuditLog('MISE_A_JOUR_RAPPORT_PERIODIQUE', 'RAPPORTS', `${stamped.periodicity} - ${stamped.period_label} (${stamped.title})`);
+      broadcastSync('PERIODIC_REPORTS_UPDATED');
+    } finally {
+      activePeriodicReportWritesRef.current = Math.max(0, activePeriodicReportWritesRef.current - 1);
+    }
+    return ok;
+  };
+
+  const deletePeriodicReport = async (id: string): Promise<boolean> => {
+    const target = periodicReportsRef.current.find(r => r.id === id);
+    const next = periodicReportsRef.current.filter(r => r.id !== id);
+    periodicReportsRef.current = next;
+    setPeriodicReports(next);
+    safeLocalSet('saniplaner_periodic_reports', next);
+    activePeriodicReportWritesRef.current += 1;
+    let ok = true;
+    try {
+      await addCloudTombstones('periodic_reports', [id]);
+      if (target) {
+        if (target.main_report) {
+          await deleteDocumentStorage(target.main_report);
+        }
+        for (const att of target.attachments || []) {
+          await deleteDocumentStorage(att);
+        }
+      }
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.PERIODIC_REPORTS, 'periodic_reports', next, {
+        deletedId: id,
+        isDeleteAction: true,
+      });
+      addAuditLog('SUPPRESSION_RAPPORT_PERIODIQUE', 'RAPPORTS', target?.title || id);
+      broadcastSync('PERIODIC_REPORTS_UPDATED');
+    } finally {
+      activePeriodicReportWritesRef.current = Math.max(0, activePeriodicReportWritesRef.current - 1);
+    }
+    return ok;
+  };
+
   const addGalleryItem = (item: GalleryItem) => {
     const nextList = [item, ...galleryItemsRef.current.filter(g => g.id !== item.id)];
     galleryItemsRef.current = nextList;
@@ -3636,6 +3741,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addDocument,
       updateDocument,
       deleteDocument,
+      periodicReports,
+      addPeriodicReport,
+      updatePeriodicReport,
+      deletePeriodicReport,
       galleryItems,
       addGalleryItem,
       updateGalleryItem,

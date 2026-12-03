@@ -599,6 +599,41 @@ export interface DocumentItem {
   category: 'PREUVE_VERIFICATION' | 'RAPPORT_MISSION' | 'LISTE_PRESENCE' | 'FICHIER_QAT' | 'FICHE_POA' | 'AUTRE';
 }
 
+export type PeriodicReportPeriodicity = 'MENSUEL' | 'TRIMESTRIEL' | 'SEMESTRIEL' | 'ANNUEL';
+
+export interface PeriodicReportFileAttachment {
+  id: string;
+  label?: string;
+  file_name: string;
+  file_type: DocumentFileType;
+  mime_type?: string;
+  file_size_kb: number;
+  original_size_kb?: number;
+  is_compressed?: boolean;
+  storage_mode?: 'chunks' | 'storage' | 'inline';
+  chunk_ids?: string[];
+  file_url?: string;
+  uploaded_at: string;
+}
+
+export interface PeriodicReportRecord {
+  id: string;
+  periodicity: PeriodicReportPeriodicity;
+  fiscal_year: string;
+  period_key: string;
+  period_label: string;
+  milestone: MilestoneType;
+  title: string;
+  summary?: string;
+  status: 'BROUILLON' | 'SOUMIS' | 'VALIDE';
+  main_report: PeriodicReportFileAttachment;
+  attachments: PeriodicReportFileAttachment[];
+  uploaded_by: string;
+  uploaded_by_id?: string;
+  upload_date: string;
+  updated_at?: string;
+}
+
 export interface AuditLogItem {
   id: string;
   user_name: string;

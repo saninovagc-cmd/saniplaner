@@ -337,11 +337,21 @@ export async function uploadOptimizedDocument(
   };
 }
 
+export interface StoredFileDescriptor {
+  id: string;
+  file_name: string;
+  file_type: DocumentFileType;
+  mime_type?: string;
+  is_compressed?: boolean;
+  chunk_ids?: string[];
+  file_url?: string;
+}
+
 /**
  * Télécharge et réassemble à la demande le contenu binaire d'un document (avec décompression transparente).
  */
 export async function fetchDocumentBlob(
-  doc: DocumentItem,
+  doc: StoredFileDescriptor,
   onProgress?: (percent: number) => void
 ): Promise<Blob | null> {
   if (sessionBlobCache.has(doc.id)) {
@@ -424,7 +434,7 @@ export async function fetchDocumentBlob(
 /**
  * Supprime définitivement tous les blocs stockés sur le serveur pour un document donné.
  */
-export async function deleteDocumentStorage(doc: DocumentItem): Promise<void> {
+export async function deleteDocumentStorage(doc: Pick<StoredFileDescriptor, 'id' | 'chunk_ids'>): Promise<void> {
   sessionBlobCache.delete(doc.id);
   if (!isSupabaseConfigured) return;
   if (doc.chunk_ids && doc.chunk_ids.length > 0) {
