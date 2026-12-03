@@ -1102,6 +1102,47 @@ export default function B13Page() {
                               </button>
                             </div>
                           )}
+
+                          {item.category !== 'GTT_MEETING' && (() => {
+                            const codeMatch = (item.title || '').match(/\b(B(?:09|13)\.\d+)\b/i);
+                            if (!codeMatch) return null;
+                            const code = codeMatch[1].toUpperCase();
+                            const linkedSessions = (meetings || []).filter(
+                              m => m && (m.work_plan_code || '').toUpperCase() === code
+                            );
+                            if (linkedSessions.length === 0) return null;
+                            const reportsCount = linkedSessions.filter(
+                              m => Boolean(m.report_attachment_name || m.pv_attachment_name || m.summary_report)
+                            ).length;
+                            const photosCount = linkedSessions.reduce(
+                              (sum, m) => sum + ((m.photos || []).length),
+                              0
+                            );
+                            return (
+                              <div className="mt-2.5 p-2.5 bg-teal-50/80 rounded-lg border border-teal-200 space-y-1.5">
+                                <div className="flex items-center justify-between text-[11px] font-bold text-teal-900">
+                                  <span>📅 {linkedSessions.length} Séance / Atelier lié ({code})</span>
+                                  <span className="text-[10px] bg-teal-100 text-teal-900 px-1.5 py-0.2 rounded font-mono font-bold border border-teal-200">
+                                    {reportsCount} PV &bull; {photosCount} photo{photosCount > 1 ? 's' : ''}
+                                  </span>
+                                </div>
+                                <div className="space-y-0.5 text-[10px] text-teal-800">
+                                  {linkedSessions.slice(0, 2).map(s => (
+                                    <div key={s.id} className="truncate">
+                                      &bull; <strong>{s.session_date}</strong> : {s.title}
+                                    </div>
+                                  ))}
+                                </div>
+                                <Link
+                                  href="/seances"
+                                  className="w-full mt-1 px-2.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs"
+                                >
+                                  <span>Consulter rapport &amp; photos</span>
+                                  <span>→</span>
+                                </Link>
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <div className="mt-4 pt-3 border-t border-slate-100 space-y-2.5">

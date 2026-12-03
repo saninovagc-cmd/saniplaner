@@ -101,7 +101,18 @@ const STATUS_LABELS: Record<MeetingStatus, { label: string; badge: string }> = {
 };
 
 export default function SeancesPage() {
-  const { meetings, addMeeting, updateMeeting, deleteMeeting, activities, users, currentUser } = useApp();
+  const {
+    meetings,
+    addMeeting,
+    updateMeeting,
+    deleteMeeting,
+    activities,
+    updateActivity,
+    b13Items,
+    updateB13Item,
+    users,
+    currentUser,
+  } = useApp();
   const isPartner = isReadOnlyRole(currentUser);
 
   // Navigation tab (Default: 'LISTE' to display all meetings immediately)
@@ -127,6 +138,10 @@ export default function SeancesPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
+
+  // Synchronisation automatique de l'avancement vers le Work Plan et le Suivi B13
+  const [autoSyncProgress, setAutoSyncProgress] = useState<boolean>(true);
+  const [targetProgressPct, setTargetProgressPct] = useState<number>(50);
 
   // Form states
   const [formData, setFormData] = useState<Partial<MeetingSession>>({
@@ -235,11 +250,53 @@ export default function SeancesPage() {
     return { total, completedCount, plannedCount, gttCount, coordCount, presentielCount, enLigneCount, totalPhotos };
   }, [meetings]);
 
+  // Recherche exacte de l'activité Work Plan et des fiches Suivi B13 rattachées au code sélectionné
+  const findLinkedTargets = (wpCode?: string) => {
+    const cleanCode = (wpCode || '').trim();
+    if (!cleanCode) {
+      return { wpActivity: undefined, matchingB13: [] as typeof b13Items };
+    }
+    const wpActivity = (activities || []).find(a => a && a.code === cleanCode);
+    const escaped = cleanCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const codeRegex = new RegExp(`(^|[^A-Z0-9.])${escaped}(?![0-9.])`, 'i');
+    const matchingB13 = (b13Items || []).filter(item => item && codeRegex.test(item.title || ''));
+    return { wpActivity, matchingB13 };
+  };
+
+  const computeSuggestedProgress = (wpCode?: string, status?: MeetingStatus): number => {
+    const { wpActivity, matchingB13 } = findLinkedTargets(wpCode);
+    const currentMax = Math.max(
+      wpActivity?.progress_pct || 0,
+      ...matchingB13.map(i => i.progress_pct || 0)
+    );
+    if (status === 'EN_COURS') {
+      return Math.min(100, Math.max(currentMax, currentMax === 0 ? 25 : currentMax + 15));
+    }
+    // Statut TERMINEE : détection intelligente des activités en 2 phases/ateliers (ex: B13.1 Sud & Nord)
+    const isTwoPhase = matchingB13.some(i =>
+      /2 ateliers|phase sud.*phase nord|phase nord.*phase sud|semestre/i.test(`${i.title} ${i.notes || ''}`)
+    );
+    if (isTwoPhase) {
+      if (currentMax < 50) return 50;
+      return 100;
+    }
+    if (currentMax === 0) return 50;
+    return Math.min(100, Math.max(currentMax, currentMax + 25));
+  };
+
+  const linkedTargets = useMemo(
+    () => findLinkedTargets(formData.work_plan_code),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [formData.work_plan_code, activities, b13Items]
+  );
+
   // Open creation modal
   const handleOpenCreateModal = () => {
     const currentUserId = currentUser?.id || 'usr-dir';
     const currentUserName = currentUser?.full_name || 'Direction SaniNova';
     setEditingMeeting(null);
+    setAutoSyncProgress(true);
+    setTargetProgressPct(50);
     setFormData({
       title: '',
       meeting_type: 'GTT',
@@ -283,6 +340,8 @@ export default function SeancesPage() {
   // Open edit modal
   const handleOpenEditModal = (meet: MeetingSession) => {
     setEditingMeeting(meet);
+    setAutoSyncProgress(true);
+    setTargetProgressPct(computeSuggestedProgress(meet.work_plan_code, meet.status));
     setFormData({
       ...meet,
       organization_type: meet.organization_type || (meet.organizing_structure ? 'EXTERNAL' : 'INTERNAL'),
@@ -380,6 +439,70 @@ export default function SeancesPage() {
       setIsSaving(true);
       const ok = editingMeeting ? await updateMeeting(payload) : await addMeeting(payload);
 
+      // Synchronisation automatique de l'avancement vers le Work Plan et le Suivi B13
+      const syncedModules: string[] = [];
+      const shouldSyncProgress =
+        autoSyncProgress &&
+        Boolean(payload.work_plan_code) &&
+        (payload.status === 'TERMINEE' || payload.status === 'EN_COURS');
+
+      if (shouldSyncProgress) {
+        const clampedPct = Math.max(0, Math.min(100, Math.round(targetProgressPct)));
+        const { wpActivity, matchingB13 } = findLinkedTargets(payload.work_plan_code);
+        const proofRef =
+          payload.report_attachment_name ||
+          payload.pv_attachment_name ||
+          payload.attendance_sheet_name ||
+          `Séance : ${payload.title} (${payload.session_date})`;
+        const stamp = `${new Date().toLocaleDateString('fr-FR')} par ${currentUser?.full_name || 'Équipe SaniNova'}`;
+
+        if (wpActivity) {
+          const nextWpStatus =
+            clampedPct >= 100
+              ? 'TERMINEE'
+              : clampedPct > 0
+              ? 'EN_COURS'
+              : wpActivity.status;
+          updateActivity({
+            ...wpActivity,
+            progress_pct: clampedPct,
+            status: nextWpStatus,
+          });
+          syncedModules.push(`Work Plan [${wpActivity.code}]`);
+        }
+
+        if (matchingB13.length > 0) {
+          matchingB13.forEach((b13Item) => {
+            const nextB13Status =
+              b13Item.status === 'VALIDE'
+                ? 'VALIDE'
+                : clampedPct >= 100
+                ? 'TRANSMIS'
+                : clampedPct > 0
+                ? 'EN_COURS'
+                : b13Item.status;
+            const sessionNote = `[${payload.session_date}] ${payload.title}`;
+            const existingNotes = (b13Item.notes || '').trim();
+            const mergedNotes = existingNotes.includes(payload.title)
+              ? existingNotes
+              : existingNotes
+              ? `${existingNotes}\n• ${sessionNote}`
+              : sessionNote;
+
+            updateB13Item({
+              ...b13Item,
+              progress_pct: clampedPct,
+              status: nextB13Status,
+              verification_evidence_url: proofRef || b13Item.verification_evidence_url,
+              notes: mergedNotes,
+              last_updated_at: stamp,
+              last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
+            });
+          });
+          syncedModules.push('Suivi B13');
+        }
+      }
+
       // S'assurer que l'utilisateur voit immédiatement la séance enregistrée
       if (activeTab === 'PHOTOS') {
         setActiveTab('LISTE');
@@ -387,9 +510,13 @@ export default function SeancesPage() {
 
       setFormModalOpen(false);
       if (ok) {
+        const progressSuffix =
+          syncedModules.length > 0
+            ? ` Avancement mis à jour automatiquement à ${Math.max(0, Math.min(100, Math.round(targetProgressPct)))}% (${syncedModules.join(' & ')}).`
+            : '';
         setSyncFeedback({
           type: 'success',
-          text: 'Séance enregistrée et synchronisée en temps réel pour tous les utilisateurs.',
+          text: `Séance enregistrée et synchronisée en temps réel pour tous les utilisateurs.${progressSuffix}`,
         });
         setTimeout(() => {
           setSyncFeedback(prev => (prev?.type === 'success' ? null : prev));
@@ -1790,7 +1917,13 @@ export default function SeancesPage() {
                       <label className="block font-semibold text-slate-700 mb-1">Activité liée du Work Plan</label>
                       <select
                         value={formData.work_plan_code || ''}
-                        onChange={(e) => setFormData({ ...formData, work_plan_code: e.target.value })}
+                        onChange={(e) => {
+                          const nextCode = e.target.value;
+                          setFormData({ ...formData, work_plan_code: nextCode });
+                          if (nextCode) {
+                            setTargetProgressPct(computeSuggestedProgress(nextCode, formData.status));
+                          }
+                        }}
                         className="w-full text-xs border border-slate-300 rounded p-2 outline-none focus:border-teal-700 font-medium bg-white"
                       >
                         <option value="">-- Activité liée (Optionnel) --</option>
@@ -1808,7 +1941,13 @@ export default function SeancesPage() {
                       <label className="block font-semibold text-slate-700 mb-1">Statut de la séance *</label>
                       <select
                         value={formData.status}
-                        onChange={(e) => setFormData({ ...formData, status: e.target.value as MeetingStatus })}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as MeetingStatus;
+                          setFormData({ ...formData, status: nextStatus });
+                          if (formData.work_plan_code && (nextStatus === 'TERMINEE' || nextStatus === 'EN_COURS')) {
+                            setTargetProgressPct(computeSuggestedProgress(formData.work_plan_code, nextStatus));
+                          }
+                        }}
                         className="w-full text-xs border border-slate-300 rounded p-2 outline-none focus:border-teal-700 font-semibold bg-white"
                       >
                         <option value="PLANIFIEE">Planifiée</option>
@@ -1819,6 +1958,75 @@ export default function SeancesPage() {
                       </select>
                     </div>
                   </div>
+
+                  {/* SYNCHRONISATION AUTOMATIQUE DE L'AVANCEMENT (WORK PLAN & SUIVI B13) */}
+                  {formData.work_plan_code && (formData.status === 'TERMINEE' || formData.status === 'EN_COURS') && (
+                    <div className="p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/70 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <label className="flex items-center space-x-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={autoSyncProgress}
+                            onChange={(e) => setAutoSyncProgress(e.target.checked)}
+                            className="rounded border-emerald-400 text-teal-800 focus:ring-teal-700 h-4 w-4"
+                          />
+                          <span className="font-bold text-emerald-950 text-xs">
+                            Mettre à jour automatiquement l&apos;avancement de l&apos;activité [{formData.work_plan_code}]
+                          </span>
+                        </label>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-emerald-800 border border-emerald-200 self-start sm:self-auto">
+                          Sync Work Plan{linkedTargets.matchingB13.length > 0 ? ' + Suivi B13' : ''}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-emerald-900/90">
+                        {linkedTargets.wpActivity && (
+                          <span className="px-2 py-0.5 rounded bg-white/90 border border-emerald-200">
+                            Work Plan <strong>{linkedTargets.wpActivity.code}</strong> : actuellement{' '}
+                            <strong className="font-mono">{linkedTargets.wpActivity.progress_pct}%</strong>
+                          </span>
+                        )}
+                        {linkedTargets.matchingB13.map((bItem) => (
+                          <span key={bItem.id} className="px-2 py-0.5 rounded bg-white/90 border border-emerald-200">
+                            Suivi B13 : actuellement <strong className="font-mono">{bItem.progress_pct}%</strong>
+                          </span>
+                        ))}
+                      </div>
+
+                      {autoSyncProgress && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1.5 border-t border-emerald-200/80">
+                          <div className="flex items-center space-x-2">
+                            <span className="text-[11px] font-bold text-emerald-950">Nouvel avancement :</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={targetProgressPct}
+                              onChange={(e) => setTargetProgressPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                              className="w-18 px-2 py-1 border border-emerald-300 rounded-lg bg-white text-xs font-mono font-bold text-teal-900 outline-none focus:border-teal-700"
+                            />
+                            <span className="text-xs font-bold text-emerald-900">%</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {[25, 50, 75, 100].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() => setTargetProgressPct(pct)}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-bold border transition cursor-pointer ${
+                                  targetProgressPct === pct
+                                    ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                                    : 'bg-white text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+                                }`}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* ORGANISATEUR : SÉANCE ORGANISÉE PAR NOUS VS PAR UNE AUTRE STRUCTURE */}
                   <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
