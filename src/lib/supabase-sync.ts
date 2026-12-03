@@ -169,11 +169,14 @@ export async function syncTimesheetToCloud(ts: MonthlyTimesheet): Promise<void> 
 // AUDIT LOG PERSISTENCE
 // ====================================================================
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function syncAuditLogToCloud(log: AuditLogItem, userId?: string): Promise<void> {
   if (!isSupabaseConfigured) return;
   try {
+    const mappedUuid = userId ? (USER_UUID_MAP[userId] || (UUID_REGEX.test(userId) ? userId : null)) : null;
     await supabase.from('audit_logs').insert({
-      user_id: userId || null,
+      user_id: mappedUuid,
       user_name: log.user_name,
       user_role: log.user_role,
       action: log.action,
@@ -573,6 +576,232 @@ export function filterOutMockMissions(missions: any[]): any[] {
   return missions.filter(m => m && m.id && !MOCK_MISSION_IDS.has(m.id));
 }
 
+/**
+ * Déduplique les pièces jointes Base64 (TDR et Ordres de Mission) répétées jusqu'à 3 fois
+ * dans un même objet FieldMission (tdr_file, person_orders, teams[].person_orders, iov_items).
+ * Réduit typiquement la taille du store Missions de ~60% sans aucune perte de fichier.
+ */
+export function deduplicateMissionPayloads(missions: any[]): any[] {
+  if (!Array.isArray(missions)) return [];
+  return missions.map(m => {
+    if (!m || typeof m !== 'object') return m;
+    const teams: any[] = Array.isArray(m.teams) ? m.teams : [];
+    const teamOrderIdsWithData = new Set<string>();
+    const teamOrderNamesWithData = new Set<string>();
+
+    teams.forEach(t => {
+      (t?.person_orders || []).forEach((po: any) => {
+        if (po?.data_url) {
+          if (po.id) teamOrderIdsWithData.add(po.id);
+          if (po.file_name) teamOrderNamesWithData.add(po.file_name);
+        }
+      });
+    });
+
+    // Conserver data_url dans teams[].person_orders ; alléger la copie redondante au niveau mission.person_orders
+    const cleanTopOrders = Array.isArray(m.person_orders)
+      ? m.person_orders.map((po: any) => {
+          if (po?.data_url && ((po.id && teamOrderIdsWithData.has(po.id)) || (po.file_name && teamOrderNamesWithData.has(po.file_name)))) {
+            const { data_url: _drop, ...rest } = po;
+            return rest;
+          }
+          return po;
+        })
+      : m.person_orders;
+
+    const allOrderIdsWithData = new Set<string>(teamOrderIdsWithData);
+    const allOrderNamesWithData = new Set<string>(teamOrderNamesWithData);
+    (cleanTopOrders || []).forEach((po: any) => {
+      if (po?.data_url) {
+        if (po.id) allOrderIdsWithData.add(po.id);
+        if (po.file_name) allOrderNamesWithData.add(po.file_name);
+      }
+    });
+
+    const hasCanonicalTdr = Boolean(m.tdr_file?.data_url);
+
+    // Alléger uniquement les copies redondantes iov-tdr* et iov-om-* dans iov_items
+    // (les rapports d'équipe iov-doc-* et photos iov-pho-* sont TOUJOURS préservés intacts)
+    const cleanIovItems = Array.isArray(m.iov_items)
+      ? m.iov_items.map((iov: any) => {
+          if (!iov || !iov.data_url) return iov;
+          const idStr = String(iov.id || '');
+          if ((idStr === 'iov-tdr' || idStr.startsWith('iov-tdr-')) && hasCanonicalTdr) {
+            const { data_url: _drop, ...rest } = iov;
+            return rest;
+          }
+          if (idStr.startsWith('iov-om-')) {
+            const omId = idStr.slice('iov-om-'.length);
+            if (allOrderIdsWithData.has(omId) || (iov.file_name && allOrderNamesWithData.has(iov.file_name))) {
+              const { data_url: _drop, ...rest } = iov;
+              return rest;
+            }
+          }
+          return iov;
+        })
+      : m.iov_items;
+
+    return {
+      ...m,
+      person_orders: cleanTopOrders,
+      iov_items: cleanIovItems,
+    };
+  });
+}
+
+/**
+ * Réhydrate en mémoire les data_url dédupliqués sur person_orders et iov_items (TDR/OM)
+ * afin que tous les boutons de consultation/téléchargement fonctionnent de façon transparente.
+ */
+export function hydrateMissionPayloads(missions: any[]): any[] {
+  if (!Array.isArray(missions)) return [];
+  return missions.map(m => {
+    if (!m || typeof m !== 'object') return m;
+    const orderDataById = new Map<string, string>();
+    const orderDataByName = new Map<string, string>();
+
+    const collectOrder = (po: any) => {
+      if (po?.data_url) {
+        if (po.id) orderDataById.set(po.id, po.data_url);
+        if (po.file_name) orderDataByName.set(po.file_name, po.data_url);
+      }
+    };
+    (m.teams || []).forEach((t: any) => (t?.person_orders || []).forEach(collectOrder));
+    (m.person_orders || []).forEach(collectOrder);
+
+    const hydratedTopOrders = Array.isArray(m.person_orders)
+      ? m.person_orders.map((po: any) => {
+          if (!po || po.data_url) return po;
+          const found = (po.id && orderDataById.get(po.id)) || (po.file_name && orderDataByName.get(po.file_name));
+          return found ? { ...po, data_url: found } : po;
+        })
+      : m.person_orders;
+
+    const tdrDataUrl: string | undefined = m.tdr_file?.data_url;
+    const hydratedIovItems = Array.isArray(m.iov_items)
+      ? m.iov_items.map((iov: any) => {
+          if (!iov || iov.data_url) return iov;
+          const idStr = String(iov.id || '');
+          if ((idStr === 'iov-tdr' || idStr.startsWith('iov-tdr-')) && tdrDataUrl) {
+            return { ...iov, data_url: tdrDataUrl };
+          }
+          if (idStr.startsWith('iov-om-')) {
+            const omId = idStr.slice('iov-om-'.length);
+            const found = orderDataById.get(omId) || (iov.file_name && orderDataByName.get(iov.file_name));
+            if (found) return { ...iov, data_url: found };
+          }
+          return iov;
+        })
+      : m.iov_items;
+
+    return {
+      ...m,
+      person_orders: hydratedTopOrders,
+      iov_items: hydratedIovItems,
+    };
+  });
+}
+
+/**
+ * Fusionne intelligemment une mission existante dans le cloud et une mise à jour entrante
+ * sans jamais écraser les rapports d'équipe ni les pièces jointes soumis par d'autres équipes.
+ */
+export function mergeMissionRecords(existing: any, incoming: any): any {
+  if (!existing) return incoming;
+  if (!incoming) return existing;
+
+  const exTeams: any[] = Array.isArray(existing.teams) ? existing.teams : [];
+  const inTeams: any[] = Array.isArray(incoming.teams) ? incoming.teams : [];
+
+  if (inTeams.length === 0 && exTeams.length === 0) {
+    return incoming;
+  }
+
+  const reportTime = (rep: any): number => {
+    if (!rep) return 0;
+    const raw = rep.updated_at || rep.report_date;
+    if (!raw) return 1;
+    const t = Date.parse(raw);
+    return isNaN(t) ? 1 : t;
+  };
+
+  const hasContent = (rep: any): boolean =>
+    Boolean(rep && (rep.report_status && rep.report_status !== 'NON_REMPLI' || (rep.mission_report_summary || '').trim().length > 0));
+
+  const preservedExistingTeamIds = new Set<string>();
+  const exTeamById = new Map<string, any>();
+  exTeams.forEach(t => { if (t?.id) exTeamById.set(t.id, t); });
+
+  const mergedTeams = (inTeams.length > 0 ? inTeams : exTeams).map(inT => {
+    const exT = exTeamById.get(inT.id);
+    if (!exT) return inT;
+
+    const exRep = exT.report;
+    const inRep = inT.report;
+    const exHas = hasContent(exRep);
+    const inHas = hasContent(inRep);
+
+    let chosenReport = inRep;
+    if (exHas && !inHas) {
+      // L'équipe a déjà un rapport dans le cloud que le poste entrant n'avait pas encore chargé
+      chosenReport = exRep;
+      preservedExistingTeamIds.add(inT.id);
+    } else if (exHas && inHas) {
+      if (reportTime(exRep) > reportTime(inRep)) {
+        chosenReport = exRep;
+        preservedExistingTeamIds.add(inT.id);
+      }
+    }
+
+    return {
+      ...inT,
+      report: chosenReport,
+    };
+  });
+
+  // Fusion des iov_items : préserver les documents/photos des équipes dont le rapport a été conservé depuis le cloud
+  const mergedIovMap = new Map<string, any>();
+  (incoming.iov_items || []).forEach((item: any) => {
+    if (item?.id) mergedIovMap.set(item.id, item);
+  });
+  (existing.iov_items || []).forEach((item: any) => {
+    if (!item?.id || mergedIovMap.has(item.id)) return;
+    if (item.team_id && preservedExistingTeamIds.has(item.team_id)) {
+      mergedIovMap.set(item.id, item);
+    }
+  });
+  const mergedIovs = Array.from(mergedIovMap.values());
+
+  // Recalcul cohérent du statut global des rapports d'équipes
+  const statuses = mergedTeams.map(t => t?.report?.report_status || 'NON_REMPLI');
+  const doneCount = statuses.filter(s => s === 'SOUMIS' || s === 'VALIDE').length;
+  const draftCount = statuses.filter(s => s === 'BROUILLON').length;
+  const overallReportStatus =
+    mergedTeams.length > 0 && statuses.every(s => s === 'VALIDE')
+      ? 'VALIDE'
+      : mergedTeams.length > 0 && doneCount === mergedTeams.length
+      ? 'SOUMIS'
+      : doneCount > 0 || draftCount > 0
+      ? 'BROUILLON'
+      : (incoming.report_status || existing.report_status || 'NON_REMPLI');
+
+  const photosCount = mergedIovs.filter((i: any) => i?.type === 'PHOTO').length;
+
+  return {
+    ...incoming,
+    teams: mergedTeams,
+    iov_items: mergedIovs,
+    photos_count: photosCount,
+    report_status: overallReportStatus,
+    status:
+      overallReportStatus === 'VALIDE'
+        ? 'CLOTUREE'
+        : overallReportStatus === 'SOUMIS'
+        ? 'REALISEE'
+        : incoming.status,
+  };
+}
+
 export function filterOutMockDeliverables(deliverables: any[]): any[] {
   if (!Array.isArray(deliverables)) return [];
   return deliverables.filter(d => d && d.id && !MOCK_DELIVERABLE_IDS.has(d.id));
@@ -752,6 +981,10 @@ export async function saveModuleToCloud<T>(
                   // Séances & Budget : la version la plus récente (updated_at) gagne — un poste en retard ne peut plus écraser une saisie récente
                   const current = itemMap.get(item.id);
                   if (!current || itemTimestamp(item) >= itemTimestamp(current)) itemMap.set(item.id, item);
+                } else if (key === CLOUD_MODULE_KEYS.MISSIONS) {
+                  // Missions multi-équipes : fusionner par équipe afin qu'une équipe n'écrase jamais le rapport d'une autre
+                  const current = itemMap.get(item.id);
+                  itemMap.set(item.id, current ? mergeMissionRecords(current, item) : item);
                 } else {
                   // L'élément entrant le plus récent prend le dessus
                   itemMap.set(item.id, item);
@@ -798,9 +1031,9 @@ export async function saveModuleToCloud<T>(
         finalData = (finalData as any[]).filter((r: any) => r && r.id && !tombstones.has(r.id)) as T;
       }
 
-      // Sauvegarde assainie pour MISSIONS et DELIVERABLES (exclut les mocks tests)
+      // Sauvegarde assainie et dédupliquée pour MISSIONS et DELIVERABLES (exclut les mocks tests)
       if (key === CLOUD_MODULE_KEYS.MISSIONS && Array.isArray(finalData)) {
-        finalData = filterOutMockMissions(finalData as any[]) as T;
+        finalData = deduplicateMissionPayloads(filterOutMockMissions(finalData as any[])) as T;
       }
       if (key === CLOUD_MODULE_KEYS.DELIVERABLES && Array.isArray(finalData)) {
         finalData = filterOutMockDeliverables(finalData as any[]) as T;
@@ -972,7 +1205,7 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
               submissions: filterOutFictitiousSubmissions(parsed.submissions),
             };
           } else if (row.id === CLOUD_MODULE_KEYS.MISSIONS && Array.isArray(parsed)) {
-            map[row.id] = filterOutMockMissions(parsed);
+            map[row.id] = hydrateMissionPayloads(filterOutMockMissions(parsed));
           } else if (row.id === CLOUD_MODULE_KEYS.DELIVERABLES && Array.isArray(parsed)) {
             map[row.id] = filterOutMockDeliverables(parsed);
           } else if (row.id === CLOUD_MODULE_KEYS.MEETINGS && Array.isArray(parsed)) {
@@ -1021,7 +1254,7 @@ export async function fetchCloudModulesWithMeta(keys: string[]): Promise<CloudMo
                 if (Array.isArray(bParsed) && bParsed.length > 0) {
                   const liveId = bRow.id.replace('8888', '9999');
                   map[liveId] = bRow.id.endsWith('0006')
-                    ? filterOutMockMissions(bParsed)
+                    ? hydrateMissionPayloads(filterOutMockMissions(bParsed))
                     : bParsed;
                   if (bRow.updated_at && !timestamps[liveId]) {
                     timestamps[liveId] = bRow.updated_at;

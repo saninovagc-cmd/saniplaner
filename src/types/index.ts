@@ -405,6 +405,7 @@ export interface MissionTeamReport {
   report_author_id?: string;
   report_author_name?: string;
   report_date?: string;
+  updated_at?: string;
 }
 
 export interface MissionTeam {

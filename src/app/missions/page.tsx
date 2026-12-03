@@ -111,6 +111,9 @@ export default function MissionsPage() {
   const [editingReportMissionId, setEditingReportMissionId] = useState<string | null>(null);
   const [editingReportTeamId, setEditingReportTeamId] = useState<string | null>(null);
   const [reportDocCategory, setReportDocCategory] = useState<MissionIOVItem['category']>('RAPPORT_SIGNE');
+  const [isSavingReport, setIsSavingReport] = useState(false);
+  const [reportSaveError, setReportSaveError] = useState<string | null>(null);
+  const [reportSaveNotice, setReportSaveNotice] = useState<string | null>(null);
 
   const [iovModalOpen, setIovModalOpen] = useState(false);
   const [targetIovMissionId, setTargetIovMissionId] = useState<string | null>(null);
@@ -676,15 +679,23 @@ export default function MissionsPage() {
     if (!m || isPartner) return false;
     if (currentUser?.role === 'direction') return true;
     if (m.lead_expert_id === currentUser?.id || m.author_id === currentUser?.id) return true;
-    return Boolean(team && team.lead_expert_id === currentUser?.id);
+    if (!team) return false;
+    return (
+      team.lead_expert_id === currentUser?.id ||
+      Boolean(currentUser?.id && (team.companion_expert_ids || []).includes(currentUser.id))
+    );
   };
 
-  // Check if current user can edit a mission report (including any team lead)
+  // Check if current user can edit a mission report (including any team lead or team member)
   const canEditMissionReport = (m: FieldMission | null) => {
     if (!m || isPartner) return false;
     if (currentUser?.role === 'direction') return true;
     if (m.lead_expert_id === currentUser?.id || m.author_id === currentUser?.id) return true;
-    return (m.teams || []).some(t => t.lead_expert_id === currentUser?.id);
+    return (m.teams || []).some(
+      t =>
+        t.lead_expert_id === currentUser?.id ||
+        Boolean(currentUser?.id && (t.companion_expert_ids || []).includes(currentUser.id))
+    );
   };
 
   // Filtered missions for Tab 1 (Planification)
@@ -995,7 +1006,7 @@ export default function MissionsPage() {
 
     const rawStatus = team ? (tr?.report_status || (useSingleTeamLegacy ? m.report_status : undefined)) : m.report_status;
     const initialStatus: 'BROUILLON' | 'SOUMIS' | 'VALIDE' =
-      rawStatus === 'VALIDE' || rawStatus === 'SOUMIS' || rawStatus === 'BROUILLON' ? rawStatus : 'BROUILLON';
+      rawStatus === 'VALIDE' || rawStatus === 'SOUMIS' || rawStatus === 'BROUILLON' ? rawStatus : 'SOUMIS';
 
     const allIovs = m.iov_items || [];
     const belongsToTeam = (i: MissionIOVItem) => {
@@ -1051,6 +1062,7 @@ export default function MissionsPage() {
     setNewRecText('');
     setNewRecEntity('');
     setNewRecDeadline('');
+    setReportSaveError(null);
     setReportModalOpen(true);
   };
 
@@ -1143,7 +1155,7 @@ export default function MissionsPage() {
         if (!rawUrl) return;
         const img = new Image();
         img.onload = () => {
-          const maxDim = 1200;
+          const maxDim = 1024;
           let { width, height } = img;
           if (width > maxDim || height > maxDim) {
             if (width >= height) {
@@ -1163,7 +1175,7 @@ export default function MissionsPage() {
             return;
           }
           ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', 0.78);
+          const compressed = canvas.toDataURL('image/jpeg', 0.70);
           const approxKb = Math.max(1, Math.round(((compressed.length * 3) / 4) / 1024));
           pushPhoto(compressed, approxKb);
         };
@@ -1216,12 +1228,23 @@ export default function MissionsPage() {
     }));
   };
 
-  const handleSaveReport = (e: React.FormEvent) => {
+  const handleSaveReport = async (e: React.FormEvent, statusOverride?: 'BROUILLON' | 'SOUMIS' | 'VALIDE') => {
     e.preventDefault();
+    if (isSavingReport) return;
     const activeTarget = missions.find(m => m.id === editingReportMissionId);
     if (!activeTarget) return;
 
-    const todayStr = new Date().toISOString().substring(0, 10);
+    const effectiveStatus = statusOverride || reportForm.report_status;
+    if (!reportForm.mission_report_summary.trim()) {
+      setReportSaveError('Veuillez renseigner la synthèse exécutive du rapport avant d’enregistrer.');
+      return;
+    }
+
+    setReportSaveError(null);
+    setIsSavingReport(true);
+
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.substring(0, 10);
     const authorId = currentUser?.id || 'usr-dir';
     const authorName = currentUser?.full_name || 'Direction';
     const teams = activeTarget.teams || [];
@@ -1252,7 +1275,7 @@ export default function MissionsPage() {
 
     if (activeTeam && teams.length > 0) {
       const teamReportPayload: MissionTeamReport = {
-        report_status: reportForm.report_status,
+        report_status: effectiveStatus,
         mission_report_summary: reportForm.mission_report_summary,
         methodology: reportForm.methodology,
         key_findings: reportForm.key_findings,
@@ -1263,6 +1286,7 @@ export default function MissionsPage() {
         report_author_id: authorId,
         report_author_name: authorName,
         report_date: todayStr,
+        updated_at: nowIso,
       };
 
       const updatedTeams = teams.map(t => (t.id === activeTeam.id ? { ...t, report: teamReportPayload } : t));
@@ -1340,7 +1364,7 @@ export default function MissionsPage() {
         key_findings: reportForm.key_findings,
         difficulties_encountered: reportForm.difficulties_encountered,
         next_steps: reportForm.next_steps,
-        report_status: reportForm.report_status,
+        report_status: effectiveStatus,
         report_author_id: authorId,
         report_author_name: authorName,
         report_date: todayStr,
@@ -1349,16 +1373,37 @@ export default function MissionsPage() {
         iov_items: updatedIovs,
         photos_count: newPhotosCount,
         status:
-          reportForm.report_status === 'VALIDE'
+          effectiveStatus === 'VALIDE'
             ? 'CLOTUREE'
-            : reportForm.report_status === 'SOUMIS'
+            : effectiveStatus === 'SOUMIS'
             ? 'REALISEE'
             : activeTarget.status,
       };
     }
 
-    updateMission(updated);
-    setReportModalOpen(false);
+    try {
+      const synced = await updateMission(updated);
+      if (!synced) {
+        setReportSaveError(
+          "La synchronisation serveur n'a pas abouti (connexion instable ou pièces jointes trop volumineuses). Allégez éventuellement un fichier puis cliquez à nouveau sur Enregistrer."
+        );
+        return;
+      }
+      const teamLabel = activeTeam ? ` (${activeTeam.name})` : '';
+      const statusText =
+        effectiveStatus === 'VALIDE'
+          ? 'validé'
+          : effectiveStatus === 'SOUMIS'
+          ? 'soumis et synchronisé'
+          : 'enregistré en brouillon';
+      setReportSaveNotice(`Rapport de mission${teamLabel} ${statusText} avec succès.`);
+      setTimeout(() => setReportSaveNotice(null), 6000);
+      setReportModalOpen(false);
+    } catch {
+      setReportSaveError("Une erreur est survenue lors de l'enregistrement. Veuillez réessayer.");
+    } finally {
+      setIsSavingReport(false);
+    }
   };
 
   // ----------------------------------------------------
@@ -1712,6 +1757,19 @@ export default function MissionsPage() {
   return (
     <ModuleGuard moduleId="missions">
       <div className="space-y-6 font-sans">
+        {reportSaveNotice && (
+          <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-lg px-4 py-3 text-xs font-bold flex items-center justify-between shadow-xs">
+            <span>✓ {reportSaveNotice}</span>
+            <button
+              type="button"
+              onClick={() => setReportSaveNotice(null)}
+              className="text-emerald-700 hover:text-emerald-950 font-bold ml-3"
+            >
+              &times;
+            </button>
+          </div>
+        )}
+
         {/* Top Banner & Sub-module Nav */}
         <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -2124,7 +2182,9 @@ export default function MissionsPage() {
                                   >
                                     <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-600' : 'bg-amber-600'}`} />
                                     <span>
-                                      {rp.totalTeams > 1 ? `⚠ Rapports ${rp.doneTeams}/${rp.totalTeams}` : '⚠ Rapport non fait'}
+                                      {rp.totalTeams > 1
+                                        ? `⚠ Rapports ${rp.doneTeams}/${rp.totalTeams}${rp.draftTeams > 0 ? ` (${rp.draftTeams} brouillon${rp.draftTeams > 1 ? 's' : ''})` : ''}`
+                                        : '⚠ Rapport non fait'}
                                     </span>
                                   </span>
                                 ) : (rp.doneTeams > 0 || rp.draftTeams > 0) ? (
@@ -4327,7 +4387,17 @@ export default function MissionsPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveReport} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto">
+              <form
+                onSubmit={(e) =>
+                  handleSaveReport(
+                    e,
+                    reportForm.report_status === 'VALIDE' && currentUser?.role === 'direction'
+                      ? 'VALIDE'
+                      : 'SOUMIS'
+                  )
+                }
+                className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto"
+              >
                 {/* Sélecteur d'équipe (si mission multi-équipes) */}
                 {modalTeams.length > 0 && (
                   <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
@@ -4691,19 +4761,39 @@ export default function MissionsPage() {
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex justify-end space-x-2">
+                {reportSaveError && (
+                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold">
+                    {reportSaveError}
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
+                    disabled={isSavingReport}
                     onClick={() => setReportModalOpen(false)}
-                    className="px-4 py-2 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 font-semibold"
+                    className="px-4 py-2 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 font-semibold disabled:opacity-50"
                   >
                     Annuler
                   </button>
                   <button
-                    type="submit"
-                    className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded font-bold shadow-xs transition"
+                    type="button"
+                    disabled={isSavingReport}
+                    onClick={(e) => handleSaveReport(e, 'BROUILLON')}
+                    className="px-4 py-2 border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded font-semibold transition disabled:opacity-50"
                   >
-                    Enregistrer le Rapport
+                    {isSavingReport ? 'Synchronisation...' : 'Enregistrer en Brouillon'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingReport}
+                    className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded font-bold shadow-xs transition disabled:opacity-50"
+                  >
+                    {isSavingReport
+                      ? 'Enregistrement & Synchronisation...'
+                      : reportForm.report_status === 'VALIDE' && currentUser?.role === 'direction'
+                      ? 'Valider Officiellement le Rapport'
+                      : 'Soumettre le Rapport d’Équipe'}
                   </button>
                 </div>
               </form>

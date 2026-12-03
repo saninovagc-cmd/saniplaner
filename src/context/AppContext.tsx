@@ -65,6 +65,9 @@ import {
   filterOutFictitiousActivities,
   filterOutFictitiousSubmissions,
   filterOutMockMissions,
+  deduplicateMissionPayloads,
+  hydrateMissionPayloads,
+  mergeMissionRecords,
   filterOutMockDeliverables,
   getGlobalLiveChannel,
   disconnectGlobalLiveChannel,
@@ -312,9 +315,9 @@ interface AppContextType {
   deleteExpenditure: (id: string) => Promise<boolean>;
   importExpendituresBatch: (exps: BudgetExpenditure[]) => Promise<boolean>;
   missions: FieldMission[];
-  updateMissionStatus: (id: string, status: MissionStatus) => void;
-  updateMission: (mission: FieldMission) => void;
-  addMission: (mission: FieldMission) => void;
+  updateMissionStatus: (id: string, status: MissionStatus) => Promise<boolean>;
+  updateMission: (mission: FieldMission) => Promise<boolean>;
+  addMission: (mission: FieldMission) => Promise<boolean>;
   deleteMission: (id: string) => void;
   trainings: Training[];
   addTraining: (training: Training) => void;
@@ -887,10 +890,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const initialMissionsSyncDoneRef = useRef(false);
   const isSyncingMissionsRef = useRef(false);
   const pendingMissionsSyncRef = useRef(false);
+  const activeMissionWritesRef = useRef(0);
 
-  // Synchronisation dédiée aux missions (payload ~4.6 Mo avec PDF base64) : ne bloque jamais les autres modules
+  // Synchronisation dédiée aux missions (dédupliquée & non bloquante)
   const syncMissionsInBackground = async () => {
     if (!isSupabaseConfigured) return;
+    if (activeMissionWritesRef.current > 0) {
+      pendingMissionsSyncRef.current = true;
+      return;
+    }
     if (isSyncingMissionsRef.current) {
       pendingMissionsSyncRef.current = true;
       return;
@@ -931,13 +939,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         const missionMap = new Map<string, FieldMission>();
         cloudMissions.forEach(m => { if (m && m.id && !deletedIds.has(m.id)) missionMap.set(m.id, m); });
-        // Ne jamais écraser les missions cloud (qui contiennent les PDF complets) par localStorage potentiellement allégé
-        localMissions.forEach(m => { if (m && m.id && !deletedIds.has(m.id) && !missionMap.has(m.id)) missionMap.set(m.id, m); });
-        const mergedMissions = Array.from(missionMap.values());
+        // Fusionner les missions locales sans écraser les PDF cloud ni perdre les rapports d'équipe
+        localMissions.forEach(m => {
+          if (m && m.id && !deletedIds.has(m.id)) {
+            const existing = missionMap.get(m.id);
+            missionMap.set(m.id, existing ? mergeMissionRecords(existing, m) : m);
+          }
+        });
+        // Si une écriture est survenue pendant le téléchargement cloud, ne pas écraser l'état en cours
+        if (activeMissionWritesRef.current > 0) {
+          pendingMissionsSyncRef.current = true;
+          return;
+        }
+        const mergedMissions = hydrateMissionPayloads(Array.from(missionMap.values()));
 
         setMissions(mergedMissions);
         missionsRef.current = mergedMissions;
-        safeLocalSet('saniplaner_missions', mergedMissions);
+        safeLocalSet('saniplaner_missions', deduplicateMissionPayloads(mergedMissions));
 
         if (mergedMissions.length !== cloudMissions.length) {
           saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', mergedMissions);
@@ -2869,37 +2887,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return ok;
   };
 
-  const updateMissionStatus = (id: string, status: MissionStatus) => {
+  const updateMissionStatus = async (id: string, status: MissionStatus): Promise<boolean> => {
     const nextList = missionsRef.current.map(m => m.id === id ? { ...m, status } : m);
     missionsRef.current = nextList;
     setMissions(nextList);
-    safeLocalSet('saniplaner_missions', nextList);
-    saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', nextList);
-    addAuditLog(`STATUT_MISSION_${status}`, 'MISSIONS', id);
-    broadcastSync('MISSIONS_UPDATED');
+    safeLocalSet('saniplaner_missions', deduplicateMissionPayloads(nextList));
+    activeMissionWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', nextList);
+      addAuditLog(`STATUT_MISSION_${status}`, 'MISSIONS', id);
+      broadcastSync('MISSIONS_UPDATED');
+    } finally {
+      activeMissionWritesRef.current = Math.max(0, activeMissionWritesRef.current - 1);
+    }
+    return ok;
   };
 
-  const updateMission = (updated: FieldMission) => {
-    const exists = missionsRef.current.some(m => m.id === updated.id);
+  const updateMission = async (updated: FieldMission): Promise<boolean> => {
+    const hydratedUpdated = hydrateMissionPayloads([updated])[0] || updated;
+    const exists = missionsRef.current.some(m => m.id === hydratedUpdated.id);
     const nextList = exists
-      ? missionsRef.current.map(m => m.id === updated.id ? updated : m)
-      : [updated, ...missionsRef.current];
+      ? missionsRef.current.map(m => m.id === hydratedUpdated.id ? hydratedUpdated : m)
+      : [hydratedUpdated, ...missionsRef.current];
     missionsRef.current = nextList;
     setMissions(nextList);
-    safeLocalSet('saniplaner_missions', nextList);
-    saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', nextList);
-    addAuditLog('MISE_A_JOUR_MISSION', 'MISSIONS', updated.title);
-    broadcastSync('MISSIONS_UPDATED');
+    safeLocalSet('saniplaner_missions', deduplicateMissionPayloads(nextList));
+    activeMissionWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', nextList);
+      addAuditLog('MISE_A_JOUR_MISSION', 'MISSIONS', hydratedUpdated.title);
+      broadcastSync('MISSIONS_UPDATED');
+    } finally {
+      activeMissionWritesRef.current = Math.max(0, activeMissionWritesRef.current - 1);
+    }
+    return ok;
   };
 
-  const addMission = (newMis: FieldMission) => {
-    const nextList = [newMis, ...missionsRef.current.filter(m => m.id !== newMis.id)];
+  const addMission = async (newMis: FieldMission): Promise<boolean> => {
+    const hydratedNew = hydrateMissionPayloads([newMis])[0] || newMis;
+    const nextList = [hydratedNew, ...missionsRef.current.filter(m => m.id !== hydratedNew.id)];
     missionsRef.current = nextList;
     setMissions(nextList);
-    safeLocalSet('saniplaner_missions', nextList);
-    saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', nextList);
-    addAuditLog('NOUVELLE_MISSION', 'MISSIONS', newMis.title);
-    broadcastSync('MISSIONS_UPDATED');
+    safeLocalSet('saniplaner_missions', deduplicateMissionPayloads(nextList));
+    activeMissionWritesRef.current += 1;
+    let ok = true;
+    try {
+      ok = await saveModuleToCloud(CLOUD_MODULE_KEYS.MISSIONS, 'missions', nextList);
+      addAuditLog('NOUVELLE_MISSION', 'MISSIONS', hydratedNew.title);
+      broadcastSync('MISSIONS_UPDATED');
+    } finally {
+      activeMissionWritesRef.current = Math.max(0, activeMissionWritesRef.current - 1);
+    }
+    return ok;
   };
 
   const deleteMission = async (id: string) => {
