@@ -904,7 +904,9 @@ export interface MeetingSession {
   format: MeetingFormat;
   location?: string; // Salle / Ville si Présentiel
   online_link?: string; // Lien Meet/Teams si En ligne
-  session_date: string; // YYYY-MM-DD
+  session_date: string; // YYYY-MM-DD (Date de la séance ou Date de début si période)
+  date_mode?: 'SINGLE_DAY' | 'PERIOD'; // Jour unique ou Période sur plusieurs jours
+  end_date?: string; // YYYY-MM-DD (Date de fin si période)
   start_time: string; // HH:MM
   end_time: string; // HH:MM
   milestone?: MilestoneType;

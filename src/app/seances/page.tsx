@@ -100,6 +100,24 @@ const STATUS_LABELS: Record<MeetingStatus, { label: string; badge: string }> = {
   ANNULEE: { label: 'Annulée', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
 };
 
+const isMeetingPeriod = (m: { date_mode?: string; session_date?: string; end_date?: string }) =>
+  Boolean(m.end_date && m.session_date && m.end_date !== m.session_date && m.date_mode !== 'SINGLE_DAY');
+
+const formatMeetingDate = (m: { date_mode?: string; session_date?: string; end_date?: string }) => {
+  if (isMeetingPeriod(m)) {
+    return `Du ${m.session_date} au ${m.end_date}`;
+  }
+  return m.session_date || '';
+};
+
+const getMeetingDurationDays = (start?: string, end?: string): number | null => {
+  if (!start || !end) return null;
+  const d1 = new Date(`${start}T00:00:00`);
+  const d2 = new Date(`${end}T00:00:00`);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d2 < d1) return null;
+  return Math.round((d2.getTime() - d1.getTime()) / 86400000) + 1;
+};
+
 export default function SeancesPage() {
   const {
     meetings,
@@ -304,6 +322,8 @@ export default function SeancesPage() {
       location: '',
       online_link: '',
       session_date: '',
+      date_mode: 'SINGLE_DAY',
+      end_date: '',
       start_time: '',
       end_time: '',
       milestone: 'B13',
@@ -344,6 +364,8 @@ export default function SeancesPage() {
     setTargetProgressPct(computeSuggestedProgress(meet.work_plan_code, meet.status));
     setFormData({
       ...meet,
+      date_mode: meet.date_mode || (meet.end_date && meet.end_date !== meet.session_date ? 'PERIOD' : 'SINGLE_DAY'),
+      end_date: meet.end_date || '',
       organization_type: meet.organization_type || (meet.organizing_structure ? 'EXTERNAL' : 'INTERNAL'),
       organizing_structure: meet.organizing_structure || '',
       agenda_mode: meet.agenda_mode || (meet.agenda_attachment_name ? 'ATTACHMENT' : 'TEXT'),
@@ -388,6 +410,19 @@ export default function SeancesPage() {
         finalAgenda = `[Document d’agenda joint : ${formData.agenda_attachment_name}]`;
       }
 
+      const isPeriodMode = formData.date_mode === 'PERIOD';
+      const resolvedStartDate = formData.session_date || new Date().toISOString().substring(0, 10);
+      const resolvedEndDate = isPeriodMode ? (formData.end_date || '').trim() : '';
+
+      if (isPeriodMode && !resolvedEndDate) {
+        alert('Veuillez renseigner la date de fin de la période.');
+        return;
+      }
+      if (isPeriodMode && resolvedEndDate < resolvedStartDate) {
+        alert('La date de fin doit être postérieure ou égale à la date de début.');
+        return;
+      }
+
       const payload: MeetingSession = {
         id: editingMeeting ? editingMeeting.id : `meet-${Date.now()}`,
         title: formData.title.trim(),
@@ -395,7 +430,9 @@ export default function SeancesPage() {
         format: formData.format || 'PRESENTIEL',
         location: formData.format !== 'EN_LIGNE' ? (formData.location || '').trim() : '',
         online_link: formData.format !== 'PRESENTIEL' ? (formData.online_link || '').trim() : '',
-        session_date: formData.session_date || new Date().toISOString().substring(0, 10),
+        session_date: resolvedStartDate,
+        date_mode: isPeriodMode ? 'PERIOD' : 'SINGLE_DAY',
+        end_date: isPeriodMode ? resolvedEndDate : undefined,
         start_time: formData.start_time || '09:00',
         end_time: formData.end_time || '12:00',
         milestone: formData.milestone,
@@ -453,7 +490,7 @@ export default function SeancesPage() {
           payload.report_attachment_name ||
           payload.pv_attachment_name ||
           payload.attendance_sheet_name ||
-          `Séance : ${payload.title} (${payload.session_date})`;
+          `Séance : ${payload.title} (${formatMeetingDate(payload)})`;
         const stamp = `${new Date().toLocaleDateString('fr-FR')} par ${currentUser?.full_name || 'Équipe SaniNova'}`;
 
         if (wpActivity) {
@@ -481,7 +518,7 @@ export default function SeancesPage() {
                 : clampedPct > 0
                 ? 'EN_COURS'
                 : b13Item.status;
-            const sessionNote = `[${payload.session_date}] ${payload.title}`;
+            const sessionNote = `[${formatMeetingDate(payload)}] ${payload.title}`;
             const existingNotes = (b13Item.notes || '').trim();
             const mergedNotes = existingNotes.includes(payload.title)
               ? existingNotes
@@ -780,7 +817,7 @@ export default function SeancesPage() {
       'Objet / Titre': m.title,
       Format: FORMAT_LABELS[m.format]?.label || m.format,
       Lieu: m.location || m.online_link || 'Non précisé',
-      Date: m.session_date,
+      Date: formatMeetingDate(m),
       Horaires: `${m.start_time} - ${m.end_time}`,
       Jalon: m.milestone || 'N/A',
       'Activité Work Plan': m.work_plan_code || 'N/A',
@@ -804,7 +841,7 @@ export default function SeancesPage() {
       m.title.length > 40 ? m.title.substring(0, 40) + '...' : m.title,
       FORMAT_LABELS[m.format]?.label || m.format,
       m.format === 'EN_LIGNE' ? 'Visio en ligne' : (m.location ? m.location.substring(0, 25) : '-'),
-      `${m.session_date} (${m.start_time})`,
+      `${formatMeetingDate(m)} (${m.start_time})`,
       m.organizer_name,
       STATUS_LABELS[m.status]?.label || m.status,
     ]);
@@ -853,7 +890,7 @@ export default function SeancesPage() {
       body: [
         ['Type de séance', MEETING_TYPE_LABELS[m.meeting_type]?.label || m.meeting_type],
         ['Format & Modalité', `${FORMAT_LABELS[m.format]?.label || m.format} — ${m.format === 'EN_LIGNE' ? (m.online_link || 'Lien visio') : (m.location || 'Sur site')}`],
-        ['Date & Horaires', `${m.session_date} de ${m.start_time} à ${m.end_time}`],
+        ['Date & Horaires', `${formatMeetingDate(m)} de ${m.start_time} à ${m.end_time}`],
         ['Jalon & Activité Work Plan', `${m.milestone || 'N/A'} — ${m.work_plan_code || 'Activité transversale'}`],
         [
           'Initiateur & Modérateur',
@@ -1325,7 +1362,7 @@ export default function SeancesPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {meetings.flatMap(m => (m.photos || []).map(p => ({ ...p, meetingTitle: m.title, meetingDate: m.session_date }))).map(photo => (
+                {meetings.flatMap(m => (m.photos || []).map(p => ({ ...p, meetingTitle: m.title, meetingDate: formatMeetingDate(m) }))).map(photo => (
                   <div
                     key={photo.id}
                     onClick={() => setPreviewPhoto(photo)}
@@ -1408,9 +1445,13 @@ export default function SeancesPage() {
                             {/* Date & Heure */}
                             <td className="py-3 px-4 whitespace-nowrap align-top border-r border-slate-200">
                               <div className="font-bold text-slate-900 flex items-center space-x-1.5">
-                                <span></span>
-                                <span>{m.session_date}</span>
+                                <span>{formatMeetingDate(m)}</span>
                               </div>
+                              {isMeetingPeriod(m) && getMeetingDurationDays(m.session_date, m.end_date) && (
+                                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                                  {getMeetingDurationDays(m.session_date, m.end_date)} jours
+                                </span>
+                              )}
                               <div className="text-[11px] text-slate-500 font-medium mt-0.5">
                                  {m.start_time} - {m.end_time}
                               </div>
@@ -1700,7 +1741,7 @@ export default function SeancesPage() {
                         <div>
                           <span className="text-[10px] uppercase font-bold text-slate-400 block">Date & Horaires :</span>
                           <span className="font-semibold text-slate-800">
-                             {m.session_date} &bull; {m.start_time} - {m.end_time}
+                             {formatMeetingDate(m)} &bull; {m.start_time} - {m.end_time}
                           </span>
                         </div>
 
@@ -2159,21 +2200,112 @@ export default function SeancesPage() {
                     2. Modalité de Déroulement (En Ligne ou Présentiel) & Horaires
                   </h4>
 
-                  {/* Date & Horaires */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* CHOIX : UN SEUL JOUR OU PÉRIODE (PLUSIEURS JOURS) */}
+                  <div className="space-y-2">
+                    <label className="block font-bold text-slate-800 text-xs uppercase">
+                      Durée de la séance (Jour ou Période) *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label
+                        className={`flex items-center space-x-3 p-3 rounded-lg border cursor-pointer select-none transition ${
+                          (formData.date_mode || 'SINGLE_DAY') === 'SINGLE_DAY'
+                            ? 'bg-teal-50 border-teal-600 text-teal-900 font-bold shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100 font-medium'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="session_date_mode"
+                          value="SINGLE_DAY"
+                          checked={(formData.date_mode || 'SINGLE_DAY') === 'SINGLE_DAY'}
+                          onChange={() => setFormData({ ...formData, date_mode: 'SINGLE_DAY', end_date: '' })}
+                          className="text-teal-700 focus:ring-teal-600 h-4 w-4"
+                        />
+                        <div>
+                          <span className="block text-xs font-bold">Jour (1 seule journée)</span>
+                          <span className="text-[10px] text-slate-500 font-normal">Réunion ou séance sur une date précise</span>
+                        </div>
+                      </label>
+
+                      <label
+                        className={`flex items-center space-x-3 p-3 rounded-lg border cursor-pointer select-none transition ${
+                          formData.date_mode === 'PERIOD'
+                            ? 'bg-indigo-50 border-indigo-600 text-indigo-900 font-bold shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100 font-medium'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="session_date_mode"
+                          value="PERIOD"
+                          checked={formData.date_mode === 'PERIOD'}
+                          onChange={() =>
+                            setFormData({
+                              ...formData,
+                              date_mode: 'PERIOD',
+                              end_date: formData.end_date || formData.session_date || '',
+                            })
+                          }
+                          className="text-indigo-700 focus:ring-indigo-600 h-4 w-4"
+                        />
+                        <div>
+                          <span className="block text-xs font-bold">Période (Plusieurs jours)</span>
+                          <span className="text-[10px] text-slate-500 font-normal">Atelier ou séminaire avec date de début et de fin</span>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Date(s) & Horaires */}
+                  <div className={`grid grid-cols-1 gap-3 ${formData.date_mode === 'PERIOD' ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Date de la séance *</label>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        {formData.date_mode === 'PERIOD' ? 'Date de début *' : 'Date de la séance *'}
+                      </label>
                       <input
                         type="date"
                         required
                         value={formData.session_date}
-                        onChange={(e) => setFormData({ ...formData, session_date: e.target.value })}
+                        onChange={(e) => {
+                          const nextStart = e.target.value;
+                          setFormData({
+                            ...formData,
+                            session_date: nextStart,
+                            end_date:
+                              formData.date_mode === 'PERIOD' && (!formData.end_date || formData.end_date < nextStart)
+                                ? nextStart
+                                : formData.end_date,
+                          });
+                        }}
                         className="w-full text-xs border border-slate-300 rounded p-2 outline-none focus:border-teal-700 font-medium bg-white"
                       />
                     </div>
 
+                    {formData.date_mode === 'PERIOD' && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                          <span>Date de fin *</span>
+                          {getMeetingDurationDays(formData.session_date, formData.end_date) && (
+                            <span className="text-[10px] font-bold text-indigo-800 bg-indigo-100 px-1.5 py-0.2 rounded">
+                              {getMeetingDurationDays(formData.session_date, formData.end_date)} jour(s)
+                            </span>
+                          )}
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          min={formData.session_date || undefined}
+                          value={formData.end_date || ''}
+                          onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
+                          className="w-full text-xs border border-indigo-300 rounded p-2 outline-none focus:border-indigo-700 font-medium bg-white"
+                        />
+                      </div>
+                    )}
+
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Heure de début *</label>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Heure de début {formData.date_mode === 'PERIOD' ? '(optionnel)' : '*'}
+                      </label>
                       <input
                         type="time"
                         value={formData.start_time}
@@ -2183,7 +2315,9 @@ export default function SeancesPage() {
                     </div>
 
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Heure de fin *</label>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Heure de fin {formData.date_mode === 'PERIOD' ? '(optionnel)' : '*'}
+                      </label>
                       <input
                         type="time"
                         value={formData.end_time}
@@ -2979,7 +3113,7 @@ export default function SeancesPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Date & Horaires :</span>
-                    <span className="font-bold text-slate-900">{viewModalMeeting.session_date}</span>
+                    <span className="font-bold text-slate-900">{formatMeetingDate(viewModalMeeting)}</span>
                     <span className="text-slate-500 block text-[11px]">{viewModalMeeting.start_time} - {viewModalMeeting.end_time}</span>
                   </div>
                   <div>

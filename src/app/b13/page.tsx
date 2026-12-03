@@ -1129,7 +1129,7 @@ export default function B13Page() {
                                 <div className="space-y-0.5 text-[10px] text-teal-800">
                                   {linkedSessions.slice(0, 2).map(s => (
                                     <div key={s.id} className="truncate">
-                                      &bull; <strong>{s.session_date}</strong> : {s.title}
+                                      &bull; <strong>{s.end_date && s.end_date !== s.session_date ? `Du ${s.session_date} au ${s.end_date}` : s.session_date}</strong> : {s.title}
                                     </div>
                                   ))}
                                 </div>
@@ -1381,7 +1381,7 @@ export default function B13Page() {
                                     {isDone ? ' Session Réalisée' : meeting.status === 'EN_COURS' ? '⏳ En cours' : ' Planifiée'}
                                   </span>
                                   <span className="text-xs font-mono font-bold text-slate-700">
-                                    📅 {meeting.session_date} {meeting.start_time && `(${meeting.start_time} - ${meeting.end_time || ''})`}
+                                    📅 {meeting.end_date && meeting.end_date !== meeting.session_date ? `Du ${meeting.session_date} au ${meeting.end_date}` : meeting.session_date} {meeting.start_time && `(${meeting.start_time} - ${meeting.end_time || ''})`}
                                   </span>
                                 </div>
                                 <h3 className="text-sm sm:text-base font-black text-slate-900 leading-snug">
