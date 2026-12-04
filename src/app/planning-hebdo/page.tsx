@@ -1257,110 +1257,108 @@ export default function PlanningHebdoPage() {
     <ModuleGuard moduleId="planning_hebdo">
       <div className="space-y-6 font-sans">
         
-        {/* BANNER HEADER */}
-        <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Coordination Hebdomadaire
-              </span>
-              <span className="text-xs text-slate-500 font-medium">AFGHS-PSI Bénin</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                Année Fiscale : 01 Oct 2026 – 30 Sept 2027
-              </span>
+        {/* EN-TÊTE EXÉCUTIF PREMIUM */}
+        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div className="absolute right-0 top-0 w-72 h-full bg-white/[0.03] -skew-x-12 pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-400/20 text-teal-200 border border-teal-400/30">
+                  Coordination Hebdomadaire
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-teal-100 border border-white/15">
+                  01 Oct 2026 – 30 Sept 2027 (53 semaines)
+                </span>
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Planning Hebdomadaire des Activités
+              </h1>
+              <p className="text-xs sm:text-sm text-teal-100/75 max-w-2xl leading-relaxed">
+                Engagements hebdomadaires de l&apos;équipe SaniNova, suivi d&apos;exécution et compte-rendu d&apos;avancement rattaché au Work Plan.
+              </p>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-1 uppercase tracking-tight">
-              Planning Hebdomadaire des Activités
-            </h1>
-            <p className="text-xs text-slate-500">
-              Engagements hebdomadaires de l’équipe SaniNova, suivi d’exécution et compte-rendu d’avancement sur les 53 semaines de l’année fiscale.
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={activeMainTab === 'planning' ? handleExportExcel : handleExportWorkPlanReportExcel}
-              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold transition flex items-center space-x-1 shadow-xs"
-              title="Exporter en fichier Excel (.xlsx)"
-            >
-              <span>Export Excel</span>
-            </button>
-
-            <button
-              onClick={activeMainTab === 'planning' ? handleExportPdf : handleExportWorkPlanReportPdf}
-              className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded text-xs font-bold transition flex items-center space-x-1 shadow-xs"
-              title="Exporter en PDF officiel (format Paysage A4)"
-            >
-              <span>Export PDF</span>
-            </button>
-
-            {!isPartner ? (
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
-                onClick={handleOpenCreateActivity}
-                className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
+                onClick={activeMainTab === 'planning' ? handleExportExcel : handleExportWorkPlanReportExcel}
+                className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/15 transition cursor-pointer"
+                title="Exporter en fichier Excel (.xlsx)"
               >
-                <span>+ Renseigner ma Semaine</span>
+                Export Excel
               </button>
-            ) : (
-              <span className="px-2.5 py-1.5 rounded text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                Mode Consultation (Lecture seule)
-              </span>
-            )}
+
+              <button
+                onClick={activeMainTab === 'planning' ? handleExportPdf : handleExportWorkPlanReportPdf}
+                className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/15 transition cursor-pointer"
+                title="Exporter en PDF officiel (format Paysage A4)"
+              >
+                Export PDF
+              </button>
+
+              {!isPartner ? (
+                <button
+                  onClick={handleOpenCreateActivity}
+                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
+                >
+                  <span className="text-base leading-none font-bold">+</span>
+                  <span>Renseigner ma semaine</span>
+                </button>
+              ) : (
+                <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
+                  👁️ Consultation Seule
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* SOUS-MENU DE NAVIGATION INTERNE */}
-        <div className="bg-white rounded-lg p-2 border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSwitchMainTab('planning')}
-              className={`px-4 py-2 rounded-md text-xs font-bold transition flex items-center space-x-2 border ${
-                activeMainTab === 'planning'
-                  ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <span>Planning & Engagements Hebdomadaires</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                activeMainTab === 'planning' ? 'bg-teal-900 text-teal-100 font-bold' : 'bg-slate-200 text-slate-700'
-              }`}>
-                {weeklyActivities.length}
-              </span>
-            </button>
+        {/* NAVIGATION ÉPURÉE ENTRE LES 2 SOUS-MODULES */}
+        <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleSwitchMainTab('planning')}
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+              activeMainTab === 'planning'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <span>Planning &amp; Engagements Hebdomadaires</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+              activeMainTab === 'planning' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              {weeklyActivities.length}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => handleSwitchMainTab('suivi_workplan')}
-              className={`px-4 py-2 rounded-md text-xs font-bold transition flex items-center space-x-2 border ${
-                activeMainTab === 'suivi_workplan'
-                  ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <span>Rapport de Suivi des Sous-Activités / Work Plan</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                activeMainTab === 'suivi_workplan' ? 'bg-teal-900 text-teal-100' : 'bg-teal-100 text-teal-900 border border-teal-300'
-              }`}>
-                {reportMetrics.total} sous-activités
-              </span>
-            </button>
-          </div>
-
-          <div className="flex items-center space-x-2 px-2 text-[11px] text-slate-500 font-medium">
-            <span className="hidden sm:inline">Traçabilité Opérationnelle Work Plan</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleSwitchMainTab('suivi_workplan')}
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+              activeMainTab === 'suivi_workplan'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <span>Suivi des Sous-Activités / Work Plan</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+              activeMainTab === 'suivi_workplan' ? 'bg-white/20 text-white' : 'bg-teal-50 text-teal-800'
+            }`}>
+              {reportMetrics.total} sous-activités
+            </span>
+          </button>
         </div>
 
         {activeMainTab === 'planning' ? (
           <>
-            {/* SELECTEUR DE SEMAINE & NAVIGATION ANNÉE FISCALE FY27 */}
-            <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs space-y-3">
+            {/* SÉLECTEUR DE SEMAINE & NAVIGATION ANNÉE FISCALE FY27 */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3.5">
           {/* Ligne Supérieure : Contexte Fiscal & Accès Rapide */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                {currentWeekInfo.label} &bull; <span className="text-teal-800 font-semibold">{FISCAL_QUARTERS.find(q => q.id === currentWeekInfo.quarter)?.label}</span>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                {currentWeekInfo.label} <span className="text-slate-300 mx-1">&bull;</span>{' '}
+                <span className="text-teal-700 font-semibold">{FISCAL_QUARTERS.find(q => q.id === currentWeekInfo.quarter)?.label}</span>
               </h2>
             </div>
 
@@ -1368,10 +1366,10 @@ export default function PlanningHebdoPage() {
               <button
                 type="button"
                 onClick={() => handleSelectWeek('ALL')}
-                className={`px-3 py-1.5 rounded text-xs font-bold transition flex items-center space-x-1.5 border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 border cursor-pointer ${
                   selectedWeek === 'ALL'
-                    ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
-                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                    ? 'bg-teal-900 text-white border-teal-900 shadow-2xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
                 title="Afficher toutes les activités planifiées"
               >
@@ -1381,10 +1379,10 @@ export default function PlanningHebdoPage() {
               <button
                 type="button"
                 onClick={() => handleSelectWeek(getCurrentFiscalWeekNum())}
-                className={`px-3 py-1.5 rounded text-xs font-bold transition flex items-center space-x-1.5 border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 border cursor-pointer ${
                   selectedWeek === getCurrentFiscalWeekNum()
-                    ? 'bg-amber-100 text-amber-900 border-amber-300 shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
                 title={`Revenir à la semaine en cours (${getFiscalWeek(getCurrentFiscalWeekNum()).label})`}
               >
@@ -1395,14 +1393,14 @@ export default function PlanningHebdoPage() {
               <select
                 value={selectedWeek}
                 onChange={(e) => handleSelectWeek(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                className="w-full sm:w-auto max-w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-700 bg-white"
+                className="w-full sm:w-auto max-w-full border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600 bg-slate-50/70 focus:bg-white transition"
               >
-                <option value="ALL">Toutes les semaines de l’Année Fiscale ({weeklyActivities.length} activités)</option>
+                <option value="ALL">Toutes les semaines ({weeklyActivities.length} activités)</option>
                 {FISCAL_WEEKS_LIST.map((w) => {
                   const countInWeek = weeklyActivities.filter(a => matchesFiscalWeek(a.week_number, w.num)).length;
                   return (
                     <option key={w.num} value={w.num}>
-                      {w.label} {w.isCurrent ? ' • EN COURS' : ''} {countInWeek > 0 ? ` [${countInWeek} activité${countInWeek > 1 ? 's' : ''}]` : ''} ({w.quarter})
+                      {w.label} {w.isCurrent ? ' • EN COURS' : ''} {countInWeek > 0 ? ` [${countInWeek} act.]` : ''} ({w.quarter})
                     </option>
                   );
                 })}
@@ -1411,9 +1409,9 @@ export default function PlanningHebdoPage() {
           </div>
 
           {/* Onglets des Trimestres (T1, T2, T3, T4, Tous) */}
-          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pt-1">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
-              Filtrer par Trimestre :
+          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar">
+            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+              Trimestre :
             </span>
             {FISCAL_QUARTERS.map(q => {
               const isSelected = selectedQuarter === q.id;
@@ -1421,20 +1419,20 @@ export default function PlanningHebdoPage() {
                 <button
                   key={q.id}
                   onClick={() => handleSelectQuarter(q.id)}
-                  className={`px-3 py-1 rounded text-xs font-bold whitespace-nowrap transition border ${
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition border cursor-pointer ${
                     isSelected
-                      ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
-                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-teal-900 text-white border-teal-900 shadow-2xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
                   }`}
                 >
-                  {q.id === 'ALL' ? 'Tous les trimestres (T1–T4)' : q.id}
+                  {q.id === 'ALL' ? 'Tous (T1–T4)' : q.id}
                 </button>
               );
             })}
           </div>
 
           {/* Carrousel horizontal de pastilles de semaines */}
-          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pt-1 pb-1">
+          <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {displayedWeeks.map((w) => {
               const isSelected = selectedWeek === w.num;
               const countInWeek = weeklyActivities.filter(a => matchesFiscalWeek(a.week_number, w.num)).length;
@@ -1442,67 +1440,62 @@ export default function PlanningHebdoPage() {
                 <button
                   key={w.num}
                   onClick={() => handleSelectWeek(w.num)}
-                  className={`px-3 py-1.5 rounded text-xs font-bold whitespace-nowrap transition border shrink-0 flex items-center space-x-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition border shrink-0 flex items-center space-x-1.5 cursor-pointer ${
                     isSelected
-                      ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-teal-900 text-white border-teal-900 shadow-2xs'
+                      : 'bg-slate-50/70 text-slate-600 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  <span>Semaine {String(w.num).padStart(2, '0')}</span>
+                  <span>S{String(w.num).padStart(2, '0')}</span>
                   {countInWeek > 0 && (
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
-                      isSelected ? 'bg-white text-teal-900' : 'bg-teal-100 text-teal-800 border border-teal-200'
+                      isSelected ? 'bg-white/20 text-white' : 'bg-teal-50 text-teal-800'
                     }`} title={`${countInWeek} activité(s) enregistrée(s)`}>
                       {countInWeek}
                     </span>
                   )}
                   {w.isCurrent && (
-                    <span className="text-[9px] bg-amber-400 text-slate-900 px-1 py-0.2 rounded font-mono font-bold">
-                      En cours
-                    </span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Semaine en cours" />
                   )}
-                  <span className={`text-[10px] ${isSelected ? 'text-teal-200' : 'text-slate-400'}`}>
-                    ({w.quarter})
-                  </span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* SECTION 1: STATUT PERSONNEL & APERÇU EQUIPE (VERT / ROUGE) */}
-        <div className="bg-white rounded-lg border border-slate-200 shadow-xs p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        {/* SECTION 1: STATUT PERSONNEL & APERÇU ÉQUIPE */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
             <div className="flex items-center space-x-3">
-              <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${
+              <span className={`w-3 h-3 rounded-full shrink-0 ${
                 isPartner
                   ? 'bg-teal-600'
                   : isCurrentUserSubmitted
-                    ? 'bg-emerald-600'
-                    : 'bg-rose-600 animate-pulse'
+                    ? 'bg-emerald-500'
+                    : 'bg-rose-500 animate-pulse'
               }`} />
               <div>
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {isPartner ? (
                     <>
                       <span className="font-bold text-xs text-slate-900">
-                        Suivi des Soumissions Hebdomadaires de l&apos;Équipe :
+                        Suivi des Soumissions Hebdomadaires
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-50 text-amber-900 border border-amber-200">
-                        Supervision Globale (Non soumis à déclaration)
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800">
+                        Supervision Globale
                       </span>
                     </>
                   ) : (
                     <>
                       <span className="font-bold text-xs text-slate-900">
-                        Statut de Soumission ({currentUser?.full_name || 'Utilisateur'}) :
+                        {currentUser?.full_name || 'Utilisateur'}
                       </span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                        isCurrentUserSubmitted 
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
-                          : 'bg-rose-100 text-rose-800 border border-rose-300'
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        isCurrentUserSubmitted
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200/80'
                       }`}>
-                        {isCurrentUserSubmitted ? 'Soumis & Conforme (Vert)' : 'Non Soumis (Rouge)'}
+                        {isCurrentUserSubmitted ? 'Soumis & Conforme' : 'Non soumis'}
                       </span>
                     </>
                   )}
@@ -1517,19 +1510,19 @@ export default function PlanningHebdoPage() {
             <div className="flex items-center space-x-2">
               <button
                 onClick={() => currentUser?.id && toggleWeeklySubmission(currentUser.id, activeWeekNum)}
-                className={`px-3 py-1.5 rounded text-xs font-bold transition border ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition border cursor-pointer ${
                   isCurrentUserSubmitted
-                    ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                    : 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700'
+                    ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs'
                 }`}
               >
-                {isCurrentUserSubmitted ? 'Annuler Soumission' : 'Valider & Passer au Vert'}
+                {isCurrentUserSubmitted ? 'Annuler la soumission' : 'Valider ma semaine'}
               </button>
             </div>
             )}
           </div>
 
-          {/* Quick Team Light Status */}
+          {/* Quick Team Light Status épuré */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs">
             {teamSubmissions.map(({ user, isSubmitted, userActsCount }) => {
               const isSelected = selectedExpert === user.id;
@@ -1537,32 +1530,30 @@ export default function PlanningHebdoPage() {
                 <div
                   key={user.id}
                   onClick={() => setSelectedExpert(isSelected ? 'ALL' : user.id)}
-                  className={`p-2.5 rounded-lg border cursor-pointer transition flex flex-col justify-between ${
+                  className={`p-3 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
                     isSelected
-                      ? 'ring-2 ring-teal-700 bg-teal-50/70 shadow-xs'
-                      : isSubmitted
-                        ? 'bg-emerald-50/40 border-emerald-300 hover:bg-emerald-50 hover:border-emerald-400'
-                        : 'bg-rose-50/40 border-rose-300 hover:bg-rose-50 hover:border-rose-400'
+                      ? 'border-teal-600 ring-2 ring-teal-500/15 bg-teal-50/40'
+                      : 'bg-slate-50/50 border-slate-200/80 hover:bg-white hover:border-slate-300'
                   }`}
                   title={`${user.full_name} (${user.title}) : ${isSubmitted ? 'Planning soumis & conforme' : 'Non soumis / en retard'}`}
                 >
-                  <div className="flex items-start gap-1.5 mb-1.5">
-                    <span className={`w-2 h-2 rounded-full mt-1 shrink-0 ${isSubmitted ? 'bg-emerald-600' : 'bg-rose-600'}`} />
+                  <div className="flex items-start gap-2 mb-2">
+                    <span className={`w-2 h-2 rounded-full mt-1 shrink-0 ${isSubmitted ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                     <div className="min-w-0 flex-1 text-left">
                       <div className="font-bold text-[11px] text-slate-900 leading-snug line-clamp-2" title={user.full_name}>
                         {user.full_name}
                       </div>
-                      <div className="text-[9px] text-slate-500 truncate mt-0.5" title={user.title}>
+                      <div className="text-[9.5px] text-slate-400 truncate mt-0.5" title={user.title}>
                         {user.title}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-1.5 border-t border-slate-200/60 mt-auto">
-                    <span className="font-semibold">{userActsCount} act.</span>
-                    <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                      isSubmitted ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 pt-2 border-t border-slate-200/50 mt-auto">
+                    <span className="font-mono font-semibold">{userActsCount} act.</span>
+                    <span className={`text-[9.5px] font-bold px-1.5 py-0.2 rounded-full ${
+                      isSubmitted ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
                     }`}>
-                      {isSubmitted ? 'Soumis' : 'En retard'}
+                      {isSubmitted ? 'Soumis' : 'En attente'}
                     </span>
                   </div>
                 </div>
@@ -1572,271 +1563,213 @@ export default function PlanningHebdoPage() {
         </div>
 
         {/* SECTION 2: SYNTHÈSE STATISTIQUE HEBDOMADAIRE */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Activités Déclarées</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-2xl font-bold text-slate-900">{totalCount}</h3>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                {selectedWeek !== 'ALL' ? `Semaine ${String(selectedWeek).padStart(2, '0')}` : 'Toutes les semaines'}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Activités Déclarées</p>
+              <span className="text-[10px] font-mono font-semibold text-slate-500">
+                {selectedWeek !== 'ALL' ? `S${String(selectedWeek).padStart(2, '0')}` : 'Toutes'}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">Engagements de toute l’équipe</p>
+            <h3 className="text-2xl font-extrabold text-slate-900">{totalCount}</h3>
+            <p className="text-[11px] text-slate-500">Engagements de l&apos;équipe</p>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Taux d’Exécution Moyen</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className={`text-2xl font-bold ${avgExecution >= 70 ? 'text-emerald-700' : 'text-amber-700'}`}>
-                {avgExecution}%
-              </h3>
-              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                avgExecution >= 70 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Exécution Moyenne</p>
+              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                avgExecution >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
               }`}>
                 {avgExecution >= 70 ? 'Satisfaisant' : 'En cours'}
               </span>
             </div>
-            <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2.5 overflow-hidden">
-              <div 
-                className={`h-1.5 rounded-full ${avgExecution >= 70 ? 'bg-emerald-600' : 'bg-amber-600'}`} 
+            <h3 className={`text-2xl font-extrabold ${avgExecution >= 70 ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {avgExecution}%
+            </h3>
+            <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+              <div
+                className={`h-1.5 rounded-full ${avgExecution >= 70 ? 'bg-emerald-500' : 'bg-amber-500'}`}
                 style={{ width: `${avgExecution}%` }}
               />
             </div>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Activités Réalisées</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-2xl font-bold text-emerald-700">{realisedCount}</h3>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                Réalisé
-              </span>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Réalisées</p>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">{inProgressCount} activité(s) en cours</p>
+            <h3 className="text-2xl font-extrabold text-emerald-700">{realisedCount}</h3>
+            <p className="text-[11px] text-slate-500">{inProgressCount} activité(s) en cours</p>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Reportées / Non Réalisées</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className={`text-2xl font-bold ${delayedOrReportedCount > 0 ? 'text-amber-800' : 'text-slate-700'}`}>
-                {delayedOrReportedCount}
-              </h3>
-              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                delayedOrReportedCount > 0 ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200'
-              }`}>
-                {delayedOrReportedCount > 0 ? 'À suivre' : 'Zéro'}
-              </span>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Reportées / En retard</p>
+              <span className={`w-2 h-2 rounded-full ${delayedOrReportedCount > 0 ? 'bg-amber-500' : 'bg-slate-300'}`} />
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">Nécessitent un report ou réajustement</p>
+            <h3 className={`text-2xl font-extrabold ${delayedOrReportedCount > 0 ? 'text-amber-700' : 'text-slate-700'}`}>
+              {delayedOrReportedCount}
+            </h3>
+            <p className="text-[11px] text-slate-500">À suivre ou réajuster</p>
           </div>
         </div>
 
-        {/* SECTION 3: FILTRES DU TABLEAU MULTI-CRITÈRES */}
-        <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs space-y-3 text-xs">
-          {/* Ligne 1 : Barre de recherche, Quick-toggles Staff et Boutons Export */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-              <div className="relative w-full sm:w-64">
+        {/* SECTION 3: BARRE DE RECHERCHE & FILTRES ÉPURÉE */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative flex-1 sm:max-w-sm">
                 <input
                   type="text"
                   placeholder="Rechercher activité, lieu, résultat..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="border border-slate-300 rounded px-3 py-1.5 outline-none focus:border-teal-700 w-full text-xs pr-6"
+                  className="border border-slate-200 rounded-xl px-3.5 py-2 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 bg-slate-50/60 focus:bg-white w-full text-xs pr-7 transition"
                 />
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 font-bold"
+                    className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 font-bold"
                   >
                     &times;
                   </button>
                 )}
               </div>
 
-              {/* Quick toggle Mes activités */}
               <button
                 type="button"
                 onClick={() => setSelectedExpert(selectedExpert === (currentUser?.id || '') ? 'ALL' : (currentUser?.id || 'ALL'))}
-                className={`px-3 py-1.5 text-xs font-bold rounded-md border transition shadow-2xs ${
+                className={`px-3.5 py-2 text-xs font-semibold rounded-xl border transition cursor-pointer ${
                   selectedExpert === (currentUser?.id || '')
-                    ? 'bg-teal-800 text-white border-teal-800'
+                    ? 'bg-teal-900 text-white border-teal-900'
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 {selectedExpert === (currentUser?.id || '') ? '✓ Mes activités' : 'Mes activités'}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold border border-slate-200 transition self-start sm:self-auto cursor-pointer"
+              title="Réinitialiser tous les filtres"
+            >
+              Réinitialiser
+            </button>
           </div>
 
-          {/* Ligne 2 : Sélecteurs de filtres avec cadres très visibles et labels contrastés */}
-          <div className="bg-slate-50/90 border-2 border-slate-200/90 rounded-xl p-3.5 sm:p-4 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-                <svg className="w-3.5 h-3.5 text-teal-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-                </svg>
-                <span>Filtres de Visualisation &amp; Tri du Planning</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="px-3 py-1 bg-white hover:bg-slate-100 text-slate-800 rounded-lg text-[11px] font-bold border border-slate-300 transition shadow-2xs"
-                title="Réinitialiser tous les filtres"
-              >
-                Réinitialiser
-              </button>
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-3 border-t border-slate-100">
+            <select
+              value={selectedExpert}
+              onChange={(e) => setSelectedExpert(e.target.value)}
+              className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+            >
+              <option value="ALL">Tout le staff ({users.filter(u => isOperationalStaff(u)).length})</option>
+              {users.filter(u => isOperationalStaff(u)).map(u => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name} {u.id === currentUser?.id ? '(Moi)' : ''}
+                </option>
+              ))}
+            </select>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-              {/* Filtre Personnel / Staff */}
-              <div className="flex flex-col">
-                <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                  Personnel :
-                </label>
-                <select
-                  value={selectedExpert}
-                  onChange={(e) => setSelectedExpert(e.target.value)}
-                  className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                >
-                  <option value="ALL">Tout le staff ({users.filter(u => isOperationalStaff(u)).length})</option>
-                  {users.filter(u => isOperationalStaff(u)).map(u => (
-                    <option key={u.id} value={u.id}>
-                      {u.full_name} {u.id === currentUser?.id ? '(Moi)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <select
+              value={selectedMonth}
+              onChange={(e) => handleSelectMonth(e.target.value)}
+              className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+            >
+              <option value="ALL">Tous les mois</option>
+              {FISCAL_MONTHS.filter(m => m.id !== 'ALL').map(m => (
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.quarter})
+                </option>
+              ))}
+            </select>
 
-              {/* Filtre Mois */}
-              <div className="flex flex-col">
-                <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                  Mois (FY27) :
-                </label>
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => handleSelectMonth(e.target.value)}
-                  className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                >
-                  <option value="ALL">Tous les mois</option>
-                  {FISCAL_MONTHS.filter(m => m.id !== 'ALL').map(m => (
-                    <option key={m.id} value={m.id}>
-                      {m.label} ({m.quarter})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Filtre Semaine */}
-              <div className="flex flex-col">
-                <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                  Semaine :
-                </label>
-                <select
-                  value={selectedWeek}
-                  onChange={(e) => handleSelectWeek(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                  className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                >
-                  <option value="ALL">
-                    {selectedMonth === 'ALL' ? `Toutes les semaines (${FISCAL_WEEKS_LIST.length})` : 'Toutes les semaines du mois'}
+            <select
+              value={selectedWeek}
+              onChange={(e) => handleSelectWeek(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+              className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+            >
+              <option value="ALL">
+                {selectedMonth === 'ALL' ? `Toutes semaines (${FISCAL_WEEKS_LIST.length})` : 'Toutes du mois'}
+              </option>
+              {(selectedMonth === 'ALL'
+                ? FISCAL_WEEKS_LIST
+                : FISCAL_WEEKS_LIST.filter(w => weekMatchesMonth(w, selectedMonth))
+              ).map((w) => {
+                const countInWeek = weeklyActivities.filter(a => matchesFiscalWeek(a.week_number, w.num)).length;
+                return (
+                  <option key={w.num} value={w.num}>
+                    {w.label}{w.isCurrent ? ' • En cours' : ''}{countInWeek > 0 ? ` (${countInWeek})` : ''}
                   </option>
-                  {(selectedMonth === 'ALL'
-                    ? FISCAL_WEEKS_LIST
-                    : FISCAL_WEEKS_LIST.filter(w => weekMatchesMonth(w, selectedMonth))
-                  ).map((w) => {
-                    const countInWeek = weeklyActivities.filter(a => matchesFiscalWeek(a.week_number, w.num)).length;
-                    return (
-                      <option key={w.num} value={w.num}>
-                        {w.label}{w.isCurrent ? ' • En cours' : ''}{countInWeek > 0 ? ` (${countInWeek})` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
+                );
+              })}
+            </select>
 
-              {/* Filtre Jour */}
-              <div className="flex flex-col">
-                <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                  Jour :
-                </label>
-                <select
-                  value={selectedDay}
-                  onChange={(e) => setSelectedDay(e.target.value)}
-                  className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                >
-                  <option value="ALL">Tous les jours</option>
-                  {WORK_DAYS.map(d => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-              </div>
+            <select
+              value={selectedDay}
+              onChange={(e) => setSelectedDay(e.target.value)}
+              className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+            >
+              <option value="ALL">Tous les jours</option>
+              {WORK_DAYS.map(d => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
 
-              {/* Filtre Jalon */}
-              <div className="flex flex-col">
-                <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                  Jalon :
-                </label>
-                <select
-                  value={selectedMilestone}
-                  onChange={(e) => setSelectedMilestone(e.target.value)}
-                  className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                >
-                  <option value="ALL">Tous les jalons</option>
-                  <option value="B09">B09 - Promptitude</option>
-                  <option value="B13">B13 - Quantification</option>
-                  <option value="TRANSVERSAL">Transversal</option>
-                </select>
-              </div>
+            <select
+              value={selectedMilestone}
+              onChange={(e) => setSelectedMilestone(e.target.value)}
+              className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+            >
+              <option value="ALL">Tous les jalons</option>
+              <option value="B09">Jalon B09</option>
+              <option value="B13">Jalon B13</option>
+              <option value="TRANSVERSAL">Transversal</option>
+            </select>
 
-              {/* Filtre Statut */}
-              <div className="flex flex-col">
-                <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                  Statut :
-                </label>
-                <select
-                  value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                >
-                  <option value="ALL">Tous les statuts</option>
-                  <option value="A_VENIR">Planifié</option>
-                  <option value="EN_COURS">En cours</option>
-                  <option value="REALISE">Réalisé</option>
-                  <option value="REPORTE">Reporté</option>
-                  <option value="NON_REALISE">Non Réalisé</option>
-                </select>
-              </div>
-            </div>
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+            >
+              <option value="ALL">Tous les statuts</option>
+              <option value="A_VENIR">Planifié</option>
+              <option value="EN_COURS">En cours</option>
+              <option value="REALISE">Réalisé</option>
+              <option value="REPORTE">Reporté</option>
+              <option value="NON_REALISE">Non Réalisé</option>
+            </select>
           </div>
         </div>
 
         {/* SECTION 4: TABLEAU SYNTHÉTIQUE REGROUPÉ PAR AGENT */}
-        <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-xs uppercase tracking-wide text-slate-800">
+              <span className="font-extrabold text-sm text-slate-900">
                 Planning des Activités &bull;{' '}
                 {selectedWeek !== 'ALL'
                   ? `Semaine ${String(selectedWeek).padStart(2, '0')}`
                   : 'Toutes les semaines'}
                 {selectedMonth !== 'ALL' ? ` • ${getMonthLabel(selectedMonth)}` : ''}
-                {selectedExpert !== 'ALL' ? ` • ${users.find(u => u.id === selectedExpert)?.full_name || ''}` : ' • Tout le staff'}
-                {selectedDay !== 'ALL' ? ` • Jour : ${selectedDay}` : ''}
+                {selectedExpert !== 'ALL' ? ` • ${users.find(u => u.id === selectedExpert)?.full_name || ''}` : ''}
+                {selectedDay !== 'ALL' ? ` • ${selectedDay}` : ''}
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                {filteredActivities.length} activité{filteredActivities.length > 1 ? 's' : ''}
-              </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                {groupedAgentPlanning.submittedGroups.length} agent{groupedAgentPlanning.submittedGroups.length > 1 ? 's' : ''} avec planning
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-50 text-teal-800">
+                {filteredActivities.length} act.
               </span>
               {groupedAgentPlanning.notSubmittedAgents.length > 0 && (
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700">
                   {groupedAgentPlanning.notSubmittedAgents.length} non soumis
                 </span>
               )}
             </div>
             <span className="text-[11px] text-slate-400">
-              Cliquez sur &laquo; Voir &raquo; pour consulter le détail d’une activité
+              Cliquez sur « Voir » pour consulter le détail d&apos;une activité
             </span>
           </div>
 
@@ -2141,23 +2074,23 @@ export default function PlanningHebdoPage() {
               </div>
 
               {/* VUE TABLEAU DESKTOP/TABLETTE (>= md) */}
-              <div className="hidden md:block bg-white rounded-xl border-2 border-slate-300 overflow-hidden shadow-xs">
+              <div className="hidden md:block bg-white overflow-hidden">
                 <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse min-w-[920px]">
                   <thead>
-                    <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-300 font-bold text-[10px] uppercase tracking-wider">
-                      <th className="py-3 px-3.5 border-r-2 border-slate-300">Personnel Responsable</th>
-                      <th className="py-3 px-3.5 border-r border-slate-300">Période &amp; Jour(s)</th>
-                      <th className="py-3 px-3 border-r border-slate-300 text-center">Jalon</th>
-                      <th className="py-3 px-4 border-r border-slate-300">Activité &amp; Lieu</th>
-                      <th className="py-3 px-3.5 border-r border-slate-300">Résultat Attendu</th>
-                      <th className="py-3 px-3.5 border-r border-slate-300">Statut &amp; Avancement</th>
-                      <th className="py-3 px-3.5 text-center">Actions</th>
+                    <tr className="bg-slate-50/90 text-slate-500 border-b border-slate-100 font-bold text-[10px] uppercase tracking-wider">
+                      <th className="py-3.5 px-5 border-r border-slate-100">Personnel Responsable</th>
+                      <th className="py-3.5 px-4">Période &amp; Jour(s)</th>
+                      <th className="py-3.5 px-3 text-center">Jalon</th>
+                      <th className="py-3.5 px-4">Activité &amp; Lieu</th>
+                      <th className="py-3.5 px-4">Résultat Attendu</th>
+                      <th className="py-3.5 px-4">Statut &amp; Avancement</th>
+                      <th className="py-3.5 px-5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {groupedAgentPlanning.submittedGroups.map((group, groupIdx) => {
-                      const rowBgClass = groupIdx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white';
+                      const rowBgClass = groupIdx % 2 === 1 ? 'bg-slate-50/30' : 'bg-white';
                       const isMineGroup = group.id === currentUser?.id;
 
                       return (
@@ -2165,19 +2098,19 @@ export default function PlanningHebdoPage() {
                           {group.activities.map((act, actIdx) => {
                             const isFirst = actIdx === 0;
                             const isLast = actIdx === group.activities.length - 1;
-                            const bottomBorderClass = isLast ? 'border-b-2 border-b-slate-300' : 'border-b border-b-slate-200';
+                            const bottomBorderClass = isLast ? 'border-b border-b-slate-200' : 'border-b border-b-slate-100';
                             const statusConf = STATUS_CONFIG[act.status] || STATUS_CONFIG.EN_COURS;
                             const canEdit = canEditActivity(act);
                             const actDays = act.days || (act.day_of_week === 'Toute la semaine' ? [...WORK_DAYS] : act.day_of_week.split(',').map(s => s.trim()));
                             const isFullWeek = act.day_of_week === 'Toute la semaine' || actDays.length === WORK_DAYS.length;
 
                             return (
-                              <tr key={act.id} className={`${rowBgClass} hover:bg-teal-50/40 transition group`}>
+                              <tr key={act.id} className={`${rowBgClass} hover:bg-slate-50/80 transition group`}>
                                 {/* Personnel Responsable (1 seule cellule fusionnée pour toutes les activités de l'agent) */}
                                 {isFirst && (
                                   <td
                                     rowSpan={group.activities.length}
-                                    className="py-3 px-3.5 align-top border-r-2 border-slate-300 border-b-2 border-b-slate-300 bg-slate-50/70 min-w-[190px]"
+                                    className="py-4 px-5 align-top border-r border-slate-100 border-b border-b-slate-200 bg-slate-50/50 min-w-[190px]"
                                   >
                                     <div className="flex items-start gap-2">
                                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 mt-1 shrink-0" />

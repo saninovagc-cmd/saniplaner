@@ -739,95 +739,102 @@ export default function TimesheetsPage() {
   return (
     <ModuleGuard moduleId="timesheets">
       <div className="space-y-6 font-sans">
-        {/* BANNER HEADER */}
-        <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Temps &amp; Rapports
-              </span>
-              <span className="text-xs text-slate-500 font-medium">AFGHS-PSI Bénin</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                FY2026-2027
-              </span>
-            </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-1 uppercase tracking-tight">
-              Timesheet &amp; Rapport
-            </h1>
-            <p className="text-xs text-slate-500">
-              Module unifié : feuilles de temps mensuelles (imputation B09/B13 à 8h/j) et rapports d&apos;activité mensuels individuels.
-            </p>
-          </div>
-
-          {activeSubModule === 'TIMESHEET' ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => {
-                  const data = filteredTimesheets.map(t => {
-                    const expert = users.find(u => u.id === t.expert_id);
-                    return {
-                      Période: t.month_name,
-                      Expert: expert?.full_name || 'Non assigné',
-                      Rôle: expert?.title || '',
-                      'Heures B09': t.total_hours_b09 || 0,
-                      'Heures B13': t.total_hours_b13 || 0,
-                      'Heures Fériées': t.total_hours_holiday || 0,
-                      'Heures Congés': t.total_hours_leave || 0,
-                      'Total Heures': t.grand_total_hours || (t.total_days_worked * 8),
-                      'Total Jours': t.total_days_worked,
-                      Statut: t.status,
-                      'Date Soumission': t.submission_date || 'Non soumis',
-                    };
-                  });
-                  exportToExcel(
-                    data,
-                    `SANINOVA_Recapitulatif_Timesheets_${monthScope === 'ALL' ? 'FY27' : selectedMonthId}`
-                  );
-                }}
-                className="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 rounded text-slate-700 text-xs font-semibold transition"
-                title="Exporter la liste récapitulative"
-              >
-                Export Excel Liste
-              </button>
-
-              {!isReadOnly ? (
-                <button
-                  onClick={() => handleOpenCalendar()}
-                  className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-bold shadow-xs transition flex items-center space-x-1"
-                >
-                  <span>+ Renseigner ma Feuille de Temps</span>
-                </button>
-              ) : (
-                <span className="px-2.5 py-1.5 rounded text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                  Supervision Globale (Lecture seule)
+        {/* EN-TÊTE EXÉCUTIF PREMIUM */}
+        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div className="absolute right-0 top-0 w-72 h-full bg-white/[0.03] -skew-x-12 pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-400/20 text-teal-200 border border-teal-400/30">
+                  Temps &amp; Rapports
                 </span>
-              )}
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/10 text-teal-100 border border-white/15">
+                  AFGHS — FY2026-2027
+                </span>
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Timesheet &amp; Rapport Mensuel
+              </h1>
+              <p className="text-xs sm:text-sm text-teal-100/75 max-w-2xl leading-relaxed">
+                Feuilles de temps mensuelles (imputation B09/B13 à 8h/j) et rapports d&apos;activité mensuels individuels.
+              </p>
             </div>
-          ) : null}
+
+            {activeSubModule === 'TIMESHEET' ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  onClick={() => {
+                    const data = filteredTimesheets.map(t => {
+                      const expert = users.find(u => u.id === t.expert_id);
+                      return {
+                        Période: t.month_name,
+                        Expert: expert?.full_name || 'Non assigné',
+                        Rôle: expert?.title || '',
+                        'Heures B09': t.total_hours_b09 || 0,
+                        'Heures B13': t.total_hours_b13 || 0,
+                        'Heures Fériées': t.total_hours_holiday || 0,
+                        'Heures Congés': t.total_hours_leave || 0,
+                        'Total Heures': t.grand_total_hours || (t.total_days_worked * 8),
+                        'Total Jours': t.total_days_worked,
+                        Statut: t.status,
+                        'Date Soumission': t.submission_date || 'Non soumis',
+                      };
+                    });
+                    exportToExcel(
+                      data,
+                      `SANINOVA_Recapitulatif_Timesheets_${monthScope === 'ALL' ? 'FY27' : selectedMonthId}`
+                    );
+                  }}
+                  className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold border border-white/15 transition cursor-pointer"
+                  title="Exporter la liste récapitulative"
+                >
+                  Export Excel
+                </button>
+
+                {!isReadOnly ? (
+                  <button
+                    onClick={() => handleOpenCalendar()}
+                    className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
+                  >
+                    <span className="text-base leading-none font-bold">+</span>
+                    <span>Renseigner ma feuille</span>
+                  </button>
+                ) : (
+                  <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
+                    👁️ Supervision Globale
+                  </span>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {/* SÉLECTEUR DE SOUS-MODULES : TIMESHEET MENSUEL | RAPPORT D'ACTIVITÉ MENSUEL */}
-        <div className="bg-slate-100/90 p-1.5 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => switchSubModule('TIMESHEET')}
-            className={`px-4 py-2.5 rounded-lg text-xs font-bold transition flex items-center justify-between ${
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
               activeSubModule === 'TIMESHEET'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-teal-600" />
+            <span className="flex items-center gap-2.5">
+              <span className={`w-2 h-2 rounded-full ${activeSubModule === 'TIMESHEET' ? 'bg-teal-300' : 'bg-teal-600'}`} />
               <span>Timesheet Mensuel</span>
             </span>
             <span className="flex items-center gap-1.5">
               {pendingForMe.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
                   {pendingForMe.length} à valider
                 </span>
               )}
-              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+              <span
+                className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold ${
+                  activeSubModule === 'TIMESHEET' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
                 {timesheets.length}
               </span>
             </span>
@@ -836,23 +843,27 @@ export default function TimesheetsPage() {
           <button
             type="button"
             onClick={() => switchSubModule('RAPPORT')}
-            className={`px-4 py-2.5 rounded-lg text-xs font-bold transition flex items-center justify-between ${
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
               activeSubModule === 'RAPPORT'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-indigo-600" />
+            <span className="flex items-center gap-2.5">
+              <span className={`w-2 h-2 rounded-full ${activeSubModule === 'RAPPORT' ? 'bg-indigo-300' : 'bg-indigo-500'}`} />
               <span>Rapport d&apos;activité mensuel</span>
             </span>
             <span className="flex items-center gap-1.5">
               {pendingReportsForMeCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
                   {pendingReportsForMeCount} à valider
                 </span>
               )}
-              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+              <span
+                className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold ${
+                  activeSubModule === 'RAPPORT' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
                 {(monthlyReports || []).length}
               </span>
             </span>
@@ -861,112 +872,82 @@ export default function TimesheetsPage() {
 
         {activeSubModule === 'TIMESHEET' ? (
           <>
-        {/* BARRE DE FILTRES EN HAUT — TIMESHEET MENSUEL */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
-            {/* Filtre Mois (FY27) */}
-            <div>
-              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Mois (FY27)
-              </label>
-              <select
-                value={monthScope === 'ALL' ? 'ALL' : selectedMonthId}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'ALL') {
-                    setMonthScope('ALL');
-                  } else {
-                    setSelectedMonthId(val);
-                    setMonthScope('CURRENT');
-                  }
-                }}
-                className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 font-semibold text-slate-900 outline-none focus:border-teal-700"
-              >
-                {FISCAL_MONTHS.map(m => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} {m.quarter !== 'ALL' ? `(${m.quarter})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+        {/* BARRE DE FILTRES ÉPURÉE — TIMESHEET MENSUEL */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-center">
+            <select
+              value={monthScope === 'ALL' ? 'ALL' : selectedMonthId}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === 'ALL') {
+                  setMonthScope('ALL');
+                } else {
+                  setSelectedMonthId(val);
+                  setMonthScope('CURRENT');
+                }
+              }}
+              className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-semibold text-slate-800 outline-none focus:border-teal-600 transition"
+            >
+              {FISCAL_MONTHS.map(m => (
+                <option key={m.id} value={m.id}>
+                  {m.label} {m.quarter !== 'ALL' ? `(${m.quarter})` : ''}
+                </option>
+              ))}
+            </select>
 
-            {/* Filtre Trimestre */}
-            <div>
-              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Trimestre
-              </label>
-              <select
-                value={selectedQuarter}
-                onChange={(e) => setSelectedQuarter(e.target.value)}
-                className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800 outline-none focus:border-teal-700"
-              >
-                {FISCAL_QUARTERS.map(q => (
-                  <option key={q.id} value={q.id}>
-                    {q.id === 'ALL' ? 'Tous les trimestres' : q.label.split('(')[0].trim()}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={selectedQuarter}
+              onChange={(e) => setSelectedQuarter(e.target.value)}
+              className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-medium text-slate-700 outline-none focus:border-teal-600 transition"
+            >
+              {FISCAL_QUARTERS.map(q => (
+                <option key={q.id} value={q.id}>
+                  {q.id === 'ALL' ? 'Tous les trimestres' : q.label.split('(')[0].trim()}
+                </option>
+              ))}
+            </select>
 
-            {/* Filtre Personnel (Chef de projet / Direction / S&E / Superviseurs) */}
             {canFilterByPersonnel && activeTab !== 'MES_TIMESHEETS' && (
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Personnel
-                </label>
-                <select
-                  value={selectedExpert}
-                  onChange={(e) => setSelectedExpert(e.target.value)}
-                  className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-900 outline-none focus:border-teal-700"
-                >
-                  <option value="ALL">Tout le personnel ({staffMembers.length})</option>
-                  {staffMembers.map(u => (
-                    <option key={u.id} value={u.id}>
-                      {u.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <select
+                value={selectedExpert}
+                onChange={(e) => setSelectedExpert(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-medium text-slate-700 outline-none focus:border-teal-600 transition"
+              >
+                <option value="ALL">Tout le personnel ({staffMembers.length})</option>
+                {staffMembers.map(u => (
+                  <option key={u.id} value={u.id}>
+                    {u.full_name}
+                  </option>
+                ))}
+              </select>
             )}
 
-            {/* Filtre Statut */}
             {activeTab !== 'VALIDES' && activeTab !== 'A_VALIDER' && (
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Statut
-                </label>
-                <select
-                  value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800 outline-none focus:border-teal-700"
-                >
-                  <option value="ALL">Tous les statuts</option>
-                  <option value="BROUILLON">Brouillon</option>
-                  <option value="SOUMIS">Soumis (En attente)</option>
-                  <option value="VALIDE_DIRECTION">Validé</option>
-                  <option value="REJETE">À corriger</option>
-                </select>
-              </div>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-medium text-slate-700 outline-none focus:border-teal-600 transition"
+              >
+                <option value="ALL">Tous les statuts</option>
+                <option value="BROUILLON">Brouillon</option>
+                <option value="SOUMIS">Soumis (En attente)</option>
+                <option value="VALIDE_DIRECTION">Validé</option>
+                <option value="REJETE">À corriger</option>
+              </select>
             )}
 
-            {/* Recherche + Réinitialiser */}
             <div className="flex items-center gap-1.5">
-              <div className="flex-1">
-                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                  Recherche
-                </label>
-                <input
-                  type="text"
-                  placeholder="Expert, notes, mois..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-teal-700 font-medium bg-white"
-                />
-              </div>
+              <input
+                type="text"
+                placeholder="Rechercher expert, mois..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-200 rounded-xl outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 font-medium bg-slate-50/60 focus:bg-white transition"
+              />
               <button
                 type="button"
                 onClick={handleResetTimesheetFilters}
-                className="mt-4 px-2.5 py-1.5 border border-slate-300 hover:bg-slate-100 rounded-lg text-[11px] font-bold text-slate-600 transition shrink-0"
+                className="px-3 py-2 border border-slate-200 bg-slate-50 hover:bg-slate-100 rounded-xl text-xs font-semibold text-slate-600 transition shrink-0 cursor-pointer"
                 title="Réinitialiser tous les filtres"
               >
                 Réinit.
@@ -975,29 +956,29 @@ export default function TimesheetsPage() {
           </div>
         </div>
 
-        {/* ALERTE POUR LE VALIDATEUR UNIQUE (Dr Hope AKOHOUVI AMOU) : INSTANCES EN ATTENTE */}
+        {/* ALERTE POUR LE VALIDATEUR UNIQUE : INSTANCES EN ATTENTE */}
         {isValidator && pendingForMe.length > 0 && activeTab !== 'A_VALIDER' && (
-          <div className="bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/5 border-l-4 border-amber-600 rounded-r-lg p-4 shadow-xs">
+          <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 sm:p-5 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start space-x-3">
-                <span className="text-2xl shrink-0">⏳</span>
+                <span className="text-xl shrink-0 mt-0.5">⏳</span>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-sm font-bold text-amber-950 uppercase tracking-wide">
-                      Instances de validation : {pendingForMe.length} Feuille{pendingForMe.length > 1 ? 's' : ''} de Temps en Attente
+                    <h4 className="text-sm font-extrabold text-amber-950">
+                      {pendingForMe.length} feuille{pendingForMe.length > 1 ? 's' : ''} de temps en attente de validation
                     </h4>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900 animate-pulse border border-amber-300">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
                       Validateur Unique
                     </span>
                   </div>
-                  <p className="text-xs text-amber-900/90 mt-1">
+                  <p className="text-xs text-amber-900/80 mt-1">
                     En tant que validateur unique (<strong>Dr Hope AKOHOUVI AMOU</strong>), vous pouvez valider chaque feuille soumise ou la renvoyer avec vos observations.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     {pendingForMe.slice(0, 5).map(p => {
                       const u = users.find(x => x.id === p.expert_id);
                       return (
-                        <span key={p.id} className="text-[11px] px-2 py-0.5 rounded bg-white/90 border border-amber-300 text-amber-950 font-medium">
+                        <span key={p.id} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-amber-200 text-amber-950 font-medium">
                           {u?.full_name || 'Expert'} ({p.month_name}) &bull; <strong className="font-mono">{p.total_days_worked}j</strong>
                         </span>
                       );
@@ -1015,23 +996,23 @@ export default function TimesheetsPage() {
                   handleSelectTab('A_VALIDER');
                   setMonthScope('ALL');
                 }}
-                className="px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-bold shadow-xs transition shrink-0 flex items-center space-x-1.5 self-start sm:self-auto"
+                className="px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-xl text-xs font-bold shadow-xs transition shrink-0 flex items-center space-x-1.5 self-start sm:self-auto cursor-pointer"
               >
-                <span>Voir les instances ({pendingForMe.length})</span>
+                <span>Examiner ({pendingForMe.length})</span>
                 <span>&rarr;</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* ALERTE POUR L'AGENT : FEUILLES RENVOYÉES À CORRIGER AVEC OBSERVATIONS */}
+        {/* ALERTE POUR L'AGENT : FEUILLES RENVOYÉES À CORRIGER */}
         {myCorrectionsNeeded.length > 0 && (
-          <div className="bg-rose-50/90 border-l-4 border-rose-600 rounded-r-lg p-4 shadow-xs space-y-2.5">
+          <div className="bg-rose-50/80 border border-rose-200 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-sm font-bold text-rose-950 uppercase tracking-wide">
+              <h4 className="text-sm font-extrabold text-rose-950">
                 Action requise : {myCorrectionsNeeded.length} feuille{myCorrectionsNeeded.length > 1 ? 's' : ''} de temps à corriger
               </h4>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-200 text-rose-950 border border-rose-300">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-900">
                 Observations du validateur
               </span>
             </div>
@@ -1039,7 +1020,7 @@ export default function TimesheetsPage() {
               {myCorrectionsNeeded.map(item => (
                 <div
                   key={item.id}
-                  className="bg-white border border-rose-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  className="bg-white border border-rose-200/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                 >
                   <div>
                     <span className="font-bold text-rose-900 block">
@@ -1053,7 +1034,7 @@ export default function TimesheetsPage() {
                   <button
                     type="button"
                     onClick={() => handleOpenCalendar(item, false)}
-                    className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold shadow-xs transition shrink-0 self-start sm:self-auto"
+                    className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs transition shrink-0 self-start sm:self-auto cursor-pointer"
                   >
                     Corriger maintenant
                   </button>
@@ -1063,27 +1044,27 @@ export default function TimesheetsPage() {
           </div>
         )}
 
-        {/* BARRE D'ONGLETS PRINCIPALE & SCOPE MENSUEL */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-2">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* BARRE D'ONGLETS & SCOPE MENSUEL */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
             {isValidator && (
               <button
                 onClick={() => handleSelectTab('A_VALIDER')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-2 ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 border cursor-pointer ${
                   activeTab === 'A_VALIDER'
-                    ? 'bg-amber-700 text-white shadow-xs'
+                    ? 'bg-amber-700 text-white border-amber-700 shadow-2xs'
                     : pendingForMe.length > 0
-                    ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
-                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border-amber-200'
+                    : 'bg-white text-slate-600 hover:bg-slate-50 border-slate-200'
                 }`}
               >
-                <span>⏳ Instances de Validation</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                <span>⏳ À valider</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                   activeTab === 'A_VALIDER'
-                    ? 'bg-white text-amber-800'
+                    ? 'bg-white/20 text-white'
                     : pendingForMe.length > 0
-                    ? 'bg-amber-600 text-white animate-pulse'
-                    : 'bg-slate-200 text-slate-700'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-100 text-slate-600'
                 }`}>
                   {pendingForMe.length}
                 </span>
@@ -1093,14 +1074,16 @@ export default function TimesheetsPage() {
             {canViewAllStaff && (
               <button
                 onClick={() => handleSelectTab('TOUS')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 border cursor-pointer ${
                   activeTab === 'TOUS'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    ? 'bg-teal-900 text-white border-teal-900 shadow-2xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-50 border-slate-200'
                 }`}
               >
-                <span>Toutes les Feuilles</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
+                <span>Toutes les feuilles</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                  activeTab === 'TOUS' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
                   {accessibleTimesheets.length}
                 </span>
               </button>
@@ -1109,19 +1092,21 @@ export default function TimesheetsPage() {
             {!isReadOnly && (
               <button
                 onClick={() => handleSelectTab('MES_TIMESHEETS')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 border cursor-pointer ${
                   activeTab === 'MES_TIMESHEETS'
-                    ? 'bg-teal-700 text-white shadow-xs'
-                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    ? 'bg-teal-900 text-white border-teal-900 shadow-2xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-50 border-slate-200'
                 }`}
               >
-                <span>Mes Feuilles</span>
+                <span>Mes feuilles</span>
                 {myCorrectionsNeeded.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white">
                     {myCorrectionsNeeded.length} à corriger
                   </span>
                 )}
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                  activeTab === 'MES_TIMESHEETS' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
                   {accessibleTimesheets.filter(t => t.expert_id === (currentUser?.id || '')).length}
                 </span>
               </button>
@@ -1129,37 +1114,38 @@ export default function TimesheetsPage() {
 
             <button
               onClick={() => handleSelectTab('VALIDES')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 border cursor-pointer ${
                 activeTab === 'VALIDES'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
+                  : 'bg-white text-slate-600 hover:bg-slate-50 border-slate-200'
               }`}
             >
               <span>Validées</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                activeTab === 'VALIDES' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
                 {accessibleTimesheets.filter(t => t.status === 'VALIDE_DIRECTION').length}
               </span>
             </button>
           </div>
 
-          {/* Commutateur de portée temporelle */}
-          <div className="flex items-center space-x-1 text-xs bg-slate-100 p-1 rounded-lg border border-slate-200 self-start sm:self-auto">
+          <div className="flex items-center space-x-1 text-xs bg-white p-1 rounded-xl border border-slate-200/90 shadow-2xs self-start sm:self-auto">
             <button
               onClick={() => setMonthScope('ALL')}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 monthScope === 'ALL'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-teal-900 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Tous les mois
             </button>
             <button
               onClick={() => setMonthScope('CURRENT')}
-              className={`px-2.5 py-1 rounded text-xs font-bold transition ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 monthScope === 'CURRENT'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-teal-900 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               {currentMonthConfig.label.split(' ')[0]} {curYear}
@@ -1167,97 +1153,81 @@ export default function TimesheetsPage() {
           </div>
         </div>
 
-        {/* CARTES STATISTIQUES */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Jours Déclarés</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-2xl font-bold text-slate-900">{totalDays} j</h3>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                {totalDeclared} fiche(s)
-              </span>
+        {/* CARTES STATISTIQUES ÉPURÉES */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Jours Déclarés</p>
+              <span className="text-[10px] font-mono font-semibold text-slate-500">{totalDeclared} fiche(s)</span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">
-              {monthScope === 'ALL' ? 'Tous les mois (FY27)' : `Mois de ${currentMonthConfig.label}`} ({totalDays * 8} heures)
+            <h3 className="text-2xl font-extrabold text-slate-900">{totalDays} j</h3>
+            <p className="text-[11px] text-slate-500">
+              {monthScope === 'ALL' ? 'Tous les mois (FY27)' : currentMonthConfig.label} ({totalDays * 8}h)
             </p>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Validés</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-2xl font-bold text-emerald-700">{validatedCount}</h3>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                Validé
-              </span>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Validées</p>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">
-              Approuvés par Dr Hope AKOHOUVI AMOU
-            </p>
+            <h3 className="text-2xl font-extrabold text-emerald-700">{validatedCount}</h3>
+            <p className="text-[11px] text-slate-500">Approuvées Direction</p>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Soumis (En attente)</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className="text-2xl font-bold text-blue-700">{submittedCount}</h3>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
-                Soumis
-              </span>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">En attente</p>
+              <span className="w-2 h-2 rounded-full bg-sky-500" />
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">
-              En attente de validation Direction
-            </p>
+            <h3 className="text-2xl font-extrabold text-sky-700">{submittedCount}</h3>
+            <p className="text-[11px] text-slate-500">Soumises pour validation</p>
           </div>
 
-          <div className={`bg-white p-4 rounded-lg border shadow-xs ${
-            rejectedCount > 0 ? 'border-rose-300 ring-1 ring-rose-200' : 'border-slate-200'
+          <div className={`bg-white p-5 rounded-2xl border shadow-2xs space-y-2 ${
+            rejectedCount > 0 ? 'border-rose-300 ring-1 ring-rose-200/70' : 'border-slate-200/90'
           }`}>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">À corriger / Brouillon</p>
-            <div className="flex items-baseline justify-between mt-1">
-              <h3 className={`text-2xl font-bold ${
-                rejectedCount > 0 ? 'text-rose-700' : draftOnlyCount > 0 ? 'text-amber-700' : 'text-slate-700'
-              }`}>
-                {rejectedCount + draftOnlyCount}
-              </h3>
-              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                rejectedCount > 0
-                  ? 'bg-rose-50 text-rose-800 border-rose-200'
-                  : 'bg-slate-100 text-slate-700 border-slate-200'
-              }`}>
-                {rejectedCount} à corriger / {draftOnlyCount} brouillon
-              </span>
+            <div className="flex items-center justify-between">
+              <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Brouillon / À corriger</p>
+              <span className={`w-2 h-2 rounded-full ${rejectedCount > 0 ? 'bg-rose-500' : 'bg-amber-400'}`} />
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">
-              À compléter ou corriger puis soumettre
+            <h3 className={`text-2xl font-extrabold ${
+              rejectedCount > 0 ? 'text-rose-700' : draftOnlyCount > 0 ? 'text-amber-700' : 'text-slate-700'
+            }`}>
+              {rejectedCount + draftOnlyCount}
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              {rejectedCount} à corriger &bull; {draftOnlyCount} brouillon(s)
             </p>
           </div>
         </div>
 
-        {/* PANNEAU SUIVI DU QUOTA ANNUEL LOE & TEMPS RESTANT PAR ACTIVITÉ (FY27) */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        {/* PANNEAU SUIVI DU QUOTA ANNUEL LOE */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <div className="p-5 bg-white border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                  Suivi du Quota Annuel &amp; Temps Restant par Activité — {summaryExpertObj?.full_name || 'Personnel'}
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Quota Annuel LOE — {summaryExpertObj?.full_name || 'Personnel'}
                 </h3>
-                <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-mono font-bold">
-                  {summaryLedger.total_worked_days} j / {summaryLedger.annual_quota_days} j utilisés
+                <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 text-[10.5px] font-mono font-bold">
+                  {summaryLedger.total_worked_days} j / {summaryLedger.annual_quota_days} j
                 </span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold ${
                   summaryLedger.total_remaining_days < 0
-                    ? 'bg-rose-50 text-rose-800 border-rose-200'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'bg-emerald-50 text-emerald-700'
                 }`}>
-                  Reste annuel : {summaryLedger.total_remaining_days} j ({summaryLedger.total_remaining_hours} h)
+                  Reste : {summaryLedger.total_remaining_days} j ({summaryLedger.total_remaining_hours} h)
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">
-                B09 : <strong className="font-mono text-teal-900">{summaryLedger.b09.used_days} j</strong> / {summaryLedger.b09.quota_days} j (reste <strong className="font-mono">{summaryLedger.b09.remaining_days} j</strong>)
+              <p className="text-xs text-slate-500 mt-1">
+                B09 : <strong className="font-mono text-teal-800">{summaryLedger.b09.used_days}j</strong> / {summaryLedger.b09.quota_days}j
                 &nbsp;&bull;&nbsp;
-                B13 : <strong className="font-mono text-indigo-900">{summaryLedger.b13.used_days} j</strong> / {summaryLedger.b13.quota_days} j (reste <strong className="font-mono">{summaryLedger.b13.remaining_days} j</strong>)
+                B13 : <strong className="font-mono text-indigo-800">{summaryLedger.b13.used_days}j</strong> / {summaryLedger.b13.quota_days}j
                 {summaryLedger.unattributed_legacy_hours > 0 && (
                   <span className="text-amber-700">
-                    &nbsp;&bull;&nbsp;Dont {Number((summaryLedger.unattributed_legacy_hours / 8).toFixed(1))} j d&apos;anciennes fiches non ventilées par activité
+                    &nbsp;&bull;&nbsp;Dont {Number((summaryLedger.unattributed_legacy_hours / 8).toFixed(1))}j non ventilés
                   </span>
                 )}
               </p>
@@ -1266,11 +1236,11 @@ export default function TimesheetsPage() {
             <button
               type="button"
               onClick={() => setShowLoeDetails(v => !v)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 transition self-start lg:self-auto shrink-0"
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition self-start lg:self-auto shrink-0 cursor-pointer"
             >
               {showLoeDetails
-                ? `Masquer les lignes (${summaryLedger.lines.length})`
-                : `Voir le temps restant par activité (${summaryLedger.lines.length})`}
+                ? `Masquer le détail (${summaryLedger.lines.length})`
+                : `Voir le détail par activité (${summaryLedger.lines.length})`}
             </button>
           </div>
 
@@ -1396,12 +1366,12 @@ export default function TimesheetsPage() {
               return (
                 <div
                   key={ts.id}
-                  className={`bg-white rounded-lg border shadow-xs p-5 space-y-4 hover:border-slate-300 transition ${
+                  className={`bg-white rounded-2xl border shadow-2xs p-5 sm:p-6 space-y-4 hover:border-teal-300/80 hover:shadow-sm transition ${
                     ts.status === 'REJETE' && isAuthor
-                      ? 'border-rose-400 ring-1 ring-rose-300'
+                      ? 'border-rose-300 ring-1 ring-rose-200/70'
                       : isPendingForMe
-                      ? 'border-amber-400 ring-1 ring-amber-300'
-                      : 'border-slate-200'
+                      ? 'border-amber-300 ring-1 ring-amber-200/70'
+                      : 'border-slate-200/90'
                   }`}
                 >
                   {/* Alerte action requise pour le Validateur Unique (Dr Hope AKOHOUVI AMOU) */}
