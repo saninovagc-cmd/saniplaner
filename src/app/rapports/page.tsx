@@ -25,56 +25,81 @@ function ReportsPageInner() {
     }
   }, [searchParams]);
 
+  const totalAttachments = (periodicReports || []).reduce(
+    (sum, r) => sum + 1 + (r?.attachments?.length || 0),
+    0
+  );
+
   return (
     <ModuleGuard moduleId="rapports">
-      <div className="space-y-5 font-sans">
-        {/* Top Institutional Banner */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Rapports &amp; Exports
-              </span>
-              <span className="text-xs text-slate-500 font-medium">
-                Centre de Reporting Officiel &amp; Suivi des Indicateurs
-              </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                FY2026-2027
-              </span>
+      <div className="space-y-6 font-sans pb-10">
+        {/* En-tête exécutif premium */}
+        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div className="absolute right-0 top-0 w-72 h-full bg-white/[0.03] -skew-x-12 pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-400/20 text-teal-200 border border-teal-400/30">
+                  Rapports &amp; Exports
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/10 text-teal-100 border border-white/15">
+                  FY2026-2027
+                </span>
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Centre de Reporting &amp; Indicateurs
+              </h1>
+              <p className="text-xs sm:text-sm text-teal-100/75 max-w-2xl leading-relaxed">
+                Archivage structuré des rapports périodiques avec pièces justificatives et tableau de bord analytique en temps réel.
+              </p>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-1.5 uppercase tracking-tight">
-              Rapports Périodiques &amp; Rapport des Indicateurs
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Dépôt structuré des rapports mensuels, trimestriels, semestriels et annuels avec pièces justificatives, et suivi analytique en temps réel de tous les indicateurs du projet.
-            </p>
-          </div>
 
-          {isReadOnly && (
-            <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200 shrink-0">
-              {currentUser?.role === 'conseil_admin'
-                ? "👁️ Conseil d'Administration (Lecture seule)"
-                : '👁️ Mode Consultation Seule (PSI / ABMS)'}
-            </span>
-          )}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-4 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/15">
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">Rapports</span>
+                  <span className="text-lg font-extrabold leading-tight">{(periodicReports || []).length}</span>
+                </div>
+                <div className="w-px h-7 bg-white/15" />
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">Pièces</span>
+                  <span className="text-lg font-extrabold leading-tight">{totalAttachments}</span>
+                </div>
+              </div>
+
+              {isReadOnly && (
+                <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
+                  {currentUser?.role === 'conseil_admin'
+                    ? "👁️ Conseil d'Administration"
+                    : '👁️ Consultation Seule'}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* 2 Sub-Modules Navigation Bar */}
-        <div className="bg-slate-100/90 p-1.5 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {/* Navigation épurée entre les 2 sous-modules */}
+        <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => setActiveSubModule('PERIODIQUES')}
-            className={`px-4 py-3 rounded-lg text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
               activeSubModule === 'PERIODIQUES'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="flex items-center space-x-2">
-              <FolderKanban className={`w-4 h-4 ${activeSubModule === 'PERIODIQUES' ? 'text-teal-700' : 'text-slate-500'}`} />
-              <span>1. Rapports Périodiques (Mensuel, Trimestriel, Semestriel &amp; Annuel)</span>
+            <span className="flex items-center space-x-2.5">
+              <FolderKanban className={`w-4 h-4 ${activeSubModule === 'PERIODIQUES' ? 'text-teal-300' : 'text-slate-400'}`} />
+              <span>Rapports Périodiques (Mensuel, Trimestriel, Semestriel &amp; Annuel)</span>
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 font-mono text-[10px] font-bold shrink-0 ml-2">
+            <span
+              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ml-2 ${
+                activeSubModule === 'PERIODIQUES'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
               {(periodicReports || []).length}
             </span>
           </button>
@@ -82,23 +107,29 @@ function ReportsPageInner() {
           <button
             type="button"
             onClick={() => setActiveSubModule('INDICATEURS')}
-            className={`px-4 py-3 rounded-lg text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
               activeSubModule === 'INDICATEURS'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="flex items-center space-x-2">
-              <BarChart3 className={`w-4 h-4 ${activeSubModule === 'INDICATEURS' ? 'text-indigo-700' : 'text-slate-500'}`} />
-              <span>2. Rapport des Indicateurs &amp; Exports Consolidés</span>
+            <span className="flex items-center space-x-2.5">
+              <BarChart3 className={`w-4 h-4 ${activeSubModule === 'INDICATEURS' ? 'text-teal-300' : 'text-slate-400'}`} />
+              <span>Rapport des Indicateurs &amp; Exports Consolidés</span>
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold shrink-0 ml-2">
+            <span
+              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ml-2 ${
+                activeSubModule === 'INDICATEURS'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
               Temps réel
             </span>
           </button>
         </div>
 
-        {/* Active Sub-Module Content */}
+        {/* Contenu du sous-module actif */}
         {activeSubModule === 'PERIODIQUES' ? (
           <PeriodicReportsSection />
         ) : (

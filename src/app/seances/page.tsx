@@ -1360,68 +1360,67 @@ export default function SeancesPage() {
     <ModuleGuard moduleId="seances">
       <div className="space-y-6 font-sans">
         
-        {/* EN-TÊTE PRINCIPAL */}
-        <div className="bg-gradient-to-r from-teal-900 via-teal-800 to-slate-900 rounded-2xl p-6 text-white shadow-md">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="bg-teal-500/30 text-teal-200 border border-teal-400/30 text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wide">
-                  Gouvernance & Coordination
+        {/* EN-TÊTE EXÉCUTIF PREMIUM */}
+        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div className="absolute right-0 top-0 w-72 h-full bg-white/[0.03] -skew-x-12 pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-400/20 text-teal-200 border border-teal-400/30">
+                  Gouvernance &amp; Coordination
                 </span>
-                <span className="bg-white/10 text-white/90 text-xs px-2.5 py-0.5 rounded-full font-medium">
-                  GTT, Coordination, Comités & Ateliers
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-teal-100 border border-white/15">
+                  GTT &bull; Coordination &bull; Comités &bull; Ateliers
                 </span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-2">
-                Séances & Réunions Officielles
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Séances &amp; Réunions Officielles
               </h1>
-              <p className="text-teal-100/90 text-sm mt-1 max-w-2xl leading-relaxed">
-                Planification, traçabilité des participants, procès-verbaux (PV), gestion des ordres du jour, décisions clés et galerie photos des sessions en présentiel et en visio.
+              <p className="text-xs sm:text-sm text-teal-100/75 max-w-2xl leading-relaxed">
+                Planification, feuilles d&apos;émargement, procès-verbaux, décisions clés et pièces justificatives de vos réunions.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleExportExcel}
-                className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition flex items-center space-x-1.5 shadow-xs"
+                className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl border border-white/15 transition cursor-pointer"
               >
-                <span></span>
-                <span>Export Excel</span>
+                Export Excel
               </button>
               <button
                 type="button"
                 onClick={handleExportPdfList}
-                className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition flex items-center space-x-1.5 shadow-xs"
+                className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl border border-white/15 transition cursor-pointer"
               >
-                <span></span>
-                <span>Registre PDF</span>
+                Registre PDF
               </button>
               {!isPartner ? (
                 <button
                   type="button"
                   onClick={handleOpenCreateModal}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg shadow-sm transition flex items-center space-x-1.5"
+                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
                 >
-                  <span className="text-base font-bold">+</span>
-                  <span>Planifier une Séance</span>
+                  <span className="text-base leading-none font-bold">+</span>
+                  <span>Planifier une séance</span>
                 </button>
               ) : (
-                <span className="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-500/20 text-white border border-blue-300/40">
-                  {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
+                <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
+                  {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration" : '👁️ Consultation Seule'}
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* BANNIÈRE RETOUR SYNCHRONISATION CLOUD */}
+        {/* BANNIÈRE RETOUR SYNCHRONISATION */}
         {syncFeedback && (
           <div
-            className={`rounded-xl border-2 px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold shadow-2xs ${
+            className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold shadow-2xs ${
               syncFeedback.type === 'success'
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
             }`}
           >
             <div className="flex items-center space-x-2">
@@ -1431,7 +1430,7 @@ export default function SeancesPage() {
             <button
               type="button"
               onClick={() => setSyncFeedback(null)}
-              className="px-2 py-0.5 rounded hover:bg-black/5 font-bold"
+              className="px-2 py-0.5 rounded hover:bg-black/5 font-bold cursor-pointer"
               aria-label="Fermer"
             >
               ✕
@@ -1439,26 +1438,26 @@ export default function SeancesPage() {
           </div>
         )}
 
-        {/* CARTES DE STATISTIQUES */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {/* CARTES KPI ÉPURÉES ET INTERACTIVES */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <button
             type="button"
             onClick={() => {
               setActiveTab('LISTE');
               setSelectedStatus(prev => prev === 'TERMINEE' ? 'ALL' : 'TERMINEE');
             }}
-            className={`text-left bg-white rounded-xl border p-4 shadow-xs transition cursor-pointer ${
+            className={`text-left bg-white rounded-2xl border p-5 shadow-2xs transition cursor-pointer ${
               selectedStatus === 'TERMINEE' && activeTab === 'LISTE'
-                ? 'border-emerald-600 bg-emerald-50/40 ring-2 ring-emerald-500/30'
-                : 'border-emerald-200 bg-emerald-50/20 hover:border-emerald-400'
+                ? 'border-emerald-500 ring-2 ring-emerald-500/15'
+                : 'border-slate-200/90 hover:border-emerald-300'
             }`}
-            title="Filtrer les séances terminées"
           >
-            <span className="text-[11px] font-bold text-emerald-800 uppercase flex items-center space-x-1">
-              <span>Déjà Réalisées</span>
-            </span>
-            <div className="text-2xl font-black text-emerald-900 mt-1">{stats.completedCount}</div>
-            <span className="text-[10px] text-emerald-700 font-medium">PV & rapports validés</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Réalisées</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            </div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-2">{stats.completedCount}</div>
+            <span className="text-[11px] text-slate-500 mt-1 block">PV &amp; rapports validés</span>
           </button>
 
           <button
@@ -1467,18 +1466,18 @@ export default function SeancesPage() {
               setActiveTab('LISTE');
               setSelectedStatus(prev => prev === 'PLANIFIEE' ? 'ALL' : 'PLANIFIEE');
             }}
-            className={`text-left bg-white rounded-xl border p-4 shadow-xs transition cursor-pointer ${
+            className={`text-left bg-white rounded-2xl border p-5 shadow-2xs transition cursor-pointer ${
               selectedStatus === 'PLANIFIEE' && activeTab === 'LISTE'
-                ? 'border-blue-600 bg-blue-50/40 ring-2 ring-blue-500/30'
-                : 'border-blue-200 bg-blue-50/20 hover:border-blue-400'
+                ? 'border-sky-500 ring-2 ring-sky-500/15'
+                : 'border-slate-200/90 hover:border-sky-300'
             }`}
-            title="Filtrer les séances planifiées"
           >
-            <span className="text-[11px] font-bold text-blue-800 uppercase flex items-center space-x-1">
-              <span>Planifiées</span>
-            </span>
-            <div className="text-2xl font-black text-blue-900 mt-1">{stats.plannedCount}</div>
-            <span className="text-[10px] text-blue-700 font-medium">À venir / En cours</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Planifiées</span>
+              <span className="w-2 h-2 rounded-full bg-sky-500" />
+            </div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-2">{stats.plannedCount}</div>
+            <span className="text-[11px] text-slate-500 mt-1 block">À venir ou en cours</span>
           </button>
 
           <button
@@ -1487,16 +1486,18 @@ export default function SeancesPage() {
               setActiveTab('LISTE');
               setSelectedType(prev => prev === 'GTT' ? 'ALL' : 'GTT');
             }}
-            className={`text-left bg-white rounded-xl border p-4 shadow-xs transition cursor-pointer ${
+            className={`text-left bg-white rounded-2xl border p-5 shadow-2xs transition cursor-pointer ${
               selectedType === 'GTT' && activeTab === 'LISTE'
-                ? 'border-indigo-600 bg-indigo-50/40 ring-2 ring-indigo-500/30'
-                : 'border-indigo-200 bg-indigo-50/20 hover:border-indigo-400'
+                ? 'border-indigo-500 ring-2 ring-indigo-500/15'
+                : 'border-slate-200/90 hover:border-indigo-300'
             }`}
-            title="Filtrer les séances GTT"
           >
-            <span className="text-[11px] font-bold text-indigo-800 uppercase">Groupes GTT</span>
-            <div className="text-2xl font-black text-indigo-900 mt-1">{stats.gttCount}</div>
-            <span className="text-[10px] text-indigo-700 font-medium">B13 Quantif & eSIGL</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Groupes GTT</span>
+              <span className="w-2 h-2 rounded-full bg-indigo-500" />
+            </div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-2">{stats.gttCount}</div>
+            <span className="text-[11px] text-slate-500 mt-1 block">B13 Quantif &amp; eSIGL</span>
           </button>
 
           <button
@@ -1505,116 +1506,94 @@ export default function SeancesPage() {
               setActiveTab('LISTE');
               setSelectedType(prev => prev === 'COORDINATION' ? 'ALL' : 'COORDINATION');
             }}
-            className={`text-left bg-white rounded-xl border p-4 shadow-xs transition cursor-pointer ${
+            className={`text-left bg-white rounded-2xl border p-5 shadow-2xs transition cursor-pointer ${
               selectedType === 'COORDINATION' && activeTab === 'LISTE'
-                ? 'border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/30'
-                : 'border-teal-200 bg-teal-50/20 hover:border-teal-400'
+                ? 'border-teal-600 ring-2 ring-teal-500/15'
+                : 'border-slate-200/90 hover:border-teal-300'
             }`}
-            title="Filtrer les réunions de coordination"
           >
-            <span className="text-[11px] font-bold text-teal-800 uppercase">Coordination</span>
-            <div className="text-2xl font-black text-teal-900 mt-1">{stats.coordCount}</div>
-            <span className="text-[10px] text-teal-700 font-medium">Équipe SaniNova</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Coordination</span>
+              <span className="text-[10px] font-semibold text-slate-400">{stats.presentielCount} site &bull; {stats.enLigneCount} visio</span>
+            </div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-2">{stats.coordCount}</div>
+            <span className="text-[11px] text-slate-500 mt-1 block">{stats.totalPhotos} photo(s) archivée(s)</span>
           </button>
-
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Présentiel / Visio</span>
-            <div className="text-xl font-black text-slate-900 mt-1">
-              {stats.presentielCount} <span className="text-xs text-slate-400 font-medium">site</span> / {stats.enLigneCount} <span className="text-xs text-slate-400 font-medium">visio</span>
-            </div>
-            <span className="text-[10px] text-teal-800 font-medium">Formats de réunion</span>
-          </div>
-
-          <div className="bg-white rounded-xl border border-amber-200 bg-amber-50/20 p-4 shadow-xs">
-            <span className="text-[11px] font-bold text-amber-800 uppercase">Clichés Photos</span>
-            <div className="text-2xl font-black text-amber-900 mt-1">{stats.totalPhotos}</div>
-            <span className="text-[10px] text-amber-700 font-medium">Justificatifs visuels</span>
-          </div>
         </div>
 
-        {/* ONGLET DE NAVIGATION SECONDAIRE & COMMUTATEUR DE VUE */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1 items-center">
-            <button
-              type="button"
-              onClick={() => setActiveTab('LISTE')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
-                activeTab === 'LISTE'
-                  ? 'bg-teal-800 text-white shadow-2xs'
-                  : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300'
-              }`}
-            >
-              <span>📂</span>
-              <span>Séances &amp; Réunions ({meetings.length})</span>
-            </button>
+        {/* BARRE DE NAVIGATION, RECHERCHE & FILTRES UNIFIÉE */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Onglets Liste / Galerie */}
+            <div className="flex items-center space-x-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/70 self-start">
+              <button
+                type="button"
+                onClick={() => setActiveTab('LISTE')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'LISTE'
+                    ? 'bg-teal-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Séances ({meetings.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('PHOTOS')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'PHOTOS'
+                    ? 'bg-teal-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Photos ({stats.totalPhotos})
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('PHOTOS')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 ${
-                activeTab === 'PHOTOS'
-                  ? 'bg-amber-800 text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <span>📸</span>
-              <span>Galerie Photos ({stats.totalPhotos})</span>
-            </button>
+            {activeTab === 'LISTE' && (
+              <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+                <input
+                  type="text"
+                  placeholder="Rechercher par titre, lieu, structure, participant..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="flex-1 lg:max-w-sm text-xs border border-slate-200 rounded-xl px-3.5 py-2 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 bg-slate-50/60 focus:bg-white transition"
+                />
+
+                <div className="flex items-center space-x-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 self-start sm:self-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('TABLE')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      viewMode === 'TABLE'
+                        ? 'bg-white text-teal-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Tableau
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('CARDS')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      viewMode === 'CARDS'
+                        ? 'bg-white text-teal-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Cartes
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Commutateur Mode Tableau / Cartes */}
           {activeTab === 'LISTE' && (
-            <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start md:self-auto">
-              <button
-                type="button"
-                onClick={() => setViewMode('TABLE')}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition flex items-center space-x-1.5 ${
-                  viewMode === 'TABLE'
-                    ? 'bg-white text-teal-900 shadow-2xs font-extrabold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Vue Tableau fluide, compacte et rapide"
-              >
-                <span>Vue Tableau</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('CARDS')}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition flex items-center space-x-1.5 ${
-                  viewMode === 'CARDS'
-                    ? 'bg-white text-teal-900 shadow-2xs font-extrabold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Vue Cartes détaillées"
-              >
-                <span>Vue Cartes</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* FILTRES & RECHERCHE */}
-        {activeTab === 'LISTE' && (
-        <div className="bg-slate-50/90 rounded-xl border-2 border-slate-200/90 p-4 shadow-2xs space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Recherche mot-clé :</label>
-              <input
-                type="text"
-                placeholder="Rechercher..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full text-xs border-2 border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium bg-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Type de réunion :</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-3 border-t border-slate-100">
               <select
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value)}
-                className="w-full text-xs border-2 border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium bg-white"
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-teal-600 font-medium text-slate-700 bg-slate-50/60 focus:bg-white transition"
               >
                 <option value="ALL">Tous les types</option>
                 <option value="GTT">GTT (Groupe Technique)</option>
@@ -1624,55 +1603,43 @@ export default function SeancesPage() {
                 <option value="ATELIER">Atelier Technique</option>
                 <option value="AUTRE">Autre séance</option>
               </select>
-            </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Organisation :</label>
               <select
                 value={selectedOrgType}
                 onChange={(e) => setSelectedOrgType(e.target.value)}
-                className="w-full text-xs border-2 border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium bg-white"
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-teal-600 font-medium text-slate-700 bg-slate-50/60 focus:bg-white transition"
               >
-                <option value="ALL">Tous les initiateurs</option>
-                <option value="INTERNAL">️ Organisées par nous (SaniNova)</option>
-                <option value="EXTERNAL"> Organisées par autre structure</option>
+                <option value="ALL">Tous initiateurs</option>
+                <option value="INTERNAL">Organisées par SaniNova</option>
+                <option value="EXTERNAL">Autre structure</option>
               </select>
-            </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Format de séance :</label>
               <select
                 value={selectedFormat}
                 onChange={(e) => setSelectedFormat(e.target.value)}
-                className="w-full text-xs border-2 border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium bg-white"
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-teal-600 font-medium text-slate-700 bg-slate-50/60 focus:bg-white transition"
               >
                 <option value="ALL">Tous les formats</option>
-                <option value="PRESENTIEL"> Présentiel</option>
-                <option value="EN_LIGNE"> En ligne (Visio)</option>
-                <option value="HYBRIDE"> Hybride (Mixte)</option>
+                <option value="PRESENTIEL">Présentiel</option>
+                <option value="EN_LIGNE">En ligne (Visio)</option>
+                <option value="HYBRIDE">Hybride (Mixte)</option>
               </select>
-            </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Jalon du projet :</label>
               <select
                 value={selectedMilestone}
                 onChange={(e) => setSelectedMilestone(e.target.value)}
-                className="w-full text-xs border-2 border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium bg-white"
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-teal-600 font-medium text-slate-700 bg-slate-50/60 focus:bg-white transition"
               >
                 <option value="ALL">Tous les jalons</option>
-                <option value="B09">B09 - Promptitude eSIGL</option>
-                <option value="B13">B13 - Quantification & Appro</option>
-                <option value="TRANSVERSAL">Transversal / Coordination</option>
+                <option value="B09">Jalon B09</option>
+                <option value="B13">Jalon B13</option>
+                <option value="TRANSVERSAL">Transversal</option>
               </select>
-            </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Statut :</label>
               <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
-                className="w-full text-xs border-2 border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium bg-white"
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-teal-600 font-medium text-slate-700 bg-slate-50/60 focus:bg-white transition"
               >
                 <option value="ALL">Tous les statuts</option>
                 <option value="PLANIFIEE">Planifiée</option>
@@ -1682,9 +1649,8 @@ export default function SeancesPage() {
                 <option value="ANNULEE">Annulée</option>
               </select>
             </div>
-          </div>
+          )}
         </div>
-        )}
 
         {/* CONTENU PRINCIPAL : LISTE OU GALERIE PHOTOS */}
         {activeTab === 'PHOTOS' ? (
@@ -1743,37 +1709,36 @@ export default function SeancesPage() {
             </div>
 
             {filteredMeetings.length === 0 ? (
-              <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-3 shadow-xs">
-                <span className="text-4xl"></span>
-                <p className="text-sm font-semibold text-slate-700">Aucune séance ne correspond aux critères de recherche sélectionnés.</p>
+              <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-14 text-center text-slate-500 space-y-3">
+                <p className="text-sm font-bold text-slate-700">Aucune séance ne correspond à vos filtres.</p>
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  Vérifiez le filtre par statut ou réinitialisez les filtres pour retrouver toutes les séances enregistrées.
+                  Réinitialisez les filtres pour afficher l&apos;ensemble des séances enregistrées.
                 </p>
                 <button
                   type="button"
                   onClick={() => { setSelectedType('ALL'); setSelectedOrgType('ALL'); setSelectedFormat('ALL'); setSelectedStatus('ALL'); setSelectedMilestone('ALL'); setSearchQuery(''); setActiveTab('LISTE'); }}
-                  className="px-4 py-2 bg-teal-800 text-white rounded-lg text-xs font-bold hover:bg-teal-900 transition shadow-xs"
+                  className="px-4 py-2 bg-teal-800 text-white rounded-xl text-xs font-bold hover:bg-teal-900 transition shadow-xs cursor-pointer"
                 >
                   Afficher toutes les séances
                 </button>
               </div>
             ) : viewMode === 'TABLE' ? (
-              /* VUE TABLEAU FLUIDE & COMPACTE AVEC BOUTONS EXPLICITES VOIR, MODIFIER, SUPPRIMER */
-              <div className="bg-white rounded-xl border-2 border-slate-300 shadow-xs overflow-hidden">
+              /* VUE TABLEAU ÉPURÉE & AÉRÉE */
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-100 border-b-2 border-slate-300 text-[11px] font-extrabold text-slate-700 uppercase tracking-wider">
-                        <th className="py-3 px-4 whitespace-nowrap border-r border-slate-300">Date & Horaires</th>
-                        <th className="py-3 px-4 min-w-[260px] border-r border-slate-300">Objet & Type de Séance</th>
-                        <th className="py-3 px-4 min-w-[180px] border-r border-slate-300">Format & Lieu / Visio</th>
-                        <th className="py-3 px-4 whitespace-nowrap border-r border-slate-300">Organisateur</th>
-                        <th className="py-3 px-4 whitespace-nowrap border-r border-slate-300">Participants</th>
-                        <th className="py-3 px-4 text-center whitespace-nowrap border-r border-slate-300">Statut / PV</th>
-                        <th className="py-3 px-4 text-center whitespace-nowrap min-w-[270px]">Actions</th>
+                      <tr className="bg-slate-50/90 border-b border-slate-100 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
+                        <th className="py-3.5 px-5 whitespace-nowrap">Date &amp; Horaires</th>
+                        <th className="py-3.5 px-4 min-w-[260px]">Séance &amp; Objet</th>
+                        <th className="py-3.5 px-4 min-w-[170px]">Format &amp; Lieu</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap">Organisateur</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap">Participants</th>
+                        <th className="py-3.5 px-4 text-center whitespace-nowrap">Statut &amp; Pièces</th>
+                        <th className="py-3.5 px-5 text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 text-xs">
+                    <tbody className="divide-y divide-slate-100 text-xs">
                       {filteredMeetings.map(m => {
                         const typeMeta = MEETING_TYPE_LABELS[m.meeting_type] || MEETING_TYPE_LABELS.AUTRE;
                         const formatMeta = FORMAT_LABELS[m.format] || FORMAT_LABELS.PRESENTIEL;
@@ -1782,203 +1747,162 @@ export default function SeancesPage() {
                           .map(id => users.find(u => u.id === id)?.full_name)
                           .filter(Boolean);
                         const totalParticipants = internalNames.length + (m.external_participants || []).length;
+                        const docsCount =
+                          (m.agenda_attachment_name ? 1 : 0) +
+                          (m.report_attachment_name ? 1 : 0) +
+                          (m.pv_attachment_name ? 1 : 0) +
+                          (m.attendance_sheet_name ? 1 : 0) +
+                          (m.extra_attachments?.length || 0);
 
                         return (
-                          <tr key={m.id} className="hover:bg-teal-50/40 transition group even:bg-slate-50/50">
+                          <tr key={m.id} className="hover:bg-slate-50/80 transition group">
                             {/* Date & Heure */}
-                            <td className="py-3 px-4 whitespace-nowrap align-top border-r border-slate-200">
-                              <div className="font-bold text-slate-900 flex items-center space-x-1.5">
-                                <span>{formatMeetingDate(m)}</span>
-                              </div>
-                              {isMeetingPeriod(m) && getMeetingDurationDays(m.session_date, m.end_date) && (
-                                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                                  {getMeetingDurationDays(m.session_date, m.end_date)} jours
-                                </span>
-                              )}
-                              <div className="text-[11px] text-slate-500 font-medium mt-0.5">
-                                 {m.start_time} - {m.end_time}
+                            <td className="py-4 px-5 whitespace-nowrap align-top">
+                              <div className="font-bold text-slate-900">{formatMeetingDate(m)}</div>
+                              <div className="text-[11px] text-slate-400 font-medium mt-0.5 flex items-center gap-1.5">
+                                <span>{m.start_time} – {m.end_time}</span>
+                                {isMeetingPeriod(m) && getMeetingDurationDays(m.session_date, m.end_date) && (
+                                  <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-bold bg-teal-50 text-teal-800">
+                                    {getMeetingDurationDays(m.session_date, m.end_date)}j
+                                  </span>
+                                )}
                               </div>
                             </td>
 
                             {/* Objet & Type */}
-                            <td className="py-3 px-4 align-top border-r border-slate-200">
+                            <td className="py-4 px-4 align-top">
                               <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                                <span className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${typeMeta.badge}`}>
-                                  {typeMeta.icon} {typeMeta.label}
+                                <span className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full border ${typeMeta.badge}`}>
+                                  {typeMeta.label}
                                 </span>
                                 {m.milestone && (
-                                  <span className="text-[9px] font-bold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
-                                    Jalon {m.milestone}
+                                  <span className="text-[9.5px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+                                    {m.milestone}{m.work_plan_code ? ` • ${m.work_plan_code}` : ''}
                                   </span>
                                 )}
                               </div>
-                              <p className="font-bold text-slate-900 leading-snug">
+                              <p
+                                onClick={() => setViewModalMeeting(m)}
+                                className="font-bold text-slate-900 group-hover:text-teal-800 leading-snug cursor-pointer transition"
+                              >
                                 {m.title}
                               </p>
                               {m.objectives && (
-                                <p className="text-[11px] text-slate-500 italic mt-0.5 line-clamp-1">
-                                  &laquo; {m.objectives} &raquo;
+                                <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">
+                                  {m.objectives}
                                 </p>
-                              )}
-                              {m.decisions && m.decisions.length > 0 && (
-                                <span className="inline-flex items-center space-x-1 text-[10px] text-emerald-700 font-bold mt-1 bg-emerald-50 px-1.5 py-0.5 rounded">
-                                  <span></span>
-                                  <span>{m.decisions.length} décision(s) actée(s)</span>
-                                </span>
                               )}
                             </td>
 
                             {/* Format & Lieu / Visio */}
-                            <td className="py-3 px-4 align-top border-r border-slate-200">
-                              <div className="mb-1">
-                                <span className={`inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${formatMeta.badge}`}>
-                                  <span>{formatMeta.icon}</span>
-                                  <span>{formatMeta.label}</span>
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-700 truncate max-w-xs font-medium">
+                            <td className="py-4 px-4 align-top">
+                              <span className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border ${formatMeta.badge}`}>
+                                {formatMeta.label}
+                              </span>
+                              <div className="text-[11px] text-slate-600 truncate max-w-[180px] mt-1">
                                 {m.format === 'EN_LIGNE' ? (
                                   m.online_link ? (
                                     <a
                                       href={m.online_link}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="text-teal-800 hover:underline flex items-center space-x-1"
+                                      className="text-teal-700 hover:underline font-medium"
                                       title={m.online_link}
                                     >
-                                      <span></span>
-                                      <span className="truncate">Lien réunion en ligne</span>
+                                      Lien visio ↗
                                     </a>
                                   ) : (
-                                    <span className="text-slate-400 italic">Lien non défini</span>
+                                    <span className="text-slate-400">—</span>
                                   )
                                 ) : (
-                                  <span title={m.location}> {m.location || 'Sur site'}</span>
+                                  <span title={m.location}>{m.location || 'Sur site'}</span>
                                 )}
                               </div>
                             </td>
 
                             {/* Organisateur */}
-                            <td className="py-3 px-4 whitespace-nowrap align-top font-medium text-slate-800 border-r border-slate-200">
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
                               {m.organization_type === 'EXTERNAL' || m.organizing_structure ? (
                                 <div>
-                                  <span className="inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200">
-                                    <span></span>
-                                    <span>{m.organizing_structure || 'Autre structure'}</span>
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80">
+                                    {m.organizing_structure || 'Partenaire'}
                                   </span>
-                                  <div className="text-[10px] text-slate-500 mt-1 flex items-center space-x-1">
-                                    <span></span>
-                                    <span>Point focal : {m.organizer_name}</span>
-                                  </div>
+                                  <div className="text-[11px] text-slate-500 mt-1">{m.organizer_name}</div>
                                 </div>
                               ) : (
                                 <div>
-                                  <span className="inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-50 text-teal-900 border border-teal-200">
-                                    <span>️</span>
-                                    <span>SaniNova</span>
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800">
+                                    SaniNova
                                   </span>
-                                  <div className="text-[10px] text-slate-500 mt-1 flex items-center space-x-1">
-                                    <span></span>
-                                    <span>{m.organizer_name}</span>
-                                  </div>
+                                  <div className="text-[11px] text-slate-600 mt-1">{m.organizer_name}</div>
                                 </div>
                               )}
                             </td>
 
                             {/* Participants */}
-                            <td className="py-3 px-4 whitespace-nowrap align-top border-r border-slate-200">
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
                               <div className="font-bold text-slate-800">
-                                 {totalParticipants} participant{totalParticipants > 1 ? 's' : ''}
+                                {totalParticipants} pers.
                               </div>
-                              <div className="text-[10px] text-slate-500">
-                                {internalNames.length} internes &bull; {(m.external_participants || []).length} partenaires
+                              <div className="text-[10.5px] text-slate-400 mt-0.5">
+                                {internalNames.length} int. &bull; {(m.external_participants || []).length} ext.
                               </div>
                             </td>
 
                             {/* Statut / Documents */}
-                            <td className="py-3 px-4 text-center whitespace-nowrap align-top border-r border-slate-200">
-                              <span className={`inline-block text-[10px] font-bold px-2.5 py-1 rounded-full border ${statusMeta.badge}`}>
+                            <td className="py-4 px-4 text-center whitespace-nowrap align-top">
+                              <span className={`inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${statusMeta.badge}`}>
                                 {statusMeta.label}
                               </span>
-                              <div className="flex flex-col items-center gap-0.5 mt-1">
-                                {m.agenda_attachment_name && (
-                                  <div className="text-[10px] text-teal-700 font-medium truncate max-w-[140px]" title={`Agenda : ${m.agenda_attachment_name}`}>
-                                     Agenda joint
-                                  </div>
-                                )}
-                                {m.report_attachment_name && (
-                                  <div className="text-[10px] text-sky-700 font-medium truncate max-w-[140px]" title={`Rapport : ${m.report_attachment_name}`}>
-                                     Rapport joint
-                                  </div>
-                                )}
-                                {m.pv_attachment_name && (
-                                  <div className="text-[10px] text-indigo-700 font-medium truncate max-w-[140px]" title={`PV : ${m.pv_attachment_name}`}>
-                                     PV scanné
-                                  </div>
-                                )}
-                                {m.attendance_sheet_name && (
-                                  <div className="text-[10px] text-teal-800 font-bold truncate max-w-[140px] flex items-center justify-center space-x-1" title={`Liste de présence : ${m.attendance_sheet_name}`}>
-                                    <span>📋</span>
-                                    <span>Émargement</span>
-                                  </div>
-                                )}
-                                {m.extra_attachments && m.extra_attachments.length > 0 && (
-                                  <div className="text-[10px] text-emerald-800 font-bold truncate max-w-[140px]" title={m.extra_attachments.map(a => a.label || a.file_name).join(', ')}>
-                                    📎 +{m.extra_attachments.length} pièce{m.extra_attachments.length > 1 ? 's' : ''}
-                                  </div>
-                                )}
-                              </div>
+                              {docsCount > 0 && (
+                                <div className="text-[10.5px] text-teal-700 font-semibold mt-1.5">
+                                  📎 {docsCount} pièce{docsCount > 1 ? 's' : ''}
+                                </div>
+                              )}
                             </td>
 
-                            {/* ACTIONS : VOIR, MODIFIER, SUPPRIMER, PDF */}
-                            <td className="py-3 px-4 text-center whitespace-nowrap align-middle">
-                              <div className="flex items-center justify-center space-x-1.5">
-                                {/* Bouton VOIR */}
+                            {/* ACTIONS ÉPURÉES */}
+                            <td className="py-4 px-5 text-right whitespace-nowrap align-middle">
+                              <div className="flex items-center justify-end space-x-1.5">
                                 <button
                                   type="button"
                                   onClick={() => setViewModalMeeting(m)}
-                                  className="px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-lg text-xs font-bold border border-teal-300 transition inline-flex items-center space-x-1 shadow-2xs hover:shadow-xs"
-                                  title="Voir le procès-verbal, la liste des participants et les décisions"
+                                  className="px-2.5 py-1.5 bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-900 rounded-lg text-xs font-semibold border border-slate-200 hover:border-teal-300 transition cursor-pointer"
+                                  title="Consulter la fiche complète"
                                 >
-                                  <span>️</span>
-                                  <span>Voir</span>
+                                  Voir
                                 </button>
 
-                                {/* Boutons MODIFIER & SUPPRIMER */}
                                 {!isPartner && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenEditModal(m)}
-                                      className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold border border-slate-300 transition inline-flex items-center space-x-1 shadow-2xs hover:shadow-xs"
-                                      title="Modifier les détails de cette séance"
-                                    >
-                                      <span>️</span>
-                                      <span>Modifier</span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => setDeleteConfirmId(m.id)}
-                                      className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-bold border border-rose-300 transition inline-flex items-center space-x-1 shadow-2xs hover:shadow-xs"
-                                      title="Supprimer cette séance"
-                                    >
-                                      <span>️</span>
-                                      <span>Supprimer</span>
-                                    </button>
-                                  </>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditModal(m)}
+                                    className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition cursor-pointer"
+                                    title="Modifier cette séance"
+                                  >
+                                    Modifier
+                                  </button>
                                 )}
 
-                                {/* Bouton PDF */}
                                 <button
                                   type="button"
                                   onClick={() => handleExportSingleMeetingPdf(m)}
-                                  className="px-2 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold border border-blue-200 transition inline-flex items-center space-x-1 shadow-2xs hover:shadow-xs"
+                                  className="px-2.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
                                   title="Télécharger le PV officiel en PDF"
                                 >
-                                  <span></span>
-                                  <span>PDF</span>
+                                  PDF
                                 </button>
+
+                                {!isPartner && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteConfirmId(m.id)}
+                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                    title="Supprimer cette séance"
+                                  >
+                                    🗑️
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1989,7 +1913,7 @@ export default function SeancesPage() {
                 </div>
               </div>
             ) : (
-              /* VUE CARTES AVEC BOUTONS EXPLICITES VOIR, MODIFIER, SUPPRIMER */
+              /* VUE CARTES ÉPURÉES & AÉRÉES */
               <div className="grid grid-cols-1 gap-4">
                 {filteredMeetings.map(m => {
                   const typeMeta = MEETING_TYPE_LABELS[m.meeting_type] || MEETING_TYPE_LABELS.AUTRE;
@@ -2003,7 +1927,7 @@ export default function SeancesPage() {
                   return (
                     <div
                       key={m.id}
-                      className="bg-white rounded-xl border border-slate-200 hover:border-teal-600 transition shadow-xs hover:shadow-sm p-5 space-y-4"
+                      className="bg-white rounded-2xl border border-slate-200/90 hover:border-teal-300/80 transition shadow-2xs hover:shadow-sm p-6 space-y-4"
                     >
                       {/* En-tête de la séance */}
                       <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">

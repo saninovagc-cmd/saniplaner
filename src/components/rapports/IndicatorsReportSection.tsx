@@ -796,16 +796,16 @@ export default function IndicatorsReportSection() {
   return (
     <div className="space-y-6">
       {/* Control & Export Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-700 mr-1">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-600 mr-1">
             <Target className="w-4 h-4 text-teal-700" />
-            <span>Filtres Indicateurs :</span>
+            <span>Filtres :</span>
           </div>
           <select
             value={filterMilestone}
             onChange={(e) => setFilterMilestone(e.target.value as any)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-semibold outline-none focus:border-teal-700"
+            className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/70 focus:bg-white font-semibold text-slate-700 outline-none focus:border-teal-600 transition"
           >
             <option value="ALL">Tous les jalons</option>
             <option value="B09">Jalon B09 (eSIGL)</option>
@@ -816,7 +816,7 @@ export default function IndicatorsReportSection() {
           <select
             value={filterDept}
             onChange={(e) => setFilterDept(e.target.value)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-semibold outline-none focus:border-teal-700"
+            className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/70 focus:bg-white font-semibold text-slate-700 outline-none focus:border-teal-600 transition"
           >
             <option value="ALL">Tous les départements (National)</option>
             {DEPARTMENTS.map((d) => (
@@ -831,149 +831,151 @@ export default function IndicatorsReportSection() {
           <button
             type="button"
             onClick={handleExportIndicatorsExcel}
-            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition inline-flex items-center space-x-1.5 cursor-pointer"
+            className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 hover:border-emerald-300 rounded-xl text-xs font-bold transition inline-flex items-center space-x-1.5 cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Exporter Indicateurs (Excel)</span>
+            <span>Export Excel</span>
           </button>
           <button
             type="button"
             onClick={handleExportIndicatorsPdf}
-            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-xs transition inline-flex items-center space-x-1.5 cursor-pointer"
+            className="px-3.5 py-2 bg-teal-900 hover:bg-teal-950 text-white rounded-xl text-xs font-bold shadow-xs transition inline-flex items-center space-x-1.5 cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>Rapport Indicateurs (PDF)</span>
+            <span>Rapport PDF</span>
           </button>
         </div>
       </div>
 
       {/* 5 Executive KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Promptitude B09</p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className={`text-2xl font-black font-mono ${metrics.b09AvgRate >= 70 ? 'text-emerald-700' : 'text-amber-700'}`}>
-              {metrics.b09AvgRate}%
-            </span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Promptitude B09</p>
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
               Cible ≥ 70%
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">
+          <div className={`text-2xl font-extrabold tracking-tight ${metrics.b09AvgRate >= 70 ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {metrics.b09AvgRate}%
+          </div>
+          <p className="text-[11px] text-slate-500">
             {metrics.b09CompliantCount}/{metrics.b09TotalActive} relevés conformes
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Work Plan Global</p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-black font-mono text-teal-800">{metrics.wpAvg}%</span>
-            <span className="text-[10px] font-bold text-slate-500 font-mono">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Work Plan</p>
+            <span className="text-[10px] font-mono font-semibold text-slate-500">
               {metrics.wpDone}/{metrics.wpTotal}
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">{metrics.wpInProgress} activité(s) en cours</p>
+          <div className="text-2xl font-extrabold tracking-tight text-teal-800">{metrics.wpAvg}%</div>
+          <p className="text-[11px] text-slate-500">{metrics.wpInProgress} activité(s) en cours</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Suivi B13 &amp; Livrables</p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-black font-mono text-indigo-800">{metrics.b13GlobalAvg}%</span>
-            <span className="text-[10px] font-bold text-indigo-700 font-mono">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Suivi B13</p>
+            <span className="text-[10px] font-mono font-semibold text-indigo-700">
               {metrics.delivTransmitted}/{metrics.delivTotal} livr.
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">
-            Unités: {metrics.b13DelivAvg}% &bull; Opér.: {metrics.b13OpAvg}%
+          <div className="text-2xl font-extrabold tracking-tight text-indigo-800">{metrics.b13GlobalAvg}%</div>
+          <p className="text-[11px] text-slate-500">
+            Unités {metrics.b13DelivAvg}% &bull; Opér. {metrics.b13OpAvg}%
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Terrain &amp; Gouvernance</p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-black font-mono text-slate-900">
-              {metrics.missionsCount + metrics.trainingsCount + metrics.totalMeetings}
-            </span>
-            <span className="text-[10px] font-bold text-emerald-700">{metrics.totalTrained} formés</span>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Activités Terrain</p>
+            <span className="text-[10px] font-semibold text-emerald-700">{metrics.totalTrained} formés</span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">
+          <div className="text-2xl font-extrabold tracking-tight text-slate-900">
+            {metrics.missionsCount + metrics.trainingsCount + metrics.totalMeetings}
+          </div>
+          <p className="text-[11px] text-slate-500">
             {metrics.missionsCount} miss. &bull; {metrics.trainingsCount} form. &bull; {metrics.totalMeetings} séan.
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Exécution Budget</p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-black font-mono text-amber-800">{metrics.budgetExecPct}%</span>
-            <span className="text-[10px] font-bold text-slate-500">FAA</span>
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Budget FAA</p>
+            <span className="text-[10px] font-semibold text-slate-400">Exécution</span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1 truncate">
+          <div className="text-2xl font-extrabold tracking-tight text-amber-800">{metrics.budgetExecPct}%</div>
+          <p className="text-[11px] text-slate-500 truncate">
             {Math.round(metrics.totalSpent).toLocaleString('fr-FR')} FCFA
           </p>
         </div>
       </div>
 
       {/* Main Indicators Matrix Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <BarChart3 className="w-4 h-4 text-teal-800" />
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              Matrice Officielle des Indicateurs Clés ({indicatorRows.length})
-            </h2>
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        <div className="px-6 py-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-800 flex items-center justify-center">
+              <BarChart3 className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Matrice des Indicateurs Clés ({indicatorRows.length})
+              </h2>
+              <p className="text-[11px] text-slate-400">Calculé en temps réel sur les données de la plateforme</p>
+            </div>
           </div>
-          <span className="text-[11px] text-slate-500 font-medium">
-            Calculé en temps réel sur les données synchronisées
-          </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs min-w-[760px]">
             <thead>
-              <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px] tracking-wider">
-                <th className="py-3 px-4">Code</th>
-                <th className="py-3 px-3">Jalon</th>
-                <th className="py-3 px-3">Domaine &amp; Indicateur</th>
-                <th className="py-3 px-3">Cible</th>
-                <th className="py-3 px-3">Réalisé (Temps Réel)</th>
-                <th className="py-3 px-3 w-36">Progression</th>
-                <th className="py-3 px-4 text-right">Statut</th>
+              <tr className="bg-slate-50/80 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px] tracking-wider">
+                <th className="py-3.5 px-5">Code</th>
+                <th className="py-3.5 px-3">Jalon</th>
+                <th className="py-3.5 px-3">Domaine &amp; Indicateur</th>
+                <th className="py-3.5 px-3">Cible</th>
+                <th className="py-3.5 px-3">Réalisé</th>
+                <th className="py-3.5 px-3 w-36">Progression</th>
+                <th className="py-3.5 px-5 text-right">Statut</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {indicatorRows.map((row) => (
                 <tr key={row.code} className="hover:bg-slate-50/70 transition">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-800 whitespace-nowrap">
+                  <td className="py-3.5 px-5 font-mono font-bold text-slate-700 whitespace-nowrap">
                     {row.code}
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
+                  <td className="py-3.5 px-3 whitespace-nowrap">
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         row.milestone === 'B09'
-                          ? 'bg-teal-50 text-teal-800 border-teal-200'
+                          ? 'bg-teal-50 text-teal-800'
                           : row.milestone === 'B13'
-                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                          ? 'bg-indigo-50 text-indigo-800'
+                          : 'bg-slate-100 text-slate-600'
                       }`}
                     >
                       {row.milestone}
                     </span>
                   </td>
-                  <td className="py-3 px-3">
+                  <td className="py-3.5 px-3">
                     <div className="font-bold text-slate-900">{row.domain}</div>
-                    <div className="text-[11px] text-slate-500">{row.label}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{row.label}</div>
                   </td>
-                  <td className="py-3 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                  <td className="py-3.5 px-3 font-medium text-slate-600 whitespace-nowrap">
                     {row.target}
                   </td>
-                  <td className="py-3 px-3 font-bold text-slate-900">{row.achieved}</td>
-                  <td className="py-3 px-3">
+                  <td className="py-3.5 px-3 font-bold text-slate-900">{row.achieved}</td>
+                  <td className="py-3.5 px-3">
                     <div className="flex items-center space-x-2">
-                      <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                      <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full ${
                             row.status === 'ATTEINT'
-                              ? 'bg-emerald-600'
+                              ? 'bg-emerald-500'
                               : row.status === 'VIGILANCE'
                               ? 'bg-amber-500'
                               : 'bg-teal-700'
@@ -986,19 +988,19 @@ export default function IndicatorsReportSection() {
                       </span>
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-right whitespace-nowrap">
+                  <td className="py-3.5 px-5 text-right whitespace-nowrap">
                     {row.status === 'ATTEINT' ? (
-                      <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                         <CheckCircle2 className="w-3 h-3" />
                         <span>Atteint</span>
                       </span>
                     ) : row.status === 'VIGILANCE' ? (
-                      <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300">
+                      <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
                         <AlertTriangle className="w-3 h-3" />
                         <span>Vigilance</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                      <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/80">
                         <Clock className="w-3 h-3" />
                         <span>En cours</span>
                       </span>
@@ -1012,52 +1014,54 @@ export default function IndicatorsReportSection() {
       </div>
 
       {/* Departmental Breakdown */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center space-x-2">
-          <TrendingUp className="w-4 h-4 text-teal-800" />
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        <div className="px-6 py-4 bg-white border-b border-slate-100 flex items-center space-x-2.5">
+          <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+            <TrendingUp className="w-4 h-4" />
+          </div>
+          <h2 className="text-sm font-extrabold text-slate-900">
             Synthèse Comparative par Département
           </h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs min-w-[600px]">
             <thead>
-              <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px] tracking-wider">
-                <th className="py-2.5 px-4">Département</th>
-                <th className="py-2.5 px-3 text-center">Relevés B09 Actifs</th>
-                <th className="py-2.5 px-3 text-center">Promptitude Moy. B09</th>
-                <th className="py-2.5 px-3 text-center">Conformité ≥ 70%</th>
-                <th className="py-2.5 px-3 text-center">Missions Terrain</th>
-                <th className="py-2.5 px-3 text-center">Formations</th>
-                <th className="py-2.5 px-4 text-right">Acteurs Formés</th>
+              <tr className="bg-slate-50/80 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px] tracking-wider">
+                <th className="py-3 px-5">Département</th>
+                <th className="py-3 px-3 text-center">Relevés B09</th>
+                <th className="py-3 px-3 text-center">Promptitude Moy.</th>
+                <th className="py-3 px-3 text-center">Conformité ≥ 70%</th>
+                <th className="py-3 px-3 text-center">Missions</th>
+                <th className="py-3 px-3 text-center">Formations</th>
+                <th className="py-3 px-5 text-right">Acteurs Formés</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {deptRows.map((d) => (
-                <tr key={d.dept} className="hover:bg-slate-50 transition">
-                  <td className="py-2.5 px-4 font-bold text-slate-900">{d.dept}</td>
-                  <td className="py-2.5 px-3 text-center font-mono text-slate-700">{d.b09Count}</td>
-                  <td className="py-2.5 px-3 text-center">
+                <tr key={d.dept} className="hover:bg-slate-50/70 transition">
+                  <td className="py-3.5 px-5 font-bold text-slate-900">{d.dept}</td>
+                  <td className="py-3.5 px-3 text-center font-mono text-slate-600">{d.b09Count}</td>
+                  <td className="py-3.5 px-3 text-center">
                     {d.rate !== null ? (
                       <span
-                        className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] ${
+                        className={`px-2.5 py-0.5 rounded-full font-mono font-bold text-[11px] ${
                           d.rate >= 70
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-900 border border-amber-200'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-800'
                         }`}
                       >
                         {d.rate}%
                       </span>
                     ) : (
-                      <span className="text-slate-400 italic">N/A</span>
+                      <span className="text-slate-400">—</span>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-mono text-slate-700">
+                  <td className="py-3.5 px-3 text-center font-mono text-slate-600">
                     {d.compliant} / {d.b09Count}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-800">{d.missions}</td>
-                  <td className="py-2.5 px-3 text-center font-mono text-slate-800">{d.trainings}</td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold text-teal-800">{d.trained}</td>
+                  <td className="py-3.5 px-3 text-center font-mono font-semibold text-slate-800">{d.missions}</td>
+                  <td className="py-3.5 px-3 text-center font-mono text-slate-700">{d.trainings}</td>
+                  <td className="py-3.5 px-5 text-right font-mono font-bold text-teal-800">{d.trained}</td>
                 </tr>
               ))}
             </tbody>
@@ -1066,20 +1070,20 @@ export default function IndicatorsReportSection() {
       </div>
 
       {/* Thematic Quick Exports (PDF & Excel) */}
-      <div className="space-y-3">
+      <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              Exports Thématiques Rapides (PDF &amp; Excel)
+            <h2 className="text-sm font-extrabold text-slate-900">
+              Exports Thématiques Rapides
             </h2>
-            <p className="text-[11px] text-slate-500">
-              Extractions prêtes à l&apos;emploi pour les revues techniques, comités de pilotage et audits PSI/ABMS.
+            <p className="text-xs text-slate-500">
+              Extractions prêtes à l&apos;emploi en Excel et PDF pour vos revues et audits.
             </p>
           </div>
           <select
             value={selectedTemplateCat}
             onChange={(e) => setSelectedTemplateCat(e.target.value)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium outline-none self-start sm:self-auto"
+            className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold text-slate-700 outline-none focus:border-teal-600 self-start sm:self-auto"
           >
             <option value="ALL">Toutes catégories ({TEMPLATES.length})</option>
             <option value="PERIODIQUE">Plan de Travail</option>
@@ -1089,33 +1093,33 @@ export default function IndicatorsReportSection() {
           </select>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredTemplates.map((template) => (
             <div
               key={template.id}
-              className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between hover:border-slate-400 transition"
+              className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 flex flex-col justify-between hover:border-teal-300/80 hover:shadow-sm transition"
             >
               <div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 uppercase">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 uppercase tracking-wide">
                   {template.category}
                 </span>
-                <h3 className="font-bold text-slate-900 text-xs sm:text-sm mt-2">{template.title}</h3>
-                <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{template.description}</p>
+                <h3 className="font-bold text-slate-900 text-sm mt-2.5 leading-snug">{template.title}</h3>
+                <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{template.description}</p>
               </div>
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400 font-medium">Exporter :</span>
+              <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-[11px] text-slate-400 font-medium">Télécharger</span>
                 <div className="flex items-center space-x-2">
                   <button
                     type="button"
                     onClick={() => handleGenerateTemplate(template.id, 'EXCEL')}
-                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md text-xs font-semibold border border-slate-300 transition cursor-pointer"
+                    className="px-3 py-1.5 bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 rounded-lg text-xs font-semibold border border-slate-200 hover:border-emerald-300 transition cursor-pointer"
                   >
                     Excel
                   </button>
                   <button
                     type="button"
                     onClick={() => handleGenerateTemplate(template.id, 'PDF')}
-                    className="px-2.5 py-1 bg-teal-800 hover:bg-teal-900 text-white rounded-md text-xs font-semibold transition cursor-pointer"
+                    className="px-3 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
                   >
                     PDF
                   </button>

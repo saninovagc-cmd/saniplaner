@@ -1770,94 +1770,109 @@ export default function MissionsPage() {
           </div>
         )}
 
-        {/* Top Banner & Sub-module Nav */}
-        <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Missions & Terrain
-              </span>
-              <span className="text-xs text-slate-500 font-medium">AFGHS-PSI Bénin</span>
+        {/* EN-TÊTE EXÉCUTIF PREMIUM */}
+        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div className="absolute right-0 top-0 w-72 h-full bg-white/[0.03] -skew-x-12 pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-400/20 text-teal-200 border border-teal-400/30">
+                  Missions &amp; Terrain
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-teal-100 border border-white/15">
+                  AFGHS — PSI Bénin
+                </span>
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Missions de Terrain &amp; Rapports d&apos;Exécution
+              </h1>
+              <p className="text-xs sm:text-sm text-teal-100/75 max-w-2xl leading-relaxed">
+                Planification des déploiements d&apos;équipes, ordres de mission, rédaction des comptes-rendus et archivage des preuves terrain.
+              </p>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-1 uppercase tracking-tight">
-              Missions de Terrain & Rapports d’Exécution
-            </h1>
-            <p className="text-xs text-slate-500">
-              Planification des ordres de mission, rédaction des comptes-rendus de terrain et archivage des IOV (Documents & Photos).
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => {
-                const data = missions.map(m => ({
-                  Code: m.code || m.id,
-                  Titre: m.title,
-                  Jalon: m.milestone || '',
-                  'Activité Work Plan': m.work_plan_code ? `[${m.work_plan_code}] ${m.work_plan_title || ''}` : '',
-                  Lead: users.find(u => u.id === m.lead_expert_id)?.full_name || '',
-                  Départements: m.departments?.join(', ') || m.department,
-                  'Zones Sanitaires': m.zones_sanitaires?.join(', ') || m.zone_sanitaire,
-                  'TDR Attaché': m.tdr_file ? m.tdr_file.name : 'Non',
-                  'Ordres de Mission': (m.person_orders || []).length > 0 ? `${m.person_orders?.length} OM(s)` : '0',
-                  Départ: m.departure_date,
-                  Retour: m.return_date,
-                  Statut: m.status,
-                  'Statut Rapport': m.report_status || 'NON_REMPLI',
-                  'Nombre IOV': (m.iov_items || []).length,
-                }));
-                exportToExcel(data, 'SANINOVA_Missions_Terrain_Consolide');
-              }}
-              className="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 rounded text-slate-700 text-xs font-semibold transition"
-            >
-              Export Excel
-            </button>
-
-            {!isPartner ? (
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
-                onClick={handleOpenCreatePlan}
-                className="px-3.5 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded text-xs font-semibold shadow-xs transition flex items-center space-x-1"
+                onClick={() => {
+                  const data = missions.map(m => ({
+                    Code: m.code || m.id,
+                    Titre: m.title,
+                    Jalon: m.milestone || '',
+                    'Activité Work Plan': m.work_plan_code ? `[${m.work_plan_code}] ${m.work_plan_title || ''}` : '',
+                    Lead: users.find(u => u.id === m.lead_expert_id)?.full_name || '',
+                    Départements: m.departments?.join(', ') || m.department,
+                    'Zones Sanitaires': m.zones_sanitaires?.join(', ') || m.zone_sanitaire,
+                    'TDR Attaché': m.tdr_file ? m.tdr_file.name : 'Non',
+                    'Ordres de Mission': (m.person_orders || []).length > 0 ? `${m.person_orders?.length} OM(s)` : '0',
+                    Départ: m.departure_date,
+                    Retour: m.return_date,
+                    Statut: m.status,
+                    'Statut Rapport': m.report_status || 'NON_REMPLI',
+                    'Nombre IOV': (m.iov_items || []).length,
+                  }));
+                  exportToExcel(data, 'SANINOVA_Missions_Terrain_Consolide');
+                }}
+                className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl border border-white/15 transition cursor-pointer"
               >
-                <span className="font-bold">+</span>
-                <span>Planifier une Mission</span>
+                Export Excel
               </button>
-            ) : (
-              <span className="px-3 py-1.5 rounded text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
-              </span>
-            )}
+
+              {!isPartner ? (
+                <button
+                  onClick={handleOpenCreatePlan}
+                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
+                >
+                  <span className="text-base leading-none font-bold">+</span>
+                  <span>Planifier une mission</span>
+                </button>
+              ) : (
+                <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
+                  {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration" : '👁️ Consultation Seule'}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* SUB-MODULE TABS (Planification vs Rapports de Mission) */}
-        <div className="border-b border-slate-200 flex space-x-4 sm:space-x-8 overflow-x-auto no-scrollbar whitespace-nowrap bg-white px-5 pt-3 rounded-lg border shadow-xs">
+        {/* NAVIGATION ÉPURÉE ENTRE LES 2 SOUS-MODULES */}
+        <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <button
             onClick={() => setActiveSubTab('planification')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider transition border-b-2 flex items-center space-x-2 ${
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
               activeSubTab === 'planification'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span>1. Planification des Missions</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700 border border-slate-200">
+            <span>Planification des Missions</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                activeSubTab === 'planification' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
               {missions.length}
             </span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('rapports')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider transition border-b-2 flex items-center space-x-2 ${
+            className={`px-4 py-3 rounded-xl text-xs font-bold transition flex items-center justify-between cursor-pointer ${
               activeSubTab === 'rapports'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'bg-teal-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span>2. Rapports de Mission & IOV (Preuves & Photos)</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono border ${
-              reportsSubmittedCount > 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {reportsSubmittedCount}/{missions.length} Déposés
+            <span>Rapports de Mission &amp; IOV (Preuves &amp; Photos)</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                activeSubTab === 'rapports'
+                  ? 'bg-white/20 text-white'
+                  : reportsSubmittedCount > 0
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {reportsSubmittedCount}/{missions.length} déposés
             </span>
           </button>
         </div>
@@ -1866,166 +1881,121 @@ export default function MissionsPage() {
         {/* SUB-MODULE 1 : PLANIFICATION DES MISSIONS */}
         {/* ==================================================== */}
         {activeSubTab === 'planification' && (
-          <div className="space-y-6">
-            {/* KPI Cards Banner */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Missions Planifiées</p>
-                <div className="flex items-baseline justify-between mt-1">
-                  <h3 className="text-2xl font-bold text-slate-900">{totalMissionsCount}</h3>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                    Total Hub
-                  </span>
+          <div className="space-y-5">
+            {/* KPI Cards Banner épuré */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Missions Planifiées</p>
+                  <span className="w-2 h-2 rounded-full bg-slate-400" />
                 </div>
-                <p className="text-[11px] text-slate-500 mt-2">Atacora, Donga, Mono, Plateau, Alibori</p>
+                <h3 className="text-2xl font-extrabold text-slate-900">{totalMissionsCount}</h3>
+                <p className="text-[11px] text-slate-500">5 départements couverts</p>
               </div>
 
-              <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Validées / En cours</p>
-                <div className="flex items-baseline justify-between mt-1">
-                  <h3 className="text-2xl font-bold text-blue-700">{inProgressMissionsCount}</h3>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
-                    Sur le terrain
-                  </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Validées / En cours</p>
+                  <span className="w-2 h-2 rounded-full bg-sky-500" />
                 </div>
-                <p className="text-[11px] text-slate-500 mt-2">Ordres de mission visés</p>
+                <h3 className="text-2xl font-extrabold text-sky-700">{inProgressMissionsCount}</h3>
+                <p className="text-[11px] text-slate-500">Sur le terrain ou visées</p>
               </div>
 
-              <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Missions Exécutées</p>
-                <div className="flex items-baseline justify-between mt-1">
-                  <h3 className="text-2xl font-bold text-emerald-700">{completedMissionsCount}</h3>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    Réalisées
-                  </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Exécutées</p>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 </div>
-                <p className="text-[11px] text-slate-500 mt-2">Données de terrain collectées</p>
+                <h3 className="text-2xl font-extrabold text-emerald-700">{completedMissionsCount}</h3>
+                <p className="text-[11px] text-slate-500">Données terrain collectées</p>
               </div>
 
-              <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Rapports & IOV Reçus</p>
-                <div className="flex items-baseline justify-between mt-1">
-                  <h3 className="text-2xl font-bold text-teal-800">{reportsSubmittedCount}</h3>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
-                    Audit Ready
-                  </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider">Rapports &amp; IOV</p>
+                  <span className="w-2 h-2 rounded-full bg-teal-600" />
                 </div>
-                <p className="text-[11px] text-slate-500 mt-2">Avec preuves justificatives</p>
+                <h3 className="text-2xl font-extrabold text-teal-800">{reportsSubmittedCount}</h3>
+                <p className="text-[11px] text-slate-500">Avec preuves justificatives</p>
               </div>
             </div>
 
-            {/* Filters Bar Multi-Critères avec Cadre et Labels Contrastés */}
-            <div className="bg-slate-50/90 border-2 border-slate-200/90 rounded-xl p-3.5 sm:p-4 shadow-2xs">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-2.5 flex items-center space-x-1.5">
-                <svg className="w-3.5 h-3.5 text-teal-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-                </svg>
-                <span>Filtres de Sélection &amp; Tri des Missions</span>
-              </div>
+            {/* Barre de filtres légère et aérée */}
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <input
+                  type="text"
+                  placeholder="Rechercher code, titre, zone..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3.5 py-2 outline-none font-medium text-slate-800 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 bg-slate-50/60 focus:bg-white text-xs transition"
+                />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {/* Recherche */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Recherche :
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Code, titre, zone..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  />
-                </div>
+                <select
+                  value={selectedDept}
+                  onChange={(e) => setSelectedDept(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous départements</option>
+                  {ALL_DEPARTMENTS.map(d => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
 
-                {/* Département */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Département :
-                  </label>
-                  <select
-                    value={selectedDept}
-                    onChange={(e) => setSelectedDept(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les départements</option>
-                    {ALL_DEPARTMENTS.map(d => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={selectedMilestone}
+                  onChange={(e) => setSelectedMilestone(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous les jalons</option>
+                  {milestoneOptions.map(m => (
+                    <option key={m} value={m}>Jalon {m}</option>
+                  ))}
+                </select>
 
-                {/* Jalon */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Jalon (Milestone) :
-                  </label>
-                  <select
-                    value={selectedMilestone}
-                    onChange={(e) => setSelectedMilestone(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les jalons (Milestones)</option>
-                    {milestoneOptions.map(m => (
-                      <option key={m} value={m}>Jalon {m}</option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous les statuts</option>
+                  <option value="PLANIFIE">Planifiée</option>
+                  <option value="VALIDEE">Validée</option>
+                  <option value="EN_COURS">En cours</option>
+                  <option value="REALISEE">Réalisée</option>
+                  <option value="CLOTUREE">Clôturée</option>
+                </select>
 
-                {/* Statut Mission */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Statut Mission :
-                  </label>
-                  <select
-                    value={selectedStatus}
-                    onChange={(e) => setSelectedStatus(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les statuts de mission</option>
-                    <option value="PLANIFIE">Planifiée</option>
-                    <option value="VALIDEE">Validée</option>
-                    <option value="EN_COURS">En cours sur le terrain</option>
-                    <option value="REALISEE">Réalisée</option>
-                    <option value="CLOTUREE">Clôturée</option>
-                  </select>
-                </div>
-
-                {/* Expert */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Responsable (Lead) :
-                  </label>
-                  <select
-                    value={selectedExpert}
-                    onChange={(e) => setSelectedExpert(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les experts</option>
-                    {users.filter(u => isOperationalStaff(u)).map(u => (
-                      <option key={u.id} value={u.id}>{u.full_name}</option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={selectedExpert}
+                  onChange={(e) => setSelectedExpert(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous les experts</option>
+                  {users.filter(u => isOperationalStaff(u)).map(u => (
+                    <option key={u.id} value={u.id}>{u.full_name}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Missions List for Planification (Table View with Real Grid Borders) */}
-            <div className="bg-white rounded-xl border-2 border-slate-300 shadow-xs overflow-hidden">
-              <div className="px-5 py-3 border-b-2 border-slate-300 bg-slate-100/90 flex justify-between items-center">
-                <span className="font-extrabold text-xs uppercase tracking-wide text-slate-800">
-                  Liste des Missions Planifiées ({filteredPlannedMissions.length})
+            {/* Missions List for Planification (Airy Executive Table) */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-extrabold text-sm text-slate-900">
+                  Missions Planifiées ({filteredPlannedMissions.length})
                 </span>
-                <span className="text-[11px] text-slate-500 font-medium">
-                  Cliquez sur &laquo; Voir &raquo; pour consulter la fiche complète
+                <span className="text-[11px] text-slate-400">
+                  Cliquez sur « Voir » pour ouvrir la fiche complète de mission
                 </span>
               </div>
 
               {filteredPlannedMissions.length === 0 ? (
-                <div className="p-12 text-center text-xs text-slate-500 space-y-3 bg-slate-50/50">
-                  <p className="font-semibold">
+                <div className="p-14 text-center text-xs text-slate-500 space-y-3">
+                  <p className="font-bold text-slate-700 text-sm">
                     {(missions || []).length > 0
-                      ? 'Aucune mission ne correspond à vos filtres actuels.'
+                      ? 'Aucune mission ne correspond à vos filtres.'
                       : 'Aucune mission planifiée pour le moment.'}
                   </p>
                   {(missions || []).length > 0 && (
@@ -2038,7 +2008,7 @@ export default function MissionsPage() {
                         setSelectedExpert('ALL');
                         setSearchQuery('');
                       }}
-                      className="px-4 py-2 bg-teal-800 text-white rounded-lg text-xs font-bold hover:bg-teal-900 transition shadow-xs"
+                      className="px-4 py-2 bg-teal-800 text-white rounded-xl text-xs font-bold hover:bg-teal-900 transition shadow-xs cursor-pointer"
                     >
                       Réinitialiser les filtres
                     </button>
@@ -2048,17 +2018,17 @@ export default function MissionsPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse min-w-[850px]">
                     <thead>
-                      <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-300 font-bold text-[10px] uppercase tracking-wider">
-                        <th className="py-3 px-3.5 border-r border-slate-300">Code / Réf</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Mission &amp; Territoire</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Responsable (Lead)</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Période</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Structures cibles</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Statut Mission</th>
-                        <th className="py-3 px-3.5 text-center">Actions</th>
+                      <tr className="bg-slate-50/90 text-slate-500 border-b border-slate-100 font-bold text-[10px] uppercase tracking-wider">
+                        <th className="py-3.5 px-5">Réf.</th>
+                        <th className="py-3.5 px-4">Mission &amp; Territoire</th>
+                        <th className="py-3.5 px-4">Responsable</th>
+                        <th className="py-3.5 px-4">Période</th>
+                        <th className="py-3.5 px-4">Cibles</th>
+                        <th className="py-3.5 px-4">Statut &amp; Rapport</th>
+                        <th className="py-3.5 px-5 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-100">
                       {filteredPlannedMissions.map((m) => {
                         const lead = users.find(u => u.id === m.lead_expert_id);
                         const isMine = currentUser?.id
@@ -2076,94 +2046,98 @@ export default function MissionsPage() {
                         );
 
                         return (
-                          <tr key={m.id} className="hover:bg-teal-50/40 transition even:bg-slate-50/50 group">
+                          <tr key={m.id} className="hover:bg-slate-50/80 transition group">
                             {/* Code */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 font-mono font-bold text-teal-900 whitespace-nowrap">
-                              <span className="bg-teal-50 px-2 py-0.5 rounded border border-teal-200 shadow-2xs">
+                            <td className="py-4 px-5 font-mono font-bold text-teal-800 whitespace-nowrap align-top">
+                              <span className="bg-teal-50/80 px-2.5 py-1 rounded-lg text-[11px]">
                                 {m.code || 'MIS'}
                               </span>
                             </td>
 
                             {/* Title, Jalon, Dept & Zones */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 max-w-xs">
+                            <td className="py-4 px-4 max-w-xs align-top">
                               <div className="flex flex-wrap items-center gap-1.5 mb-1">
                                 {m.milestone && (
-                                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                  <span className={`px-2 py-0.2 rounded-full text-[9.5px] font-bold ${
                                     m.milestone === 'B09' ? 'badge-b09' : m.milestone === 'B13' ? 'badge-b13' : 'badge-transversal'
                                   }`}>
                                     {m.milestone}
                                   </span>
                                 )}
                                 {m.work_plan_code && (
-                                  <span className="font-mono text-[10px] text-teal-800 font-bold bg-teal-50 px-1 rounded border border-teal-200">
+                                  <span className="font-mono text-[10px] text-teal-800 font-semibold bg-teal-50 px-1.5 py-0.2 rounded">
                                     {m.work_plan_code}
                                   </span>
                                 )}
                                 {m.tdr_file && (
-                                  <span className="text-[10px] text-emerald-800 font-semibold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200" title={`TDR : ${m.tdr_file.name}`}>
-                                    📄 TDR
+                                  <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.2 rounded-full" title={`TDR : ${m.tdr_file.name}`}>
+                                    TDR
                                   </span>
                                 )}
                                 {(m.person_orders || []).length > 0 && (
-                                  <span className="text-[10px] text-slate-700 font-semibold bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200" title={`${m.person_orders?.length} Ordre(s) de mission attaché(s)`}>
-                                    📝 {m.person_orders?.length} OM
+                                  <span className="text-[10px] text-slate-600 font-semibold bg-slate-100 px-1.5 py-0.2 rounded-full" title={`${m.person_orders?.length} Ordre(s) de mission attaché(s)`}>
+                                    {m.person_orders?.length} OM
                                   </span>
                                 )}
                               </div>
-                              <div className="font-bold text-slate-900 group-hover:text-teal-900 transition line-clamp-1">
+                              <div
+                                onClick={() => setViewingPlanMissionId(m.id)}
+                                className="font-bold text-slate-900 group-hover:text-teal-800 transition line-clamp-1 cursor-pointer"
+                              >
                                 {m.title}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 flex items-center space-x-1.5">
-                                <span className="font-semibold text-slate-700">{m.departments?.join(', ') || m.department}</span>
-                                <span>&bull;</span>
+                                <span className="font-semibold text-slate-600">{m.departments?.join(', ') || m.department}</span>
+                                <span className="text-slate-300">&bull;</span>
                                 <span className="truncate">{m.zones_sanitaires?.join(', ') || m.zone_sanitaire}</span>
                               </div>
                             </td>
 
                             {/* Lead */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
-                              <div className="font-medium text-slate-800">{lead?.full_name || 'Non assigné'}</div>
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
+                              <div className="font-semibold text-slate-800">{lead?.full_name || 'Non assigné'}</div>
                               {(m.teams || []).length > 1 && (
-                                <div className="text-[10px] text-slate-500 font-medium">
+                                <div className="text-[10.5px] text-slate-400 mt-0.5">
                                   {m.teams!.length} équipes mobilisées
                                 </div>
                               )}
                               {isMine && (
-                                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                <span className="inline-block mt-1 px-2 py-0.2 rounded-full text-[9.5px] font-bold bg-amber-50 text-amber-800">
                                   Ma mission
                                 </span>
                               )}
                             </td>
 
                             {/* Dates */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap text-[11px] text-slate-700 font-mono">
+                            <td className="py-4 px-4 whitespace-nowrap text-[11px] text-slate-700 font-mono align-top">
                               <div className="font-bold">{m.departure_date}</div>
-                              <div className="text-[10px] text-slate-400">au {m.return_date}</div>
+                              <div className="text-[10px] text-slate-400 mt-0.5">au {m.return_date}</div>
                             </td>
 
                             {/* Visited facilities */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 text-[11px] text-slate-700">
-                              <span className="px-2 py-0.5 rounded bg-white text-slate-800 border border-slate-200 font-semibold shadow-2xs">
-                                {(m.visited_facilities || []).length} structure(s)
-                              </span>
+                            <td className="py-4 px-4 text-[11px] text-slate-600 align-top whitespace-nowrap">
+                              <span className="font-semibold text-slate-700">
+                                {(m.visited_facilities || []).length}
+                              </span>{' '}
+                              <span className="text-slate-400">site(s)</span>
                             </td>
 
                             {/* Status & Report Alert/Green Indicator */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
-                              <div className="flex flex-col items-start gap-1">
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                  m.status === 'CLOTUREE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                  m.status === 'REALISEE' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                  m.status === 'EN_COURS' ? 'bg-blue-50 text-blue-800 border-blue-200' :
-                                  m.status === 'VALIDEE' ? 'bg-teal-50 text-teal-800 border-teal-200' :
-                                  'bg-slate-100 text-slate-700 border-slate-200'
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
+                              <div className="flex flex-col items-start gap-1.5">
+                                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  m.status === 'CLOTUREE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' :
+                                  m.status === 'REALISEE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' :
+                                  m.status === 'EN_COURS' ? 'bg-sky-50 text-sky-700 border-sky-200/80' :
+                                  m.status === 'VALIDEE' ? 'bg-teal-50 text-teal-800 border-teal-200/80' :
+                                  'bg-slate-100 text-slate-600 border-slate-200'
                                 }`}>
                                   {m.status.replace('_', ' ')}
                                 </span>
 
                                 {rp.isComplete ? (
                                   <span
-                                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700"
                                     title="Rapport(s) de mission soumis/validé(s)"
                                   >
                                     <span>✓</span>
@@ -2173,82 +2147,79 @@ export default function MissionsPage() {
                                   </span>
                                 ) : rp.isEnded ? (
                                   <span
-                                    className={`inline-flex items-center space-x-1.5 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                    className={`inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                                       rp.doneTeams === 0
-                                        ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                        : 'bg-amber-100 text-amber-900 border-amber-300'
+                                        ? 'bg-rose-50 text-rose-700'
+                                        : 'bg-amber-50 text-amber-800'
                                     }`}
                                     title={`En attente : ${rp.missingTeamNames.join(', ')}`}
                                   >
-                                    <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-600' : 'bg-amber-600'}`} />
+                                    <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-500' : 'bg-amber-500'}`} />
                                     <span>
                                       {rp.totalTeams > 1
-                                        ? `⚠ Rapports ${rp.doneTeams}/${rp.totalTeams}${rp.draftTeams > 0 ? ` (${rp.draftTeams} brouillon${rp.draftTeams > 1 ? 's' : ''})` : ''}`
-                                        : '⚠ Rapport non fait'}
+                                        ? `Rapports ${rp.doneTeams}/${rp.totalTeams}${rp.draftTeams > 0 ? ` (${rp.draftTeams} brouillon${rp.draftTeams > 1 ? 's' : ''})` : ''}`
+                                        : 'Rapport en attente'}
                                     </span>
                                   </span>
                                 ) : (rp.doneTeams > 0 || rp.draftTeams > 0) ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
-                                    {rp.totalTeams > 1 ? `Rapports ${rp.doneTeams}/${rp.totalTeams}` : 'Brouillon rapport'}
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700">
+                                    {rp.totalTeams > 1 ? `Rapports ${rp.doneTeams}/${rp.totalTeams}` : 'Brouillon'}
                                   </span>
                                 ) : null}
                               </div>
                             </td>
 
                             {/* Action Buttons: Voir, Rapport, Modifier, Supprimer */}
-                            <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
+                            <td className="py-4 px-5 whitespace-nowrap text-right align-middle">
                               <div className="inline-flex items-center space-x-1.5">
-                                {/* Bouton VOIR */}
                                 <button
                                   onClick={() => setViewingPlanMissionId(m.id)}
-                                  className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
+                                  className="px-2.5 py-1.5 bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 hover:border-teal-300 rounded-lg text-xs font-semibold transition cursor-pointer"
                                   title="Consulter tous les détails de la mission"
                                 >
-                                  <span>Voir</span>
+                                  Voir
                                 </button>
 
-                                {/* Bouton RAPPORT */}
                                 {canDoReport ? (
                                   <button
                                     onClick={() => handleOpenEditReport(m)}
-                                    className={`px-2.5 py-1 rounded text-xs font-bold border transition flex items-center space-x-1 shadow-2xs ${
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                                       rp.isComplete
-                                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
                                         : rp.isEnded
-                                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300'
-                                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-300'
+                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                        : 'bg-teal-800 hover:bg-teal-900 text-white'
                                     }`}
                                     title={rp.isComplete ? 'Mettre à jour le rapport de mission' : 'Rédiger le rapport de mission'}
                                   >
-                                    <span>{isTeamLeadOnly ? 'Mon rapport' : 'Rapport'}</span>
+                                    {isTeamLeadOnly ? 'Mon rapport' : 'Rapport'}
                                   </button>
                                 ) : rp.isAnyDone ? (
                                   <button
                                     onClick={() => openViewReportModal(m.id)}
-                                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
+                                    className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold transition cursor-pointer"
                                     title="Consulter le rapport de mission"
                                   >
-                                    <span>Voir rapport</span>
+                                    Rapport
                                   </button>
                                 ) : null}
 
-                                {/* Bouton MODIFIER & SUPPRIMER */}
                                 {!isPartner && (
                                   <>
                                     <button
                                       onClick={() => handleOpenEditPlan(m)}
-                                      className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
+                                      className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition cursor-pointer"
                                       title="Modifier la planification"
                                     >
-                                      <span>Modifier</span>
+                                      Modifier
                                     </button>
 
                                     <button
                                       onClick={() => handleOpenDeleteModal(m, 'PLAN')}
-                                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
                                       title="Supprimer la mission"
                                     >
-                                      <span>Supprimer</span>
+                                      🗑️
                                     </button>
                                   </>
                                 )}
@@ -2269,24 +2240,18 @@ export default function MissionsPage() {
         {/* SUB-MODULE 2 : RAPPORTS DE MISSION & GESTION DES IOV */}
         {/* ==================================================== */}
         {activeSubTab === 'rapports' && (
-          <div className="space-y-6">
-            {/* Quick Search and Multi-Filters for Reports with High-Visibility Card */}
-            <div className="bg-slate-50/90 border-2 border-slate-200/90 rounded-xl p-3.5 sm:p-4 shadow-2xs">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center space-x-1.5">
-                  <svg className="w-3.5 h-3.5 text-teal-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-                  </svg>
-                  <span>Filtres de Sélection &amp; Tri des Rapports de Mission</span>
-                </div>
-                <div className="inline-flex bg-slate-200/80 p-0.5 rounded-lg border border-slate-300 self-start sm:self-auto normal-case tracking-normal">
+          <div className="space-y-5">
+            {/* Barre de filtres & périmètre épurée */}
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="inline-flex bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 self-start">
                   <button
                     type="button"
                     onClick={() => setReportMissionScope('MY_MISSIONS')}
-                    className={`px-3 py-1 rounded-md text-xs font-bold transition ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                       reportMissionScope === 'MY_MISSIONS'
-                        ? 'bg-teal-800 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-slate-900'
+                        ? 'bg-teal-900 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Mes Missions
@@ -2294,107 +2259,87 @@ export default function MissionsPage() {
                   <button
                     type="button"
                     onClick={() => setReportMissionScope('ALL_MISSIONS')}
-                    className={`px-3 py-1 rounded-md text-xs font-bold transition ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                       reportMissionScope === 'ALL_MISSIONS'
-                        ? 'bg-teal-800 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-slate-900'
+                        ? 'bg-teal-900 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Toutes les Missions
                   </button>
                 </div>
+
+                <span className="text-[11px] text-slate-400">
+                  {filteredReportMissions.length} mission{filteredReportMissions.length > 1 ? 's' : ''} affichée{filteredReportMissions.length > 1 ? 's' : ''}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {/* Recherche */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Recherche :
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Mot-clé, code, titre..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100">
+                <input
+                  type="text"
+                  placeholder="Rechercher code, titre, équipe..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3.5 py-2 outline-none font-medium text-slate-800 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 bg-slate-50/60 focus:bg-white text-xs transition"
+                />
 
-                {/* Département */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Département :
-                  </label>
-                  <select
-                    value={selectedDept}
-                    onChange={(e) => setSelectedDept(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les départements</option>
-                    {ALL_DEPARTMENTS.map(d => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={selectedDept}
+                  onChange={(e) => setSelectedDept(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous départements</option>
+                  {ALL_DEPARTMENTS.map(d => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
 
-                {/* Jalon */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Jalon (Milestone) :
-                  </label>
-                  <select
-                    value={selectedMilestone}
-                    onChange={(e) => setSelectedMilestone(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les jalons (Milestones)</option>
-                    {milestoneOptions.map(m => (
-                      <option key={m} value={m}>Jalon {m}</option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={selectedMilestone}
+                  onChange={(e) => setSelectedMilestone(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous les jalons</option>
+                  {milestoneOptions.map(m => (
+                    <option key={m} value={m}>Jalon {m}</option>
+                  ))}
+                </select>
 
-                {/* Statut Rapport */}
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider mb-1">
-                    Statut Rapport :
-                  </label>
-                  <select
-                    value={reportStatusFilter}
-                    onChange={(e) => setReportStatusFilter(e.target.value)}
-                    className="border-2 border-slate-300 rounded-lg px-2.5 py-2 outline-none font-semibold text-slate-900 focus:border-teal-700 hover:border-teal-600 bg-white shadow-2xs text-xs transition"
-                  >
-                    <option value="ALL">Tous les statuts de rapport</option>
-                    <option value="NON_REMPLI">Rapport à rédiger</option>
-                    <option value="BROUILLON">Brouillon en cours</option>
-                    <option value="SOUMIS">Soumis pour validation</option>
-                    <option value="VALIDE">Validé Direction</option>
-                  </select>
-                </div>
+                <select
+                  value={reportStatusFilter}
+                  onChange={(e) => setReportStatusFilter(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-2 outline-none font-medium text-slate-700 focus:border-teal-600 bg-slate-50/60 focus:bg-white text-xs transition"
+                >
+                  <option value="ALL">Tous les statuts rapport</option>
+                  <option value="NON_REMPLI">Rapport à rédiger</option>
+                  <option value="BROUILLON">Brouillon en cours</option>
+                  <option value="SOUMIS">Soumis</option>
+                  <option value="VALIDE">Validé Direction</option>
+                </select>
               </div>
             </div>
 
-            {/* Table of Reports with Real Grid Borders */}
-            <div className="bg-white rounded-xl border-2 border-slate-300 shadow-xs overflow-hidden">
-              <div className="px-5 py-3 border-b-2 border-slate-300 bg-slate-100/90 flex justify-between items-center">
-                <span className="font-extrabold text-xs uppercase tracking-wide text-slate-800">
-                  Tableau Récapitulatif des Rapports &amp; Preuves ({filteredReportMissions.length})
+            {/* Table of Reports (Airy Executive Table) */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-extrabold text-sm text-slate-900">
+                  Rapports d&apos;Exécution &amp; Preuves IOV ({filteredReportMissions.length})
                 </span>
-                <span className="text-[11px] text-slate-500 font-medium">
-                  Cliquez sur &laquo; Voir &raquo; pour consulter le contenu complet du rapport
+                <span className="text-[11px] text-slate-400">
+                  Cliquez sur « Voir » pour consulter les rapports d&apos;équipes et pièces IOV
                 </span>
               </div>
 
               {filteredReportMissions.length === 0 ? (
-                <div className="p-12 text-center text-xs text-slate-500 space-y-2 bg-slate-50/50">
-                  <p className="font-semibold">Aucun rapport ne correspond à vos critères de recherche.</p>
+                <div className="p-14 text-center text-xs text-slate-500 space-y-3">
+                  <p className="font-bold text-slate-700 text-sm">Aucun rapport ne correspond à vos critères.</p>
                   <button
                     onClick={() => {
                       setReportMissionScope('ALL_MISSIONS');
                       setReportStatusFilter('ALL');
                       setSearchQuery('');
                     }}
-                    className="text-teal-700 underline text-xs font-bold"
+                    className="px-4 py-2 bg-teal-800 text-white rounded-xl text-xs font-bold hover:bg-teal-900 transition cursor-pointer"
                   >
                     Réinitialiser les filtres
                   </button>
@@ -2403,17 +2348,17 @@ export default function MissionsPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse min-w-[850px]">
                     <thead>
-                      <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-300 font-bold text-[10px] uppercase tracking-wider">
-                        <th className="py-3 px-3.5 border-r border-slate-300">Code</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Intitulé &amp; Territoire</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Responsable (Lead)</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Période Terrain</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">Statut Rapport</th>
-                        <th className="py-3 px-3.5 border-r border-slate-300">IOV (Preuves)</th>
-                        <th className="py-3 px-3.5 text-center">Actions</th>
+                      <tr className="bg-slate-50/90 text-slate-500 border-b border-slate-100 font-bold text-[10px] uppercase tracking-wider">
+                        <th className="py-3.5 px-5">Réf.</th>
+                        <th className="py-3.5 px-4">Mission &amp; Territoire</th>
+                        <th className="py-3.5 px-4">Responsable</th>
+                        <th className="py-3.5 px-4">Période</th>
+                        <th className="py-3.5 px-4">Statut Rapport</th>
+                        <th className="py-3.5 px-4">Preuves IOV</th>
+                        <th className="py-3.5 px-5 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-100">
                       {filteredReportMissions.map((m) => {
                         const lead = users.find(u => u.id === m.lead_expert_id);
                         const isMine = currentUser?.id
@@ -2429,65 +2374,68 @@ export default function MissionsPage() {
                         const canEdit = canEditMissionReport(m);
 
                         return (
-                          <tr key={m.id} className="hover:bg-teal-50/40 transition even:bg-slate-50/50 group">
+                          <tr key={m.id} className="hover:bg-slate-50/80 transition group">
                             {/* Code */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 font-mono font-bold text-teal-900 whitespace-nowrap">
-                              <span className="bg-teal-50 px-2 py-0.5 rounded border border-teal-200 shadow-2xs">
+                            <td className="py-4 px-5 font-mono font-bold text-teal-800 whitespace-nowrap align-top">
+                              <span className="bg-teal-50/80 px-2.5 py-1 rounded-lg text-[11px]">
                                 {m.code || 'MIS'}
                               </span>
                             </td>
 
                             {/* Title, Jalon & Dept */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 max-w-sm">
+                            <td className="py-4 px-4 max-w-sm align-top">
                               <div className="flex flex-wrap items-center gap-1.5 mb-1">
                                 {m.milestone && (
-                                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                  <span className={`px-2 py-0.2 rounded-full text-[9.5px] font-bold ${
                                     m.milestone === 'B09' ? 'badge-b09' : m.milestone === 'B13' ? 'badge-b13' : 'badge-transversal'
                                   }`}>
                                     {m.milestone}
                                   </span>
                                 )}
                                 {m.work_plan_code && (
-                                  <span className="font-mono text-[10px] text-teal-800 font-bold bg-teal-50 px-1 rounded border border-teal-200">
+                                  <span className="font-mono text-[10px] text-teal-800 font-semibold bg-teal-50 px-1.5 py-0.2 rounded">
                                     {m.work_plan_code}
                                   </span>
                                 )}
                               </div>
-                              <div className="font-bold text-slate-900 group-hover:text-teal-900 transition line-clamp-1">
+                              <div
+                                onClick={() => openViewReportModal(m.id)}
+                                className="font-bold text-slate-900 group-hover:text-teal-800 transition line-clamp-1 cursor-pointer"
+                              >
                                 {m.title}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 flex items-center space-x-1.5">
-                                <span className="font-semibold text-slate-700">{m.departments?.join(', ') || m.department}</span>
-                                <span>&bull;</span>
+                                <span className="font-semibold text-slate-600">{m.departments?.join(', ') || m.department}</span>
+                                <span className="text-slate-300">&bull;</span>
                                 <span className="truncate">{m.zones_sanitaires?.join(', ') || m.zone_sanitaire}</span>
                               </div>
                             </td>
 
                             {/* Lead */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
-                              <div className="font-medium text-slate-800">{lead?.full_name || 'Non assigné'}</div>
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
+                              <div className="font-semibold text-slate-800">{lead?.full_name || 'Non assigné'}</div>
                               {(m.teams || []).length > 1 && (
-                                <div className="text-[10px] text-slate-500 font-medium">
+                                <div className="text-[10.5px] text-slate-400 mt-0.5">
                                   {m.teams!.length} équipes
                                 </div>
                               )}
                               {isMine && (
-                                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                <span className="inline-block mt-1 px-2 py-0.2 rounded-full text-[9.5px] font-bold bg-amber-50 text-amber-800">
                                   Ma mission
                                 </span>
                               )}
                             </td>
 
                             {/* Dates */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap text-[11px] text-slate-700 font-mono">
+                            <td className="py-4 px-4 whitespace-nowrap text-[11px] text-slate-700 font-mono align-top">
                               <div className="font-bold">{m.departure_date}</div>
-                              <div className="text-[10px] text-slate-400">au {m.return_date}</div>
+                              <div className="text-[10px] text-slate-400 mt-0.5">au {m.return_date}</div>
                             </td>
 
                             {/* Statut du rapport */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
                               {rp.isComplete ? (
-                                <span className="px-2.5 py-1 rounded text-[10px] font-bold border inline-flex items-center space-x-1 bg-emerald-100 text-emerald-800 border-emerald-300">
+                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold border inline-flex items-center space-x-1 bg-emerald-50 text-emerald-700 border-emerald-200/80">
                                   <span>✓</span>
                                   <span>
                                     {rStatus === 'VALIDE'
@@ -2499,83 +2447,81 @@ export default function MissionsPage() {
                                 </span>
                               ) : rp.isEnded ? (
                                 <span
-                                  className={`px-2.5 py-1 rounded text-[10px] font-bold border inline-flex items-center space-x-1.5 ${
+                                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold border inline-flex items-center space-x-1.5 ${
                                     rp.doneTeams === 0
-                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                      : 'bg-amber-100 text-amber-900 border-amber-300'
+                                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
                                   }`}
                                   title={`En attente : ${rp.missingTeamNames.join(', ')}`}
                                 >
-                                  <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-600' : 'bg-amber-600'}`} />
+                                  <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${rp.doneTeams === 0 ? 'bg-rose-500' : 'bg-amber-500'}`} />
                                   <span>
-                                    {rp.totalTeams > 1 ? `⚠ Rapports ${rp.doneTeams}/${rp.totalTeams}` : '⚠ Rapport en retard'}
+                                    {rp.totalTeams > 1 ? `Rapports ${rp.doneTeams}/${rp.totalTeams}` : 'En retard'}
                                   </span>
                                 </span>
                               ) : (
-                                <span className={`px-2.5 py-1 rounded text-[10px] font-bold border inline-block ${
-                                  rStatus === 'BROUILLON' ? 'bg-blue-50 text-blue-800 border-blue-200' :
-                                  'bg-amber-50 text-amber-900 border-amber-200'
+                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border inline-block ${
+                                  rStatus === 'BROUILLON' ? 'bg-sky-50 text-sky-700 border-sky-200/80' :
+                                  'bg-amber-50 text-amber-800 border-amber-200/80'
                                 }`}>
                                   {rp.totalTeams > 1 && (rp.doneTeams > 0 || rp.draftTeams > 0)
                                     ? `Rapports ${rp.doneTeams}/${rp.totalTeams}`
                                     : rStatus === 'BROUILLON'
-                                    ? 'Brouillon en cours'
+                                    ? 'Brouillon'
                                     : 'À rédiger'}
                                 </span>
                               )}
                             </td>
 
                             {/* Preuves / IOV count */}
-                            <td className="py-2.5 px-3.5 border-r border-slate-200 whitespace-nowrap">
-                              <div className="flex items-center space-x-1.5">
-                                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-white text-slate-800 border border-slate-200 shadow-2xs">
-                                  {docsCount} doc(s)
+                            <td className="py-4 px-4 whitespace-nowrap align-top">
+                              <div className="flex items-center space-x-2 text-[11px] text-slate-600">
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 font-semibold">
+                                  {docsCount} doc
                                 </span>
-                                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-white text-slate-800 border border-slate-200 shadow-2xs">
-                                  {photosCount} photo(s)
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 font-semibold">
+                                  {photosCount} photo
                                 </span>
                               </div>
                             </td>
 
-                            {/* Action Buttons: Voir, Modifier, Supprimer */}
-                            <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
+                            {/* Action Buttons */}
+                            <td className="py-4 px-5 whitespace-nowrap text-right align-middle">
                               <div className="inline-flex items-center space-x-1.5">
-                                {/* Bouton VOIR */}
                                 <button
                                   onClick={() => openViewReportModal(m.id)}
-                                  className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded text-xs font-bold transition flex items-center space-x-1 shadow-2xs"
+                                  className="px-2.5 py-1.5 bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 hover:border-teal-300 rounded-lg text-xs font-semibold transition cursor-pointer"
                                   title="Consulter le rapport complet et les IOV"
                                 >
-                                  <span>Voir</span>
+                                  Voir
                                 </button>
 
-                                {/* Bouton MODIFIER & SUPPRIMER */}
                                 {!isPartner && (
                                   <>
                                     <button
                                       onClick={() => handleOpenEditReport(m)}
                                       disabled={!canEdit}
-                                      className={`px-2.5 py-1 rounded text-xs font-bold transition flex items-center space-x-1 border shadow-2xs ${
+                                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition border ${
                                         canEdit
-                                          ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                                          ? 'bg-teal-800 hover:bg-teal-900 text-white border-teal-800 cursor-pointer'
                                           : 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
                                       }`}
                                       title={canEdit ? 'Rédiger ou modifier le rapport' : 'Modification réservée au responsable ou à la direction'}
                                     >
-                                      <span>Modifier</span>
+                                      Modifier
                                     </button>
 
                                     <button
                                       onClick={() => handleOpenDeleteModal(m, 'REPORT')}
                                       disabled={!canEdit}
-                                      className={`px-2.5 py-1 rounded text-xs font-bold transition flex items-center space-x-1 border shadow-2xs ${
+                                      className={`p-1.5 rounded-lg transition ${
                                         canEdit
-                                          ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                                          : 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                                          ? 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer'
+                                          : 'text-slate-200 cursor-not-allowed'
                                       }`}
                                       title={canEdit ? 'Supprimer le rapport ou la mission' : 'Suppression réservée au responsable ou à la direction'}
                                     >
-                                      <span>Supprimer</span>
+                                      🗑️
                                     </button>
                                   </>
                                 )}

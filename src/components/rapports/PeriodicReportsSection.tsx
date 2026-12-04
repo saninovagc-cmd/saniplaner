@@ -617,13 +617,13 @@ export default function PeriodicReportsSection() {
       )}
 
       {/* Action Header & Periodicity Pills */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3.5">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Periodicity tabs */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(['ALL', 'MENSUEL', 'TRIMESTRIEL', 'SEMESTRIEL', 'ANNUEL'] as const).map((p) => {
               const active = filterPeriodicity === p;
-              const label = p === 'ALL' ? 'Tous les rapports' : PERIODICITY_META[p].plural;
+              const label = p === 'ALL' ? 'Tous' : PERIODICITY_META[p].plural;
               return (
                 <button
                   key={p}
@@ -632,16 +632,16 @@ export default function PeriodicReportsSection() {
                     setFilterPeriodicity(p);
                     setFilterPeriodKey('ALL');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 border cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 border cursor-pointer ${
                     active
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-teal-900 text-white border-teal-900 shadow-2xs'
+                      : 'bg-slate-50/80 text-slate-600 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
                   <span>{label}</span>
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-500 border border-slate-200/70'
                     }`}
                   >
                     {countsByPeriodicity[p]}
@@ -655,31 +655,31 @@ export default function PeriodicReportsSection() {
             <button
               type="button"
               onClick={() => openCreateModal()}
-              className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold shadow-xs transition inline-flex items-center space-x-2 shrink-0 cursor-pointer"
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition inline-flex items-center space-x-2 shrink-0 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
-              <span>+ Charger un Rapport Périodique</span>
+              <span>Charger un rapport</span>
             </button>
           )}
         </div>
 
         {/* Multi-criteria Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-3 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-3.5 border-t border-slate-100">
           <div className="relative lg:col-span-2">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Rechercher par titre, période, fichier, pièce justificative..."
+              placeholder="Rechercher par titre, période, fichier ou annexe..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50/70 focus:bg-white outline-none focus:border-teal-700"
+              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/60 focus:bg-white outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 transition"
             />
           </div>
 
           <select
             value={filterPeriodKey}
             onChange={(e) => setFilterPeriodKey(e.target.value)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
+            className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-medium text-slate-700 outline-none focus:border-teal-600 transition"
           >
             <option value="ALL">
               {filterPeriodicity === 'MENSUEL'
@@ -702,7 +702,7 @@ export default function PeriodicReportsSection() {
           <select
             value={filterMilestone}
             onChange={(e) => setFilterMilestone(e.target.value)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
+            className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-medium text-slate-700 outline-none focus:border-teal-600 transition"
           >
             <option value="ALL">Tous les jalons</option>
             <option value="TRANSVERSAL">Global / Transversal</option>
@@ -713,7 +713,7 @@ export default function PeriodicReportsSection() {
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
+            className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/60 focus:bg-white font-medium text-slate-700 outline-none focus:border-teal-600 transition"
           >
             <option value="ALL">Tous les statuts</option>
             <option value="VALIDE">Validé Direction</option>
@@ -725,16 +725,16 @@ export default function PeriodicReportsSection() {
 
       {/* Reports List */}
       {filteredReports.length === 0 ? (
-        <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-          <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto border border-teal-200">
-            <FolderOpen className="w-7 h-7" />
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-14 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <FolderOpen className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-slate-800">
               Aucun rapport périodique trouvé
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Importez vos rapports mensuels, trimestriels, semestriels ou annuels accompagnés de toutes leurs pièces justificatives (tous formats et tailles optimisés automatiquement).
+              Importez vos rapports mensuels, trimestriels, semestriels ou annuels accompagnés de leurs pièces justificatives.
             </p>
           </div>
           {!isReadOnly && (
@@ -744,10 +744,10 @@ export default function PeriodicReportsSection() {
                   key={p}
                   type="button"
                   onClick={() => openCreateModal(p)}
-                  className="px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 rounded-lg text-xs font-bold transition inline-flex items-center space-x-1 cursor-pointer"
+                  className="px-3.5 py-2 bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-semibold transition inline-flex items-center space-x-1.5 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Rapport {PERIODICITY_META[p].label}</span>
+                  <span>{PERIODICITY_META[p].label}</span>
                 </button>
               ))}
             </div>
@@ -767,41 +767,42 @@ export default function PeriodicReportsSection() {
             return (
               <div
                 key={rep.id}
-                className={`bg-white rounded-xl border border-slate-200 border-l-4 ${pMeta.accent} shadow-xs p-5 space-y-4 hover:shadow-sm transition`}
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 sm:p-6 space-y-4 hover:border-teal-300/80 hover:shadow-sm transition"
               >
                 {/* Top Header */}
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
                   <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${pMeta.badge}`}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${pMeta.badge}`}>
                         {pMeta.label}
                       </span>
-                      <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
-                        <Calendar className="w-3 h-3 text-slate-500" />
+                      <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-slate-600">
+                        <Calendar className="w-3 h-3 text-slate-400" />
                         <span>{rep.period_label}</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-50 text-slate-700 border border-slate-200">
-                        Jalon : {rep.milestone}
+                      <span className="text-slate-300">&bull;</span>
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Jalon {rep.milestone}
                       </span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${stMeta.cls}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${stMeta.cls}`}>
                         {stMeta.label}
                       </span>
                     </div>
 
-                    <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">
                       {rep.title}
                     </h3>
 
                     {rep.summary && (
-                      <p className="text-xs text-slate-600 leading-relaxed">{rep.summary}</p>
+                      <p className="text-xs text-slate-500 leading-relaxed max-w-3xl">{rep.summary}</p>
                     )}
 
-                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2">
                       <span>
-                        Déposé par <strong className="text-slate-700">{rep.uploaded_by}</strong>
+                        Déposé par <strong className="text-slate-600 font-semibold">{rep.uploaded_by}</strong>
                       </span>
                       <span>&bull;</span>
-                      <span className="font-mono">{rep.upload_date}</span>
+                      <span>{rep.upload_date}</span>
                     </div>
                   </div>
 
@@ -810,16 +811,16 @@ export default function PeriodicReportsSection() {
                       <button
                         type="button"
                         onClick={() => openEditModal(rep)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center space-x-1 transition cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center space-x-1.5 transition cursor-pointer"
                         title="Modifier le rapport ou ajouter des pièces justificatives"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>Modifier / Pièces</span>
+                        <span>Modifier</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(rep)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
+                        className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                         title="Supprimer ce rapport périodique"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -830,14 +831,14 @@ export default function PeriodicReportsSection() {
 
                 {/* Main Report File Card */}
                 {rep.main_report && (
-                  <div className="p-3.5 rounded-xl bg-teal-50/50 border border-teal-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center space-x-3 min-w-0">
-                      <div className="w-10 h-10 rounded-lg bg-white border border-teal-200 text-teal-800 flex items-center justify-center shrink-0 shadow-2xs">
+                  <div className="p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center space-x-3.5 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-teal-800 flex items-center justify-center shrink-0 shadow-2xs">
                         {renderFileIcon(rep.main_report.file_type, 'w-5 h-5')}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-teal-900">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
                             Rapport Principal
                           </span>
                           <span
@@ -848,16 +849,16 @@ export default function PeriodicReportsSection() {
                             {rep.main_report.file_type}
                           </span>
                           {mainSavedPct >= 5 && (
-                            <span className="inline-flex items-center space-x-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800">
+                            <span className="inline-flex items-center space-x-0.5 text-[10px] font-semibold text-emerald-700">
                               <Sparkles className="w-2.5 h-2.5" />
                               <span>-{mainSavedPct}%</span>
                             </span>
                           )}
                         </div>
-                        <p className="text-xs font-bold text-slate-900 font-mono truncate mt-0.5" title={rep.main_report.file_name}>
+                        <p className="text-xs font-bold text-slate-900 truncate mt-0.5" title={rep.main_report.file_name}>
                           {rep.main_report.file_name}
                         </p>
-                        <p className="text-[10px] text-slate-500 font-mono">
+                        <p className="text-[10.5px] text-slate-500 font-mono">
                           {formatFileSize(rep.main_report.file_size_kb)}
                         </p>
                       </div>
@@ -867,7 +868,7 @@ export default function PeriodicReportsSection() {
                       <button
                         type="button"
                         onClick={() => handlePreviewFile(rep.main_report, rep.title)}
-                        className="px-3 py-1.5 bg-white hover:bg-teal-100 text-teal-900 border border-teal-300 rounded-lg text-xs font-bold inline-flex items-center space-x-1.5 transition cursor-pointer"
+                        className="px-3 py-1.5 bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 hover:border-teal-300 rounded-lg text-xs font-semibold inline-flex items-center space-x-1.5 transition cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Visualiser</span>
@@ -876,7 +877,7 @@ export default function PeriodicReportsSection() {
                         type="button"
                         disabled={downloadingFileId === rep.main_report.id}
                         onClick={() => handleDownloadFile(rep.main_report)}
-                        className="px-3 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold inline-flex items-center space-x-1.5 transition disabled:opacity-50 cursor-pointer"
+                        className="px-3 py-1.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-semibold inline-flex items-center space-x-1.5 transition disabled:opacity-50 cursor-pointer"
                       >
                         {downloadingFileId === rep.main_report.id ? (
                           <>
@@ -895,10 +896,10 @@ export default function PeriodicReportsSection() {
                 )}
 
                 {/* Supporting Attachments List */}
-                <div className="space-y-2">
+                <div className="space-y-2.5 pt-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider inline-flex items-center space-x-1.5">
-                      <Paperclip className="w-3.5 h-3.5 text-slate-500" />
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider inline-flex items-center space-x-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-slate-400" />
                       <span>
                         Pièces justificatives &amp; Annexes ({(rep.attachments || []).length})
                       </span>
@@ -907,7 +908,7 @@ export default function PeriodicReportsSection() {
                       <button
                         type="button"
                         onClick={() => openEditModal(rep)}
-                        className="text-[11px] font-bold text-teal-800 hover:underline inline-flex items-center space-x-1 cursor-pointer"
+                        className="text-[11px] font-semibold text-teal-800 hover:underline inline-flex items-center space-x-1 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Ajouter des pièces</span>
@@ -916,17 +917,17 @@ export default function PeriodicReportsSection() {
                   </div>
 
                   {(!rep.attachments || rep.attachments.length === 0) ? (
-                    <p className="text-[11px] text-slate-400 italic pl-5">
-                      Aucune pièce justificative annexe attachée pour le moment.
+                    <p className="text-[11px] text-slate-400 italic">
+                      Aucune pièce justificative annexe attachée.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                       {rep.attachments.map((att) => (
                         <div
                           key={att.id}
-                          className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 hover:border-slate-300 transition"
+                          className="p-3 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between gap-2 hover:border-teal-300/70 hover:bg-slate-50/50 transition"
                         >
-                          <div className="flex items-center space-x-2 min-w-0">
+                          <div className="flex items-center space-x-2.5 min-w-0">
                             <span
                               className={`px-1.5 py-0.5 rounded text-[9px] font-bold font-mono border shrink-0 ${
                                 FILE_TYPE_BADGE[att.file_type] || FILE_TYPE_BADGE.AUTRE
@@ -948,7 +949,7 @@ export default function PeriodicReportsSection() {
                             <button
                               type="button"
                               onClick={() => handlePreviewFile(att, `${rep.title} — ${att.file_name}`)}
-                              className="p-1.5 rounded-md bg-white hover:bg-teal-50 text-teal-800 border border-slate-200 transition cursor-pointer"
+                              className="p-1.5 rounded-lg bg-slate-50 hover:bg-teal-50 text-slate-600 hover:text-teal-800 border border-slate-200/80 transition cursor-pointer"
                               title="Visualiser cette pièce"
                             >
                               <Eye className="w-3.5 h-3.5" />
@@ -957,7 +958,7 @@ export default function PeriodicReportsSection() {
                               type="button"
                               disabled={downloadingFileId === att.id}
                               onClick={() => handleDownloadFile(att)}
-                              className="p-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition disabled:opacity-50 cursor-pointer"
+                              className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200/80 transition disabled:opacity-50 cursor-pointer"
                               title="Télécharger cette pièce"
                             >
                               {downloadingFileId === att.id ? (
