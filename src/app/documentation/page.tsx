@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { DocumentFileType, DocumentItem, MilestoneType, isReadOnlyRole } from '@/types';
@@ -11,6 +12,12 @@ import {
   uploadOptimizedDocument,
   fetchDocumentBlob,
 } from '@/lib/document-storage';
+import {
+  buildUnifiedDocuments,
+  DOCUMENT_SOURCE_META,
+  DocumentSourceModule,
+  UnifiedDocumentItem,
+} from '@/lib/unified-media';
 import {
   Upload,
   Eye,
@@ -31,6 +38,11 @@ import {
   ExternalLink,
   Paperclip,
   Sparkles,
+  FolderOpen,
+  LayoutGrid,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 const DEPARTMENTS = ['National', 'Atacora', 'Donga', 'Mono', 'Plateau', 'Alibori'];
@@ -87,7 +99,7 @@ function hasStoredBinary(doc: DocumentItem): boolean {
 }
 
 interface PreviewState {
-  doc: DocumentItem;
+  doc: UnifiedDocumentItem;
   loading: boolean;
   progress: number;
   error: string | null;
@@ -98,13 +110,30 @@ interface PreviewState {
 }
 
 function DocumentationInner() {
-  const { documents, addDocument, updateDocument, deleteDocument, currentUser } = useApp();
+  const {
+    documents,
+    addDocument,
+    updateDocument,
+    deleteDocument,
+    meetings,
+    missions,
+    periodicReports,
+    weeklyActivities,
+    expenditures,
+    users,
+    currentUser,
+  } = useApp();
   const isReadOnly = isReadOnlyRole(currentUser);
   const isDirection = currentUser?.role === 'direction' || Boolean(currentUser?.is_super_admin);
   const searchParams = useSearchParams();
 
+  // Mode d'affichage : Dossiers classés par origine OU Grille plate
+  const [viewMode, setViewMode] = useState<'FOLDERS' | 'GRID'>('FOLDERS');
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSource, setSelectedSource] = useState<'ALL' | DocumentSourceModule>('ALL');
   const [selectedMilestone, setSelectedMilestone] = useState('ALL');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedFileType, setSelectedFileType] = useState('ALL');
@@ -137,8 +166,38 @@ function DocumentationInner() {
   const [preview, setPreview] = useState<PreviewState | null>(null);
 
   // Delete confirmation modal
-  const [deleteTarget, setDeleteTarget] = useState<DocumentItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UnifiedDocumentItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Agrégation automatique en temps réel de tous les documents chargés sur toute la plateforme
+  const allUnifiedDocs = useMemo(
+    () =>
+      buildUnifiedDocuments({
+        documents,
+        meetings,
+        missions,
+        periodicReports,
+        weeklyActivities,
+        budgetExpenditures: expenditures,
+        users,
+      }),
+    [documents, meetings, missions, periodicReports, weeklyActivities, expenditures, users]
+  );
+
+  const sourceCounts = useMemo(() => {
+    const counts: Record<DocumentSourceModule, number> = {
+      GED: 0,
+      SEANCES: 0,
+      MISSIONS: 0,
+      RAPPORTS: 0,
+      PLANNING: 0,
+      BUDGET: 0,
+    };
+    for (const d of allUnifiedDocs) {
+      counts[d.source_module] = (counts[d.source_module] || 0) + 1;
+    }
+    return counts;
+  }, [allUnifiedDocs]);
 
   useEffect(() => {
     const ms = searchParams.get('milestone');
@@ -167,7 +226,9 @@ function DocumentationInner() {
     setTimeout(() => setNotice(null), 5000);
   };
 
-  const canDeleteDoc = (doc: DocumentItem): boolean => {
+  const canDeleteDoc = (doc: UnifiedDocumentItem): boolean => {
+    // Les pièces indexées automatiquement depuis d'autres modules se gèrent depuis leur module d'origine
+    if (doc.is_auto_indexed) return false;
     if (isReadOnly || !currentUser) return false;
     if (isDirection) return true;
     if (doc.uploaded_by_id && doc.uploaded_by_id === currentUser.id) return true;
@@ -176,25 +237,81 @@ function DocumentationInner() {
 
   const filteredDocs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return (documents || []).filter((doc) => {
+    return allUnifiedDocs.filter((doc) => {
       if (!doc) return false;
+      const matchesSource = selectedSource === 'ALL' || doc.source_module === selectedSource;
       const matchesSearch =
         !q ||
         (doc.title || '').toLowerCase().includes(q) ||
         (doc.file_name || '').toLowerCase().includes(q) ||
         (doc.uploaded_by || '').toLowerCase().includes(q) ||
-        (doc.description || '').toLowerCase().includes(q);
+        (doc.description || '').toLowerCase().includes(q) ||
+        (doc.source_folder || '').toLowerCase().includes(q) ||
+        (doc.work_plan_code || '').toLowerCase().includes(q);
       const matchesMilestone = selectedMilestone === 'ALL' || doc.milestone === selectedMilestone;
       const matchesCat = selectedCategory === 'ALL' || doc.category === selectedCategory;
       const matchesType = selectedFileType === 'ALL' || doc.file_type === selectedFileType;
       const matchesDept = selectedDept === 'ALL' || (doc.department || 'National') === selectedDept;
-      return matchesSearch && matchesMilestone && matchesCat && matchesType && matchesDept;
+      return matchesSource && matchesSearch && matchesMilestone && matchesCat && matchesType && matchesDept;
     });
-  }, [documents, searchQuery, selectedMilestone, selectedCategory, selectedFileType, selectedDept]);
+  }, [allUnifiedDocs, selectedSource, searchQuery, selectedMilestone, selectedCategory, selectedFileType, selectedDept]);
+
+  // Regroupement systématique en dossiers classés (par dossier d'origine / activité)
+  const groupedFolders = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        folderKey: string;
+        folderName: string;
+        source_module: DocumentSourceModule;
+        source_label: string;
+        source_href: string;
+        milestone: MilestoneType;
+        work_plan_code?: string;
+        latestDate: string;
+        totalSizeKb: number;
+        docs: UnifiedDocumentItem[];
+      }
+    >();
+
+    for (const doc of filteredDocs) {
+      const key = `${doc.source_module}::${doc.source_folder}`;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          folderKey: key,
+          folderName: doc.source_folder,
+          source_module: doc.source_module,
+          source_label: doc.source_label,
+          source_href: doc.source_href,
+          milestone: doc.milestone,
+          work_plan_code: doc.work_plan_code,
+          latestDate: doc.upload_date || '',
+          totalSizeKb: doc.file_size_kb || 0,
+          docs: [doc],
+        });
+      } else {
+        existing.docs.push(doc);
+        existing.totalSizeKb += doc.file_size_kb || 0;
+        if ((doc.upload_date || '') > existing.latestDate) {
+          existing.latestDate = doc.upload_date || '';
+        }
+        if (!existing.work_plan_code && doc.work_plan_code) {
+          existing.work_plan_code = doc.work_plan_code;
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.latestDate.localeCompare(a.latestDate));
+  }, [filteredDocs]);
 
   const totalArchiveKb = useMemo(() => {
-    return (documents || []).reduce((sum, d) => sum + (d?.file_size_kb || 0), 0);
-  }, [documents]);
+    return allUnifiedDocs.reduce((sum, d) => sum + (d?.file_size_kb || 0), 0);
+  }, [allUnifiedDocs]);
+
+  const toggleFolder = (folderKey: string) => {
+    setCollapsedFolders((prev) => ({ ...prev, [folderKey]: !prev[folderKey] }));
+  };
 
   const openNewUploadModal = () => {
     setReplacingDoc(null);
@@ -340,7 +457,7 @@ function DocumentationInner() {
     }
   };
 
-  const handleDownload = async (doc: DocumentItem) => {
+  const handleDownload = async (doc: UnifiedDocumentItem) => {
     if (!hasStoredBinary(doc)) {
       showNotice(
         'error',
@@ -373,7 +490,7 @@ function DocumentationInner() {
     }
   };
 
-  const handlePreview = async (doc: DocumentItem) => {
+  const handlePreview = async (doc: UnifiedDocumentItem) => {
     if (preview?.objectUrl) {
       URL.revokeObjectURL(preview.objectUrl);
     }
@@ -510,20 +627,20 @@ function DocumentationInner() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Documentation &amp; GED
+                Documentation &amp; GED Centralisée
               </span>
               <span className="text-xs text-slate-500 font-medium">
-                Bibliothèque &amp; Preuves de Vérification
+                Indexation automatique de tous les modules
               </span>
               <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                {(documents || []).length} pièce{(documents || []).length > 1 ? 's' : ''} &bull; {formatFileSize(totalArchiveKb)}
+                {allUnifiedDocs.length} pièce{allUnifiedDocs.length > 1 ? 's' : ''} &bull; {formatFileSize(totalArchiveKb)}
               </span>
             </div>
             <h1 className="text-xl font-bold text-slate-900 mt-1.5 uppercase tracking-tight">
               Documentation &amp; Archivage Sécurisé
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Dépôt multi-formats optimisé automatiquement (PDF, Word, Excel, PowerPoint, Images, Vidéos, QAT, Archives...), visualisation intégrée et archivage par jalon.
+              Tous les documents déposés sur la plateforme (Séances, Missions, Rapports, Planning Hebdo, Budget et GED directe) sont classés automatiquement par dossier, jalon et module — prêts à visualiser ou télécharger.
             </p>
           </div>
 
@@ -545,13 +662,76 @@ function DocumentationInner() {
           )}
         </div>
 
+        {/* Module Origin Filter Pills + View Switcher */}
+        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedSource('ALL')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                selectedSource === 'ALL'
+                  ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Tous les modules ({allUnifiedDocs.length})
+            </button>
+            {(['GED', 'SEANCES', 'MISSIONS', 'RAPPORTS', 'PLANNING', 'BUDGET'] as DocumentSourceModule[]).map((mod) => {
+              const meta = DOCUMENT_SOURCE_META[mod];
+              const count = sourceCounts[mod] || 0;
+              const isActive = selectedSource === mod;
+              return (
+                <button
+                  key={mod}
+                  type="button"
+                  onClick={() => setSelectedSource(isActive ? 'ALL' : mod)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                    isActive
+                      ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                      : `${meta.badge} hover:opacity-85`
+                  }`}
+                >
+                  {meta.shortLabel} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center space-x-1 p-1 bg-slate-100 rounded-lg border border-slate-200 self-start lg:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('FOLDERS')}
+              className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center space-x-1.5 transition cursor-pointer ${
+                viewMode === 'FOLDERS'
+                  ? 'bg-white text-teal-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Dossiers ({groupedFolders.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('GRID')}
+              className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center space-x-1.5 transition cursor-pointer ${
+                viewMode === 'GRID'
+                  ? 'bg-white text-teal-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Grille ({filteredDocs.length})</span>
+            </button>
+          </div>
+        </div>
+
         {/* Filter Bar */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
           <div className="relative flex-1 min-w-0 lg:max-w-sm">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Rechercher par titre, fichier, auteur..."
+              placeholder="Rechercher par titre, dossier, code activité, fichier, auteur..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-teal-700 bg-slate-50/50 focus:bg-white transition"
@@ -611,16 +791,32 @@ function DocumentationInner() {
           </div>
         </div>
 
-        {/* Documents Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredDocs.length === 0 ? (
-            <div className="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                <FileText className="w-6 h-6" />
-              </div>
-              <p className="text-slate-600 font-semibold text-sm">
-                Aucun document trouvé pour ces critères.
-              </p>
+        {/* Documents Content: FOLDERS or GRID */}
+        {filteredDocs.length === 0 ? (
+          <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+              <FileText className="w-6 h-6" />
+            </div>
+            <p className="text-slate-600 font-semibold text-sm">
+              Aucun document trouvé pour ces critères.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {(selectedSource !== 'ALL' || selectedMilestone !== 'ALL' || selectedCategory !== 'ALL' || selectedFileType !== 'ALL' || selectedDept !== 'ALL' || searchQuery.trim() !== '') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSource('ALL');
+                    setSelectedMilestone('ALL');
+                    setSelectedCategory('ALL');
+                    setSelectedFileType('ALL');
+                    setSelectedDept('ALL');
+                    setSearchQuery('');
+                  }}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold transition"
+                >
+                  Réinitialiser les filtres
+                </button>
+              )}
               {!isReadOnly && (
                 <button
                   type="button"
@@ -628,13 +824,177 @@ function DocumentationInner() {
                   className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold transition inline-flex items-center space-x-1.5"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Déposer une première pièce</span>
+                  <span>Déposer une pièce</span>
                 </button>
               )}
             </div>
-          ) : (
-            filteredDocs.map((doc) => {
+          </div>
+        ) : viewMode === 'FOLDERS' ? (
+          /* VUE DOSSIERS CLASSÉS SYSTÉMATIQUEMENT */
+          <div className="space-y-3.5">
+            {groupedFolders.map((folder) => {
+              const sourceMeta = DOCUMENT_SOURCE_META[folder.source_module];
+              const isCollapsed = Boolean(collapsedFolders[folder.folderKey]);
+              return (
+                <div
+                  key={folder.folderKey}
+                  className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
+                >
+                  {/* Entête du dossier */}
+                  <div
+                    onClick={() => toggleFolder(folder.folderKey)}
+                    className="px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition"
+                  >
+                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                      <span className="text-slate-500 mt-0.5 sm:mt-0 shrink-0">
+                        {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      </span>
+                      <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center shrink-0">
+                        <FolderOpen className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded text-[9.5px] font-extrabold uppercase border ${sourceMeta.badge}`}>
+                            {sourceMeta.shortLabel}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-slate-200/80 text-slate-800 uppercase">
+                            Jalon {folder.milestone}
+                          </span>
+                          {folder.work_plan_code && (
+                            <span className="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                              {folder.work_plan_code}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate mt-0.5" title={folder.folderName}>
+                          {folder.folderName}
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 pl-10 sm:pl-0 shrink-0">
+                      <span className="text-[11px] font-mono text-slate-600 font-semibold">
+                        {folder.docs.length} fichier{folder.docs.length > 1 ? 's' : ''} &bull; {formatFileSize(folder.totalSizeKb)}
+                      </span>
+                      {folder.source_module !== 'GED' && (
+                        <Link
+                          href={folder.source_href}
+                          onClick={(e) => e.stopPropagation()}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold inline-flex items-center space-x-1 transition"
+                          title={`Ouvrir dans ${folder.source_label}`}
+                        >
+                          <span>Module</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Contenu du dossier */}
+                  {!isCollapsed && (
+                    <div className="divide-y divide-slate-100">
+                      {folder.docs.map((doc) => {
+                        const typeMeta = FILE_TYPE_META[doc.file_type] || FILE_TYPE_META.AUTRE;
+                        const stored = hasStoredBinary(doc);
+                        const savedPct =
+                          doc.original_size_kb && doc.original_size_kb > doc.file_size_kb
+                            ? Math.round((1 - doc.file_size_kb / doc.original_size_kb) * 100)
+                            : 0;
+                        const isThisDownloading = downloadingId === doc.id;
+                        const allowDelete = canDeleteDoc(doc);
+
+                        return (
+                          <div
+                            key={doc.id}
+                            className="px-4 py-3 hover:bg-teal-50/30 transition flex flex-col md:flex-row md:items-center justify-between gap-3"
+                          >
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <span
+                                className={`mt-0.5 inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono border shrink-0 ${typeMeta.badge}`}
+                              >
+                                {renderFileTypeIcon(doc.file_type, 'w-3 h-3')}
+                                <span>{typeMeta.label}</span>
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <h4
+                                  onClick={() => handlePreview(doc)}
+                                  className="text-xs font-bold text-slate-900 hover:text-teal-800 cursor-pointer truncate"
+                                  title={doc.title}
+                                >
+                                  {doc.title}
+                                </h4>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-500 mt-0.5">
+                                  <span className="font-mono truncate max-w-[240px]" title={doc.file_name}>
+                                    {doc.file_name}
+                                  </span>
+                                  <span>&bull;</span>
+                                  <span className="font-semibold text-slate-700">{formatFileSize(doc.file_size_kb)}</span>
+                                  {savedPct >= 5 && (
+                                    <span className="text-emerald-700 font-bold">(-{savedPct}%)</span>
+                                  )}
+                                  <span>&bull;</span>
+                                  <span>{CATEGORY_LABELS[doc.category] || doc.category}</span>
+                                  <span>&bull;</span>
+                                  <span>{doc.uploaded_by}</span>
+                                  <span>&bull;</span>
+                                  <span className="font-mono">{doc.upload_date}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0 pl-10 md:pl-0">
+                              <button
+                                type="button"
+                                onClick={() => handlePreview(doc)}
+                                className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Visualiser</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isThisDownloading || !stored}
+                                onClick={() => handleDownload(doc)}
+                                className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-lg text-[11px] font-bold transition disabled:opacity-45 cursor-pointer"
+                              >
+                                {isThisDownloading ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700" />
+                                    <span>{downloadPct}%</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Télécharger</span>
+                                  </>
+                                )}
+                              </button>
+                              {allowDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(doc)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
+                                  title="Supprimer définitivement cette pièce"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          /* VUE GRILLE COMPLÈTE */
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {filteredDocs.map((doc) => {
               const typeMeta = FILE_TYPE_META[doc.file_type] || FILE_TYPE_META.AUTRE;
+              const sourceMeta = DOCUMENT_SOURCE_META[doc.source_module];
               const stored = hasStoredBinary(doc);
               const savedPct =
                 doc.original_size_kb && doc.original_size_kb > doc.file_size_kb
@@ -651,12 +1011,17 @@ function DocumentationInner() {
                   <div>
                     {/* Top Badges */}
                     <div className="flex items-start justify-between gap-2 mb-2.5">
-                      <span
-                        className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono border ${typeMeta.badge}`}
-                      >
-                        {renderFileTypeIcon(doc.file_type, 'w-3 h-3')}
-                        <span>{typeMeta.label}</span>
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span
+                          className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono border ${typeMeta.badge}`}
+                        >
+                          {renderFileTypeIcon(doc.file_type, 'w-3 h-3')}
+                          <span>{typeMeta.label}</span>
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[9.5px] font-extrabold uppercase border ${sourceMeta.badge}`}>
+                          {sourceMeta.shortLabel}
+                        </span>
+                      </div>
 
                       <div className="flex flex-wrap items-center justify-end gap-1">
                         {savedPct >= 5 && (
@@ -687,6 +1052,10 @@ function DocumentationInner() {
                       {doc.file_name}
                     </p>
 
+                    <p className="text-[10.5px] text-teal-800 font-semibold mt-1 truncate" title={doc.source_folder}>
+                      📁 {doc.source_folder}
+                    </p>
+
                     {doc.description && (
                       <p className="text-[11px] text-slate-500 mt-1.5 line-clamp-2 leading-relaxed">
                         {doc.description}
@@ -699,6 +1068,12 @@ function DocumentationInner() {
                       </span>
                       <span>&bull;</span>
                       <span>Jalon : {doc.milestone}</span>
+                      {doc.work_plan_code && (
+                        <>
+                          <span>&bull;</span>
+                          <span className="font-bold text-teal-800">{doc.work_plan_code}</span>
+                        </>
+                      )}
                       {doc.department && (
                         <>
                           <span>&bull;</span>
@@ -707,7 +1082,7 @@ function DocumentationInner() {
                       )}
                     </div>
 
-                    {!stored && (
+                    {!stored && !doc.is_auto_indexed && (
                       <div className="mt-2 px-2 py-1 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-900 flex items-center justify-between gap-2">
                         <span>Fiche sans fichier joint</span>
                         {!isReadOnly && (
@@ -762,7 +1137,15 @@ function DocumentationInner() {
                         )}
                       </button>
 
-                      {allowDelete && (
+                      {doc.is_auto_indexed ? (
+                        <Link
+                          href={doc.source_href}
+                          className="p-1.5 rounded-lg text-teal-700 hover:bg-teal-50 border border-teal-200 transition shrink-0"
+                          title={`Ouvrir dans ${doc.source_label}`}
+                        >
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </Link>
+                      ) : allowDelete ? (
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(doc)}
@@ -771,14 +1154,14 @@ function DocumentationInner() {
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 </div>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        )}
 
         {/* ============================================================ */}
         {/* UPLOAD / ATTACH FILE MODAL (ANY FORMAT & SIZE, OPTIMIZED)    */}
@@ -1039,12 +1422,22 @@ function DocumentationInner() {
                   <div className="min-w-0">
                     <h3 className="text-xs sm:text-sm font-bold truncate">{preview.doc.title}</h3>
                     <p className="text-[10px] text-slate-400 font-mono truncate">
-                      {preview.doc.file_name} &bull; {formatFileSize(preview.doc.file_size_kb)} &bull; {preview.doc.uploaded_by} ({preview.doc.upload_date})
+                      {preview.doc.source_label} &bull; Jalon {preview.doc.milestone} &bull; {preview.doc.file_name} &bull; {formatFileSize(preview.doc.file_size_kb)} &bull; {preview.doc.uploaded_by} ({preview.doc.upload_date})
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center space-x-1.5 shrink-0">
+                  {preview.doc.is_auto_indexed && (
+                    <Link
+                      href={preview.doc.source_href}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-teal-200 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1 transition"
+                      title={`Ouvrir dans ${preview.doc.source_label}`}
+                    >
+                      <span className="hidden sm:inline">{DOCUMENT_SOURCE_META[preview.doc.source_module].shortLabel}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </Link>
+                  )}
                   {preview.objectUrl && (
                     <a
                       href={preview.objectUrl}

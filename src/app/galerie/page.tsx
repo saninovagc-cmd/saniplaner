@@ -1,9 +1,87 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import { GalleryItem, GalleryPhotoItem, MilestoneType, isReadOnlyRole } from '@/types';
 import ModuleGuard from '@/components/ModuleGuard';
+import { fetchDocumentBlob } from '@/lib/document-storage';
+import {
+  buildUnifiedGalleryAlbums,
+  GALLERY_SOURCE_META,
+  GallerySourceModule,
+  UnifiedGalleryItem,
+  UnifiedGalleryPhoto,
+} from '@/lib/unified-media';
+
+// Composant image intelligent : affiche immédiatement les DataURL/URL classiques
+// et charge automatiquement à la demande les images optimisées stockées par blocs (ex: "+ Ajouter" des Séances)
+const chunkedImageUrlCache = new Map<string, string>();
+
+function SmartGalleryImage({
+  photo,
+  alt,
+  className,
+  onClick,
+}: {
+  photo: UnifiedGalleryPhoto;
+  alt: string;
+  className?: string;
+  onClick?: () => void;
+}) {
+  const [resolvedUrl, setResolvedUrl] = useState<string>(() => {
+    if (photo.url) return photo.url;
+    return chunkedImageUrlCache.get(photo.id) || '';
+  });
+
+  useEffect(() => {
+    if (photo.url) {
+      setResolvedUrl(photo.url);
+      return;
+    }
+    const cached = chunkedImageUrlCache.get(photo.id);
+    if (cached) {
+      setResolvedUrl(cached);
+      return;
+    }
+    if (!photo.chunk_ids || photo.chunk_ids.length === 0) return;
+
+    let active = true;
+    fetchDocumentBlob({
+      id: photo.id,
+      file_name: photo.file_name || 'photo.jpg',
+      file_type: 'IMAGE',
+      mime_type: photo.mime_type,
+      is_compressed: photo.is_compressed,
+      chunk_ids: photo.chunk_ids,
+    })
+      .then((blob) => {
+        if (!active || !blob) return;
+        const objUrl = URL.createObjectURL(blob);
+        chunkedImageUrlCache.set(photo.id, objUrl);
+        setResolvedUrl(objUrl);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [photo]);
+
+  if (!resolvedUrl) {
+    return (
+      <div
+        onClick={onClick}
+        className={`flex items-center justify-center bg-slate-800 text-slate-400 text-[10px] animate-pulse ${className || ''}`}
+      >
+        Chargement...
+      </div>
+    );
+  }
+
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={resolvedUrl} alt={alt} onClick={onClick} className={className} />;
+}
 
 // Helper pour compresser une image sans déformer le ratio (qualité haute fidélité)
 function compressImage(
@@ -60,16 +138,54 @@ function compressImage(
   });
 }
 
-// Téléchargement propre d'une photo
-function triggerDownload(url: string, fileName: string) {
+// Téléchargement propre d'une photo (URL directe ou blocs optimisés)
+async function triggerDownloadPhoto(photo: UnifiedGalleryPhoto, fileName: string) {
+  const safeName =
+    fileName.endsWith('.jpg') ||
+    fileName.endsWith('.jpeg') ||
+    fileName.endsWith('.png') ||
+    fileName.endsWith('.webp') ||
+    fileName.endsWith('.svg')
+      ? fileName
+      : `${fileName}.jpg`;
+
+  let downloadUrl = photo.url || chunkedImageUrlCache.get(photo.id) || '';
+  let shouldRevoke = false;
+
+  if (!downloadUrl && photo.chunk_ids && photo.chunk_ids.length > 0) {
+    try {
+      const blob = await fetchDocumentBlob({
+        id: photo.id,
+        file_name: photo.file_name || safeName,
+        file_type: 'IMAGE',
+        mime_type: photo.mime_type,
+        is_compressed: photo.is_compressed,
+        chunk_ids: photo.chunk_ids,
+      });
+      if (blob) {
+        downloadUrl = URL.createObjectURL(blob);
+        shouldRevoke = true;
+      }
+    } catch {
+      alert('Impossible de télécharger cette photo.');
+      return;
+    }
+  }
+
+  if (!downloadUrl) {
+    alert('Fichier image indisponible.');
+    return;
+  }
+
   const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName.endsWith('.jpg') || fileName.endsWith('.jpeg') || fileName.endsWith('.png') || fileName.endsWith('.svg')
-    ? fileName
-    : `${fileName}.jpg`;
+  a.href = downloadUrl;
+  a.download = safeName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+  if (shouldRevoke) {
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+  }
 }
 
 const DEPARTMENTS = ['Tous', 'Atacora', 'Donga', 'Mono', 'Plateau', 'National / Cotonou'];
@@ -87,10 +203,13 @@ export default function GaleriePage() {
   const {
     galleryItems,
     addGalleryItem,
-    updateGalleryItem,
     deleteGalleryItem,
     addPhotoToGalleryItem,
     deletePhotoFromGalleryItem,
+    missions,
+    meetings,
+    trainings,
+    weeklyActivities,
     activities,
     users,
     currentUser,
@@ -100,11 +219,41 @@ export default function GaleriePage() {
 
   // Navigation & Filtres
   const [viewMode, setViewMode] = useState<'ALBUMS' | 'MOSAIC'>('ALBUMS');
+  const [selectedSource, setSelectedSource] = useState<'ALL' | GallerySourceModule>('ALL');
   const [selectedMilestone, setSelectedMilestone] = useState<string>('ALL');
   const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [selectedAuthor, setSelectedAuthor] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Agrégation automatique en temps réel : Albums Galerie + Photos chargées dans Missions, Séances, Formations & Planning Hebdo
+  const allGalleryItems = useMemo(
+    () =>
+      buildUnifiedGalleryAlbums({
+        galleryItems,
+        missions,
+        meetings,
+        trainings,
+        weeklyActivities,
+        activities,
+        users,
+      }),
+    [galleryItems, missions, meetings, trainings, weeklyActivities, activities, users]
+  );
+
+  const sourceCounts = useMemo(() => {
+    const counts: Record<GallerySourceModule, number> = {
+      GALERIE: 0,
+      MISSIONS: 0,
+      SEANCES: 0,
+      FORMATIONS: 0,
+      PLANNING: 0,
+    };
+    for (const item of allGalleryItems) {
+      counts[item.source_module] = (counts[item.source_module] || 0) + 1;
+    }
+    return counts;
+  }, [allGalleryItems]);
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -119,7 +268,7 @@ export default function GaleriePage() {
   // Visionneuse Plein Écran (Lightbox)
   const [lightboxState, setLightboxState] = useState<{
     isOpen: boolean;
-    item: GalleryItem | null;
+    item: UnifiedGalleryItem | null;
     photoIndex: number;
   }>({
     isOpen: false,
@@ -349,7 +498,7 @@ export default function GaleriePage() {
   };
 
   // Gestion Lightbox
-  const openLightbox = (item: GalleryItem, photoIndex = 0) => {
+  const openLightbox = (item: UnifiedGalleryItem, photoIndex = 0) => {
     setLightboxState({
       isOpen: true,
       item,
@@ -391,9 +540,14 @@ export default function GaleriePage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [lightboxState.isOpen, lightboxState.item]);
 
-  // Filtrage des éléments de la galerie
+  // Filtrage des éléments de la galerie (albums directs + dossiers auto-synchronisés)
   const filteredGalleryItems = useMemo(() => {
-    return galleryItems.filter((item) => {
+    return allGalleryItems.filter((item) => {
+      // Filtre Module d'origine
+      if (selectedSource !== 'ALL' && item.source_module !== selectedSource) {
+        return false;
+      }
+
       // Filtre Jalon
       if (selectedMilestone !== 'ALL' && item.milestone !== selectedMilestone) {
         return false;
@@ -426,21 +580,22 @@ export default function GaleriePage() {
         const matchesTitle = item.title.toLowerCase().includes(q);
         const matchesLocation = item.location.toLowerCase().includes(q);
         const matchesAuthor = item.author_name.toLowerCase().includes(q);
+        const matchesSource = item.source_label.toLowerCase().includes(q);
         const matchesActivity = item.activity_title.toLowerCase().includes(q) || (item.activity_code && item.activity_code.toLowerCase().includes(q));
         const matchesCaptions = item.photos.some((p) => p.caption.toLowerCase().includes(q));
 
-        if (!matchesTitle && !matchesLocation && !matchesAuthor && !matchesActivity && !matchesCaptions) {
+        if (!matchesTitle && !matchesLocation && !matchesAuthor && !matchesSource && !matchesActivity && !matchesCaptions) {
           return false;
         }
       }
 
       return true;
     });
-  }, [galleryItems, selectedMilestone, selectedActivity, selectedDept, selectedAuthor, searchQuery, currentUser]);
+  }, [allGalleryItems, selectedSource, selectedMilestone, selectedActivity, selectedDept, selectedAuthor, searchQuery, currentUser]);
 
   // Liste à plat de toutes les photos pour la vue mosaïque
   const allPhotosMosaic = useMemo(() => {
-    const list: { photo: GalleryPhotoItem; item: GalleryItem; index: number }[] = [];
+    const list: { photo: UnifiedGalleryPhoto; item: UnifiedGalleryItem; index: number }[] = [];
     filteredGalleryItems.forEach((item) => {
       item.photos.forEach((photo, idx) => {
         list.push({ photo, item, index: idx });
@@ -451,23 +606,23 @@ export default function GaleriePage() {
 
   // Statistiques globales
   const totalPhotosCount = useMemo(() => {
-    return galleryItems.reduce((acc, it) => acc + it.photos.length, 0);
-  }, [galleryItems]);
+    return allGalleryItems.reduce((acc, it) => acc + it.photos.length, 0);
+  }, [allGalleryItems]);
 
   const b09PhotosCount = useMemo(() => {
-    return galleryItems.filter((g) => g.milestone === 'B09').reduce((acc, it) => acc + it.photos.length, 0);
-  }, [galleryItems]);
+    return allGalleryItems.filter((g) => g.milestone === 'B09').reduce((acc, it) => acc + it.photos.length, 0);
+  }, [allGalleryItems]);
 
   const b13PhotosCount = useMemo(() => {
-    return galleryItems.filter((g) => g.milestone === 'B13').reduce((acc, it) => acc + it.photos.length, 0);
-  }, [galleryItems]);
+    return allGalleryItems.filter((g) => g.milestone === 'B13').reduce((acc, it) => acc + it.photos.length, 0);
+  }, [allGalleryItems]);
 
   // Télécharger toutes les photos d'un album
-  const handleDownloadAllFromAlbum = (item: GalleryItem) => {
+  const handleDownloadAllFromAlbum = (item: UnifiedGalleryItem) => {
     item.photos.forEach((photo, idx) => {
       setTimeout(() => {
         const cleanName = `${item.milestone}_${item.title.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 25)}_photo_${idx + 1}.jpg`;
-        triggerDownload(photo.url, cleanName);
+        triggerDownloadPhoto(photo, cleanName);
       }, idx * 250);
     });
   };
@@ -486,10 +641,10 @@ export default function GaleriePage() {
                 </span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black tracking-tight mt-1">
-                Galerie Photos de Terrain & Missions
+                Galerie Photos de Terrain &amp; Activités
               </h1>
               <p className="text-teal-100/80 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-                Documentation photographique des ateliers, supervisions formatives et activités des jalons contractuels (B09 eSIGL, B13 Quantification & Transversal).
+                Centralisation automatique de toutes les photos chargées dans Missions, Séances, Formations, Planning Hebdo et Albums Galerie — classées par dossier, jalon et activité.
               </p>
             </div>
 
@@ -517,26 +672,60 @@ export default function GaleriePage() {
           <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Photos</span>
             <div className="text-2xl font-black text-slate-900 mt-1">{totalPhotosCount}</div>
-            <p className="text-[11px] text-slate-500 mt-0.5">Clichés compressés & archivés</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Tous modules confondus</p>
           </div>
 
           <div className="bg-white rounded-xl p-4 border border-emerald-200 bg-emerald-50/20 shadow-2xs">
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Photos Jalon B09</span>
             <div className="text-2xl font-black text-emerald-900 mt-1">{b09PhotosCount}</div>
-            <p className="text-[11px] text-emerald-700/80 mt-0.5">eSIGL & Supervisions 356 FOSA</p>
+            <p className="text-[11px] text-emerald-700/80 mt-0.5">eSIGL &amp; Supervisions 356 FOSA</p>
           </div>
 
           <div className="bg-white rounded-xl p-4 border border-blue-200 bg-blue-50/20 shadow-2xs">
             <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800">Photos Jalon B13</span>
             <div className="text-2xl font-black text-blue-900 mt-1">{b13PhotosCount}</div>
-            <p className="text-[11px] text-blue-700/80 mt-0.5">Quantification & Outil QAT</p>
+            <p className="text-[11px] text-blue-700/80 mt-0.5">Quantification &amp; Outil QAT</p>
           </div>
 
           <div className="bg-white rounded-xl p-4 border border-teal-200 bg-teal-50/20 shadow-2xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">Missions Documentées</span>
-            <div className="text-2xl font-black text-teal-900 mt-1">{galleryItems.length}</div>
-            <p className="text-[11px] text-teal-700/80 mt-0.5">Albums avec légendes détaillées</p>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">Dossiers Photo</span>
+            <div className="text-2xl font-black text-teal-900 mt-1">{allGalleryItems.length}</div>
+            <p className="text-[11px] text-teal-700/80 mt-0.5">Albums créés &amp; auto-synchronisés</p>
           </div>
+        </div>
+
+        {/* FILTRE PAR MODULE D'ORIGINE (SYNCHRONISATION AUTO) */}
+        <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedSource('ALL')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              selectedSource === 'ALL'
+                ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Tous les dossiers ({allGalleryItems.length})
+          </button>
+          {(['GALERIE', 'MISSIONS', 'SEANCES', 'FORMATIONS', 'PLANNING'] as GallerySourceModule[]).map((mod) => {
+            const meta = GALLERY_SOURCE_META[mod];
+            const count = sourceCounts[mod] || 0;
+            const active = selectedSource === mod;
+            return (
+              <button
+                key={mod}
+                type="button"
+                onClick={() => setSelectedSource(active ? 'ALL' : mod)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                  active
+                    ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-teal-50 hover:border-teal-300'
+                }`}
+              >
+                {meta.shortLabel} ({count})
+              </button>
+            );
+          })}
         </div>
 
         {/* BARRE D'ACTIONS, RECHERCHE & FILTRES */}
@@ -690,10 +879,11 @@ export default function GaleriePage() {
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
                   Aucun album photo ne correspond aux critères de filtre sélectionnés. Essayez de réinitialiser vos filtres ou de charger de nouvelles photos depuis le bouton ci-dessus.
                 </p>
-                {(selectedMilestone !== 'ALL' || selectedActivity !== 'ALL' || selectedDept !== 'ALL' || selectedAuthor !== 'ALL' || searchQuery.trim() !== '') && (
+                {(selectedSource !== 'ALL' || selectedMilestone !== 'ALL' || selectedActivity !== 'ALL' || selectedDept !== 'ALL' || selectedAuthor !== 'ALL' || searchQuery.trim() !== '') && (
                   <button
                     type="button"
                     onClick={() => {
+                      setSelectedSource('ALL');
                       setSelectedMilestone('ALL');
                       setSelectedActivity('ALL');
                       setSelectedDept('ALL');
@@ -710,8 +900,9 @@ export default function GaleriePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {filteredGalleryItems.map((item) => {
                   const isMine = item.author_id === currentUser?.id;
-                  const canManage = isMine || currentUser?.role === 'direction';
-                  const canAddMore = item.photos.length < 7;
+                  const canManage = !item.is_auto_synced && (isMine || currentUser?.role === 'direction');
+                  const canAddMore = !item.is_auto_synced && item.photos.length < 7;
+                  const sourceMeta = GALLERY_SOURCE_META[item.source_module];
 
                   return (
                     <div
@@ -721,9 +912,8 @@ export default function GaleriePage() {
                       {/* APERÇU PHOTO PRINCIPALE */}
                       <div className="relative aspect-16/10 bg-slate-900 overflow-hidden cursor-pointer">
                         {item.photos[0] ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={item.photos[0].url}
+                          <SmartGalleryImage
+                            photo={item.photos[0]}
                             alt={item.photos[0].caption}
                             onClick={() => openLightbox(item, 0)}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -735,7 +925,12 @@ export default function GaleriePage() {
                         )}
 
                         {/* BADGES SUPERPOSÉS */}
-                        <div className="absolute top-2.5 left-2.5 flex items-center space-x-1.5">
+                        <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1 max-w-[75%]">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider shadow-sm ${sourceMeta.badge}`}
+                          >
+                            {sourceMeta.label}
+                          </span>
                           <span
                             className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider shadow-sm ${
                               item.milestone === 'B09'
@@ -757,7 +952,7 @@ export default function GaleriePage() {
                         <div className="absolute top-2.5 right-2.5">
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-black/60 text-white backdrop-blur-xs flex items-center space-x-1">
                             <span>📷</span>
-                            <span>{item.photos.length}/7</span>
+                            <span>{item.is_auto_synced ? item.photos.length : `${item.photos.length}/7`}</span>
                           </span>
                         </div>
 
@@ -783,9 +978,8 @@ export default function GaleriePage() {
                             className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border-2 border-transparent hover:border-teal-600 focus:outline-none transition group/thumb"
                             title={p.caption || `Photo ${idx + 2}`}
                           >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={p.url}
+                            <SmartGalleryImage
+                              photo={p}
                               alt={p.caption}
                               className="w-full h-full object-cover group-hover/thumb:scale-110 transition-transform"
                             />
@@ -795,11 +989,14 @@ export default function GaleriePage() {
                           </button>
                         ))}
 
-                        {/* Bouton ajouter une photo à la suite si < 7 */}
+                        {/* Bouton ajouter une photo à la suite si album Galerie < 7 */}
                         {!isPartner && canAddMore && (
                           <button
                             type="button"
-                            onClick={() => handleOpenQuickAddPhoto(item)}
+                            onClick={() => {
+                              const rawItem = galleryItems.find((g) => g.id === item.id);
+                              if (rawItem) handleOpenQuickAddPhoto(rawItem);
+                            }}
                             className="w-12 h-12 rounded-lg border-2 border-dashed border-teal-300 hover:border-teal-600 bg-teal-50 hover:bg-teal-100 text-teal-800 flex flex-col items-center justify-center shrink-0 transition"
                             title="Ajouter une photo supplémentaire à cette mission (Max 7)"
                           >
@@ -868,8 +1065,16 @@ export default function GaleriePage() {
                               👁️ Voir
                             </button>
 
-                            {/* Bouton Supprimer */}
-                            {!isPartner && canManage && (
+                            {/* Lien vers le module d'origine si auto-synchronisé, sinon Supprimer */}
+                            {item.is_auto_synced ? (
+                              <Link
+                                href={item.source_href}
+                                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold transition"
+                                title={`Synchronisé automatiquement depuis ${item.source_label}`}
+                              >
+                                ↗ {sourceMeta.shortLabel}
+                              </Link>
+                            ) : !isPartner && canManage ? (
                               <button
                                 type="button"
                                 onClick={() => setDeleteConfirmId(item.id)}
@@ -878,7 +1083,7 @@ export default function GaleriePage() {
                               >
                                 🗑️
                               </button>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -905,33 +1110,37 @@ export default function GaleriePage() {
                     onClick={() => openLightbox(item, index)}
                     className="group relative bg-slate-900 rounded-xl overflow-hidden aspect-4/3 cursor-pointer shadow-2xs hover:shadow-md transition"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo.url}
+                    <SmartGalleryImage
+                      photo={photo}
                       alt={photo.caption}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
 
                     {/* OVERLAY INFOS SURVOL */}
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent opacity-90 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-between">
-                      <div className="flex justify-between items-start">
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                            item.milestone === 'B09'
-                              ? 'bg-emerald-600 text-white'
-                              : item.milestone === 'B13'
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-purple-600 text-white'
-                          }`}
-                        >
-                          {item.milestone}
-                        </span>
+                      <div className="flex justify-between items-start gap-1">
+                        <div className="flex items-center gap-1">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                              item.milestone === 'B09'
+                                ? 'bg-emerald-600 text-white'
+                                : item.milestone === 'B13'
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-purple-600 text-white'
+                            }`}
+                          >
+                            {item.milestone}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold ${GALLERY_SOURCE_META[item.source_module].badge}`}>
+                            {GALLERY_SOURCE_META[item.source_module].shortLabel}
+                          </span>
+                        </div>
 
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            triggerDownload(photo.url, `${item.milestone}_${item.title.substring(0, 15)}_photo_${index + 1}.jpg`);
+                            triggerDownloadPhoto(photo, `${item.milestone}_${item.title.substring(0, 15)}_photo_${index + 1}.jpg`);
                           }}
                           className="w-6 h-6 rounded bg-black/60 hover:bg-black text-white text-[10px] flex items-center justify-center transition"
                           title="Télécharger cette photo"
@@ -1348,7 +1557,14 @@ export default function GaleriePage() {
               <div className="flex items-center justify-between pb-3 border-b border-white/10">
                 <div className="flex items-center space-x-2 truncate mr-12">
                   <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
+                    className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                      GALLERY_SOURCE_META[lightboxState.item.source_module].badge
+                    }`}
+                  >
+                    {lightboxState.item.source_label}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider shrink-0 ${
                       lightboxState.item.milestone === 'B09'
                         ? 'bg-emerald-600'
                         : lightboxState.item.milestone === 'B13'
@@ -1373,9 +1589,8 @@ export default function GaleriePage() {
               {/* IMAGE CENTRÉE EN GRAND FORMAT */}
               <div className="flex-1 flex items-center justify-center my-3 relative overflow-hidden select-none">
                 {lightboxState.item.photos[lightboxState.photoIndex] ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={lightboxState.item.photos[lightboxState.photoIndex].url}
+                  <SmartGalleryImage
+                    photo={lightboxState.item.photos[lightboxState.photoIndex]}
                     alt={lightboxState.item.photos[lightboxState.photoIndex].caption}
                     className="max-h-[68vh] max-w-full object-contain rounded-lg shadow-2xl transition"
                   />
@@ -1406,7 +1621,7 @@ export default function GaleriePage() {
                     onClick={() => {
                       const currentPhoto = lightboxState.item!.photos[lightboxState.photoIndex];
                       const cleanName = `${lightboxState.item!.milestone}_${lightboxState.item!.title.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 25)}_photo_${lightboxState.photoIndex + 1}.jpg`;
-                      triggerDownload(currentPhoto.url, cleanName);
+                      triggerDownloadPhoto(currentPhoto, cleanName);
                     }}
                     className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl shadow-md transition flex items-center space-x-1.5"
                   >
@@ -1414,8 +1629,16 @@ export default function GaleriePage() {
                     <span>Télécharger la photo</span>
                   </button>
 
-                  {/* Suppression de cette photo si habilité */}
-                  {!isPartner &&
+                  {/* Lien module d'origine si auto-synchronisé, sinon suppression si habilité */}
+                  {lightboxState.item.is_auto_synced ? (
+                    <Link
+                      href={lightboxState.item.source_href}
+                      className="px-3 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-bold rounded-xl transition"
+                    >
+                      ↗ {GALLERY_SOURCE_META[lightboxState.item.source_module].shortLabel}
+                    </Link>
+                  ) : (
+                    !isPartner &&
                     (lightboxState.item.author_id === currentUser?.id || currentUser?.role === 'direction') &&
                     lightboxState.item.photos.length > 1 && (
                       <button
@@ -1430,7 +1653,8 @@ export default function GaleriePage() {
                       >
                         🗑️
                       </button>
-                    )}
+                    )
+                  )}
                 </div>
               </div>
             </div>
