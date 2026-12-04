@@ -4,38 +4,79 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import { B13Item, MeetingSession, MeetingDecision, MeetingParticipant, isReadOnlyRole, isOperationalStaff } from '@/types';
+import {
+  uploadOptimizedDocument,
+  fetchDocumentBlob,
+  detectDocumentFileType,
+  formatFileSize,
+  StoredFileDescriptor,
+} from '@/lib/document-storage';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 
-// Helper pour lire un document (PDF, Word, Excel, image) en DataURL avec nom et taille
-const readFileAsDataUrl = (file: File): Promise<{ dataUrl: string; sizeKb: number; name: string }> => {
-  return new Promise((resolve, reject) => {
-    const sizeKb = Math.round(file.size / 1024);
-    const reader = new FileReader();
-    reader.onload = () => {
-      resolve({
-        dataUrl: reader.result as string,
-        sizeKb,
-        name: file.name,
-      });
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-};
-
-// Helper de téléchargement / consultation d'une pièce jointe
-const downloadAttachment = (dataUrl?: string, filename = 'document.pdf') => {
-  if (!dataUrl) {
-    alert(`Le document « ${filename} » n’est pas encore joint ou est un fichier de référence officielle.`);
+// Helper de téléchargement / consultation d'une pièce jointe (blocs optimisés ou ancien DataURL)
+const downloadStoredDescriptor = async (descriptor: StoredFileDescriptor | null, fallbackName = 'document.pdf') => {
+  if (!descriptor) {
+    alert(`Le document « ${fallbackName} » n’est pas encore joint ou est un fichier de référence officielle.`);
     return;
   }
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  try {
+    const blob = await fetchDocumentBlob(descriptor);
+    if (!blob) {
+      alert(`Le document « ${descriptor.file_name} » n’est pas disponible.`);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = descriptor.file_name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err: any) {
+    alert('Impossible de télécharger ce fichier : ' + (err?.message || err));
+  }
+};
+
+const getMeetingSlotDescriptor = (
+  meeting: MeetingSession,
+  slot: 'report' | 'pv' | 'attendance'
+): StoredFileDescriptor | null => {
+  if (slot === 'report') {
+    if (!meeting.report_attachment_name || (!meeting.report_attachment_url && !meeting.report_attachment_chunk_ids?.length)) return null;
+    return {
+      id: `${meeting.id}-report-${meeting.report_attachment_chunk_ids?.[0] || meeting.report_attachment_name}`,
+      file_name: meeting.report_attachment_name,
+      file_type: detectDocumentFileType(meeting.report_attachment_name, meeting.report_attachment_mime),
+      mime_type: meeting.report_attachment_mime,
+      is_compressed: meeting.report_attachment_compressed,
+      chunk_ids: meeting.report_attachment_chunk_ids,
+      file_url: meeting.report_attachment_url,
+    };
+  }
+  if (slot === 'pv') {
+    if (!meeting.pv_attachment_name || (!meeting.pv_attachment_url && !meeting.pv_attachment_chunk_ids?.length)) return null;
+    return {
+      id: `${meeting.id}-pv-${meeting.pv_attachment_chunk_ids?.[0] || meeting.pv_attachment_name}`,
+      file_name: meeting.pv_attachment_name,
+      file_type: detectDocumentFileType(meeting.pv_attachment_name, meeting.pv_attachment_mime),
+      mime_type: meeting.pv_attachment_mime,
+      is_compressed: meeting.pv_attachment_compressed,
+      chunk_ids: meeting.pv_attachment_chunk_ids,
+      file_url: meeting.pv_attachment_url,
+    };
+  }
+  if (!meeting.attendance_sheet_name || (!meeting.attendance_sheet_url && !meeting.attendance_sheet_chunk_ids?.length)) return null;
+  return {
+    id: `${meeting.id}-attendance-${meeting.attendance_sheet_chunk_ids?.[0] || meeting.attendance_sheet_name}`,
+    file_name: meeting.attendance_sheet_name,
+    file_type: detectDocumentFileType(meeting.attendance_sheet_name, meeting.attendance_sheet_mime),
+    mime_type: meeting.attendance_sheet_mime,
+    is_compressed: meeting.attendance_sheet_compressed,
+    chunk_ids: meeting.attendance_sheet_chunk_ids,
+    file_url: meeting.attendance_sheet_url,
+  };
 };
 
 const CATEGORY_META: Record<string, { label: string; icon: string; badge: string }> = {
@@ -121,11 +162,21 @@ export default function B13Page() {
     report_attachment_name: string;
     report_attachment_url: string;
     report_attachment_size_kb: number;
+    report_attachment_chunk_ids?: string[];
+    report_attachment_compressed?: boolean;
+    report_attachment_mime?: string;
     pv_attachment_name: string;
     pv_attachment_url: string;
+    pv_attachment_size_kb?: number;
+    pv_attachment_chunk_ids?: string[];
+    pv_attachment_compressed?: boolean;
+    pv_attachment_mime?: string;
     attendance_sheet_name: string;
     attendance_sheet_url: string;
     attendance_sheet_size_kb: number;
+    attendance_sheet_chunk_ids?: string[];
+    attendance_sheet_compressed?: boolean;
+    attendance_sheet_mime?: string;
     summary_report: string;
     decisions: MeetingDecision[];
   }>({
@@ -380,11 +431,21 @@ export default function B13Page() {
       report_attachment_name: meeting.report_attachment_name || '',
       report_attachment_url: meeting.report_attachment_url || '',
       report_attachment_size_kb: meeting.report_attachment_size_kb || 0,
+      report_attachment_chunk_ids: meeting.report_attachment_chunk_ids,
+      report_attachment_compressed: meeting.report_attachment_compressed,
+      report_attachment_mime: meeting.report_attachment_mime,
       pv_attachment_name: meeting.pv_attachment_name || '',
       pv_attachment_url: meeting.pv_attachment_url || '',
+      pv_attachment_size_kb: meeting.pv_attachment_size_kb,
+      pv_attachment_chunk_ids: meeting.pv_attachment_chunk_ids,
+      pv_attachment_compressed: meeting.pv_attachment_compressed,
+      pv_attachment_mime: meeting.pv_attachment_mime,
       attendance_sheet_name: meeting.attendance_sheet_name || '',
       attendance_sheet_url: meeting.attendance_sheet_url || '',
       attendance_sheet_size_kb: meeting.attendance_sheet_size_kb || 0,
+      attendance_sheet_chunk_ids: meeting.attendance_sheet_chunk_ids,
+      attendance_sheet_compressed: meeting.attendance_sheet_compressed,
+      attendance_sheet_mime: meeting.attendance_sheet_mime,
       summary_report: meeting.summary_report || '',
       decisions: meeting.decisions ? [...meeting.decisions] : [],
     });
@@ -400,36 +461,43 @@ export default function B13Page() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 25 * 1024 * 1024) {
-      alert('Le fichier est trop volumineux (limite 25 Mo).');
-      return;
-    }
-
     try {
-      const { dataUrl, sizeKb, name } = await readFileAsDataUrl(file);
+      const uploaded = await uploadOptimizedDocument(file);
       if (type === 'report') {
         setDeliverablesForm(prev => ({
           ...prev,
-          report_attachment_name: name,
-          report_attachment_url: dataUrl,
-          report_attachment_size_kb: sizeKb,
+          report_attachment_name: uploaded.file_name,
+          report_attachment_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          report_attachment_size_kb: uploaded.file_size_kb,
+          report_attachment_chunk_ids: uploaded.chunk_ids,
+          report_attachment_compressed: uploaded.is_compressed,
+          report_attachment_mime: uploaded.mime_type,
         }));
       } else if (type === 'pv') {
         setDeliverablesForm(prev => ({
           ...prev,
-          pv_attachment_name: name,
-          pv_attachment_url: dataUrl,
+          pv_attachment_name: uploaded.file_name,
+          pv_attachment_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          pv_attachment_size_kb: uploaded.file_size_kb,
+          pv_attachment_chunk_ids: uploaded.chunk_ids,
+          pv_attachment_compressed: uploaded.is_compressed,
+          pv_attachment_mime: uploaded.mime_type,
         }));
       } else if (type === 'attendance') {
         setDeliverablesForm(prev => ({
           ...prev,
-          attendance_sheet_name: name,
-          attendance_sheet_url: dataUrl,
-          attendance_sheet_size_kb: sizeKb,
+          attendance_sheet_name: uploaded.file_name,
+          attendance_sheet_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          attendance_sheet_size_kb: uploaded.file_size_kb,
+          attendance_sheet_chunk_ids: uploaded.chunk_ids,
+          attendance_sheet_compressed: uploaded.is_compressed,
+          attendance_sheet_mime: uploaded.mime_type,
         }));
       }
-    } catch {
-      alert('Erreur lors de la lecture du fichier.');
+    } catch (err: any) {
+      alert('Erreur lors du téléversement du fichier : ' + (err?.message || err));
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -480,11 +548,21 @@ export default function B13Page() {
       report_attachment_name: deliverablesForm.report_attachment_name || undefined,
       report_attachment_url: deliverablesForm.report_attachment_url || undefined,
       report_attachment_size_kb: deliverablesForm.report_attachment_size_kb || undefined,
+      report_attachment_chunk_ids: deliverablesForm.report_attachment_chunk_ids,
+      report_attachment_compressed: deliverablesForm.report_attachment_compressed,
+      report_attachment_mime: deliverablesForm.report_attachment_mime,
       pv_attachment_name: deliverablesForm.pv_attachment_name || undefined,
       pv_attachment_url: deliverablesForm.pv_attachment_url || undefined,
+      pv_attachment_size_kb: deliverablesForm.pv_attachment_size_kb,
+      pv_attachment_chunk_ids: deliverablesForm.pv_attachment_chunk_ids,
+      pv_attachment_compressed: deliverablesForm.pv_attachment_compressed,
+      pv_attachment_mime: deliverablesForm.pv_attachment_mime,
       attendance_sheet_name: deliverablesForm.attendance_sheet_name || undefined,
       attendance_sheet_url: deliverablesForm.attendance_sheet_url || undefined,
       attendance_sheet_size_kb: deliverablesForm.attendance_sheet_size_kb || undefined,
+      attendance_sheet_chunk_ids: deliverablesForm.attendance_sheet_chunk_ids,
+      attendance_sheet_compressed: deliverablesForm.attendance_sheet_compressed,
+      attendance_sheet_mime: deliverablesForm.attendance_sheet_mime,
       summary_report: deliverablesForm.summary_report.trim() || undefined,
       decisions: deliverablesForm.decisions,
       status: isCompleted ? 'TERMINEE' : selectedGttMeeting.status,
@@ -1473,7 +1551,7 @@ export default function B13Page() {
                                       )}
                                       {meeting.report_attachment_size_kb && (
                                         <span className="text-[10px] text-slate-400 font-mono block">
-                                          Taille : {meeting.report_attachment_size_kb} Ko
+                                          Taille : {formatFileSize(meeting.report_attachment_size_kb)}
                                         </span>
                                       )}
                                     </div>
@@ -1482,7 +1560,7 @@ export default function B13Page() {
                                         <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-end">
                                           <button
                                             type="button"
-                                            onClick={() => downloadAttachment(meeting.report_attachment_url, meeting.report_attachment_name)}
+                                            onClick={() => downloadStoredDescriptor(getMeetingSlotDescriptor(meeting, 'report'), meeting.report_attachment_name)}
                                             className="text-xs font-bold text-emerald-700 hover:text-emerald-900 hover:underline flex items-center gap-1"
                                           >
                                             <span>📥</span>
@@ -1527,7 +1605,7 @@ export default function B13Page() {
                                       <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-end">
                                         <button
                                           type="button"
-                                          onClick={() => downloadAttachment(meeting.pv_attachment_url, meeting.pv_attachment_name)}
+                                          onClick={() => downloadStoredDescriptor(getMeetingSlotDescriptor(meeting, 'pv'), meeting.pv_attachment_name)}
                                           className="text-xs font-bold text-emerald-700 hover:text-emerald-900 hover:underline flex items-center gap-1"
                                         >
                                           <span>📥</span>
@@ -1568,7 +1646,7 @@ export default function B13Page() {
                                       )}
                                       {meeting.attendance_sheet_size_kb && (
                                         <span className="text-[10px] text-slate-400 font-mono block">
-                                          Taille : {meeting.attendance_sheet_size_kb} Ko
+                                          Taille : {formatFileSize(meeting.attendance_sheet_size_kb)}
                                         </span>
                                       )}
                                     </div>
@@ -1576,7 +1654,7 @@ export default function B13Page() {
                                       <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-end">
                                         <button
                                           type="button"
-                                          onClick={() => downloadAttachment(meeting.attendance_sheet_url, meeting.attendance_sheet_name)}
+                                          onClick={() => downloadStoredDescriptor(getMeetingSlotDescriptor(meeting, 'attendance'), meeting.attendance_sheet_name)}
                                           className="text-xs font-bold text-emerald-700 hover:text-emerald-900 hover:underline flex items-center gap-1"
                                         >
                                           <span>📥</span>
@@ -1590,6 +1668,27 @@ export default function B13Page() {
                                     )}
                                   </div>
                                 </div>
+
+                                {meeting.extra_attachments && meeting.extra_attachments.length > 0 && (
+                                  <div className="pt-2 flex flex-wrap items-center gap-2">
+                                    <span className="text-[10px] font-bold text-emerald-900 uppercase">
+                                      📎 Autres pièces ({meeting.extra_attachments.length}) :
+                                    </span>
+                                    {meeting.extra_attachments.map(att => (
+                                      <button
+                                        key={att.id}
+                                        type="button"
+                                        onClick={() => downloadStoredDescriptor(att, att.file_name)}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 hover:border-emerald-400 text-[11px] font-semibold text-emerald-900 transition"
+                                        title={`Télécharger ${att.file_name}`}
+                                      >
+                                        <span>📥</span>
+                                        <span className="truncate max-w-[180px]">{att.label || att.file_name}</span>
+                                        <span className="text-[9px] text-slate-400">({formatFileSize(att.file_size_kb)})</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
 
                               {/* Relevé des Décisions & Actions */}

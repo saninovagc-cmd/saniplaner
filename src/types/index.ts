@@ -897,6 +897,21 @@ export interface MeetingDecision {
   status: 'A_FAIRE' | 'EN_COURS' | 'FAIT';
 }
 
+export interface MeetingAttachment {
+  id: string;
+  label?: string;
+  file_name: string;
+  file_type: DocumentFileType;
+  mime_type?: string;
+  file_size_kb: number;
+  original_size_kb?: number;
+  is_compressed?: boolean;
+  storage_mode?: 'chunks' | 'storage' | 'inline';
+  chunk_ids?: string[];
+  file_url?: string;
+  uploaded_at: string;
+}
+
 export interface MeetingSession {
   id: string;
   title: string;
@@ -921,6 +936,10 @@ export interface MeetingSession {
   agenda_attachment_name?: string;
   agenda_attachment_url?: string;
   agenda_attachment_size_kb?: number;
+  agenda_attachment_original_size_kb?: number;
+  agenda_attachment_chunk_ids?: string[];
+  agenda_attachment_compressed?: boolean;
+  agenda_attachment_mime?: string;
   status: MeetingStatus;
   internal_participants_ids: string[];
   external_participants: MeetingParticipant[];
@@ -928,14 +947,29 @@ export interface MeetingSession {
   report_attachment_name?: string;
   report_attachment_url?: string;
   report_attachment_size_kb?: number;
+  report_attachment_original_size_kb?: number;
+  report_attachment_chunk_ids?: string[];
+  report_attachment_compressed?: boolean;
+  report_attachment_mime?: string;
   decisions?: MeetingDecision[];
   pv_attachment_name?: string;
   pv_attachment_url?: string;
+  pv_attachment_size_kb?: number;
+  pv_attachment_original_size_kb?: number;
+  pv_attachment_chunk_ids?: string[];
+  pv_attachment_compressed?: boolean;
+  pv_attachment_mime?: string;
   // Liste de présence / Feuille d'émargement signée
   attendance_sheet_name?: string;
   attendance_sheet_url?: string;
   attendance_sheet_size_kb?: number;
+  attendance_sheet_original_size_kb?: number;
+  attendance_sheet_chunk_ids?: string[];
+  attendance_sheet_compressed?: boolean;
+  attendance_sheet_mime?: string;
   attendance_sheet_uploaded_at?: string;
+  // Pièces jointes complémentaires illimitées (+ Ajouter des pièces)
+  extra_attachments?: MeetingAttachment[];
   photos: MeetingPhoto[];
   created_at: string;
   updated_at?: string;

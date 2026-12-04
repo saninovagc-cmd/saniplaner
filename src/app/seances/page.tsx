@@ -10,10 +10,19 @@ import {
   MeetingParticipant, 
   MeetingDecision, 
   MeetingPhoto,
+  MeetingAttachment,
   MilestoneType,
   isReadOnlyRole,
   isOperationalStaff,
 } from '@/types';
+import {
+  uploadOptimizedDocument,
+  fetchDocumentBlob,
+  deleteDocumentStorage,
+  formatFileSize,
+  detectDocumentFileType,
+  StoredFileDescriptor,
+} from '@/lib/document-storage';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
 import jsPDF from 'jspdf';
@@ -46,35 +55,81 @@ const compressImageFile = (file: File, maxWidth = 960, quality = 0.65): Promise<
   });
 };
 
-// Helper pour lire un document (PDF, Word) en DataURL avec nom et taille
-const readFileAsDataUrl = (file: File): Promise<{ dataUrl: string; sizeKb: number; name: string }> => {
-  return new Promise((resolve, reject) => {
-    const sizeKb = Math.round(file.size / 1024);
-    const reader = new FileReader();
-    reader.onload = () => {
-      resolve({
-        dataUrl: reader.result as string,
-        sizeKb,
-        name: file.name,
-      });
+type ClassicAttachmentSlot = 'agenda' | 'report' | 'pv' | 'attendance';
+
+const hasAttachmentSource = (url?: string, chunkIds?: string[]) =>
+  Boolean(url || (chunkIds && chunkIds.length > 0));
+
+const buildClassicDescriptor = (
+  m: Partial<MeetingSession>,
+  slot: ClassicAttachmentSlot
+): StoredFileDescriptor | null => {
+  const baseId = m.id || 'draft-meeting';
+  if (slot === 'agenda') {
+    if (!m.agenda_attachment_name || !hasAttachmentSource(m.agenda_attachment_url, m.agenda_attachment_chunk_ids)) return null;
+    return {
+      id: `${baseId}-agenda-${m.agenda_attachment_chunk_ids?.[0] || m.agenda_attachment_name}`,
+      file_name: m.agenda_attachment_name,
+      file_type: detectDocumentFileType(m.agenda_attachment_name, m.agenda_attachment_mime),
+      mime_type: m.agenda_attachment_mime,
+      is_compressed: m.agenda_attachment_compressed,
+      chunk_ids: m.agenda_attachment_chunk_ids,
+      file_url: m.agenda_attachment_url,
     };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+  }
+  if (slot === 'report') {
+    if (!m.report_attachment_name || !hasAttachmentSource(m.report_attachment_url, m.report_attachment_chunk_ids)) return null;
+    return {
+      id: `${baseId}-report-${m.report_attachment_chunk_ids?.[0] || m.report_attachment_name}`,
+      file_name: m.report_attachment_name,
+      file_type: detectDocumentFileType(m.report_attachment_name, m.report_attachment_mime),
+      mime_type: m.report_attachment_mime,
+      is_compressed: m.report_attachment_compressed,
+      chunk_ids: m.report_attachment_chunk_ids,
+      file_url: m.report_attachment_url,
+    };
+  }
+  if (slot === 'pv') {
+    if (!m.pv_attachment_name || !hasAttachmentSource(m.pv_attachment_url, m.pv_attachment_chunk_ids)) return null;
+    return {
+      id: `${baseId}-pv-${m.pv_attachment_chunk_ids?.[0] || m.pv_attachment_name}`,
+      file_name: m.pv_attachment_name,
+      file_type: detectDocumentFileType(m.pv_attachment_name, m.pv_attachment_mime),
+      mime_type: m.pv_attachment_mime,
+      is_compressed: m.pv_attachment_compressed,
+      chunk_ids: m.pv_attachment_chunk_ids,
+      file_url: m.pv_attachment_url,
+    };
+  }
+  if (!m.attendance_sheet_name || !hasAttachmentSource(m.attendance_sheet_url, m.attendance_sheet_chunk_ids)) return null;
+  return {
+    id: `${baseId}-attendance-${m.attendance_sheet_chunk_ids?.[0] || m.attendance_sheet_name}`,
+    file_name: m.attendance_sheet_name,
+    file_type: detectDocumentFileType(m.attendance_sheet_name, m.attendance_sheet_mime),
+    mime_type: m.attendance_sheet_mime,
+    is_compressed: m.attendance_sheet_compressed,
+    chunk_ids: m.attendance_sheet_chunk_ids,
+    file_url: m.attendance_sheet_url,
+  };
 };
 
-// Téléchargement / ouverture directe d'une pièce jointe
-const downloadAttachment = (dataUrl?: string, filename = 'document.pdf') => {
-  if (!dataUrl) {
-    alert('Fichier non disponible.');
-    return;
+const getSavingsPct = (sizeKb?: number, originalSizeKb?: number): number | null => {
+  if (!sizeKb || !originalSizeKb || originalSizeKb <= sizeKb) return null;
+  const pct = Math.round(((originalSizeKb - sizeKb) / originalSizeKb) * 100);
+  return pct >= 5 ? pct : null;
+};
+
+const collectAllMeetingChunkIds = (m?: Partial<MeetingSession> | null): string[] => {
+  if (!m) return [];
+  const all: string[] = [];
+  if (m.agenda_attachment_chunk_ids?.length) all.push(...m.agenda_attachment_chunk_ids);
+  if (m.report_attachment_chunk_ids?.length) all.push(...m.report_attachment_chunk_ids);
+  if (m.pv_attachment_chunk_ids?.length) all.push(...m.pv_attachment_chunk_ids);
+  if (m.attendance_sheet_chunk_ids?.length) all.push(...m.attendance_sheet_chunk_ids);
+  for (const att of m.extra_attachments || []) {
+    if (att?.chunk_ids?.length) all.push(...att.chunk_ids);
   }
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  return all;
 };
 
 const MEETING_TYPE_LABELS: Record<MeetingType, { label: string; badge: string; icon: string }> = {
@@ -157,6 +212,16 @@ export default function SeancesPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
+  // Progression téléversement / téléchargement optimisé des pièces jointes (sans limite de taille)
+  const [uploadProgress, setUploadProgress] = useState<{
+    slot: ClassicAttachmentSlot | 'extra';
+    percent: number;
+    stage: string;
+    fileName: string;
+  } | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [newExtraLabel, setNewExtraLabel] = useState<string>('');
+
   // Synchronisation automatique de l'avancement vers le Work Plan et le Suivi B13
   const [autoSyncProgress, setAutoSyncProgress] = useState<boolean>(true);
   const [targetProgressPct, setTargetProgressPct] = useState<number>(50);
@@ -183,12 +248,24 @@ export default function SeancesPage() {
     agenda_attachment_name: '',
     agenda_attachment_url: '',
     agenda_attachment_size_kb: undefined,
+    agenda_attachment_original_size_kb: undefined,
+    agenda_attachment_chunk_ids: undefined,
+    agenda_attachment_compressed: undefined,
+    agenda_attachment_mime: undefined,
     report_attachment_name: '',
     report_attachment_url: '',
     report_attachment_size_kb: undefined,
+    report_attachment_original_size_kb: undefined,
+    report_attachment_chunk_ids: undefined,
+    report_attachment_compressed: undefined,
+    report_attachment_mime: undefined,
     attendance_sheet_name: '',
     attendance_sheet_url: '',
     attendance_sheet_size_kb: undefined,
+    attendance_sheet_original_size_kb: undefined,
+    attendance_sheet_chunk_ids: undefined,
+    attendance_sheet_compressed: undefined,
+    attendance_sheet_mime: undefined,
     attendance_sheet_uploaded_at: '',
     status: 'PLANIFIEE',
     internal_participants_ids: currentUser?.id ? [currentUser.id] : ['usr-dir'],
@@ -197,6 +274,12 @@ export default function SeancesPage() {
     decisions: [],
     pv_attachment_name: '',
     pv_attachment_url: '',
+    pv_attachment_size_kb: undefined,
+    pv_attachment_original_size_kb: undefined,
+    pv_attachment_chunk_ids: undefined,
+    pv_attachment_compressed: undefined,
+    pv_attachment_mime: undefined,
+    extra_attachments: [],
     photos: [],
   });
 
@@ -315,6 +398,8 @@ export default function SeancesPage() {
     setEditingMeeting(null);
     setAutoSyncProgress(true);
     setTargetProgressPct(50);
+    setUploadProgress(null);
+    setNewExtraLabel('');
     setFormData({
       title: '',
       meeting_type: 'GTT',
@@ -338,12 +423,24 @@ export default function SeancesPage() {
       agenda_attachment_name: '',
       agenda_attachment_url: '',
       agenda_attachment_size_kb: undefined,
+      agenda_attachment_original_size_kb: undefined,
+      agenda_attachment_chunk_ids: undefined,
+      agenda_attachment_compressed: undefined,
+      agenda_attachment_mime: undefined,
       report_attachment_name: '',
       report_attachment_url: '',
       report_attachment_size_kb: undefined,
+      report_attachment_original_size_kb: undefined,
+      report_attachment_chunk_ids: undefined,
+      report_attachment_compressed: undefined,
+      report_attachment_mime: undefined,
       attendance_sheet_name: '',
       attendance_sheet_url: '',
       attendance_sheet_size_kb: undefined,
+      attendance_sheet_original_size_kb: undefined,
+      attendance_sheet_chunk_ids: undefined,
+      attendance_sheet_compressed: undefined,
+      attendance_sheet_mime: undefined,
       attendance_sheet_uploaded_at: '',
       status: 'PLANIFIEE',
       internal_participants_ids: [currentUserId],
@@ -352,6 +449,12 @@ export default function SeancesPage() {
       decisions: [],
       pv_attachment_name: '',
       pv_attachment_url: '',
+      pv_attachment_size_kb: undefined,
+      pv_attachment_original_size_kb: undefined,
+      pv_attachment_chunk_ids: undefined,
+      pv_attachment_compressed: undefined,
+      pv_attachment_mime: undefined,
+      extra_attachments: [],
       photos: [],
     });
     setFormModalOpen(true);
@@ -362,6 +465,8 @@ export default function SeancesPage() {
     setEditingMeeting(meet);
     setAutoSyncProgress(true);
     setTargetProgressPct(computeSuggestedProgress(meet.work_plan_code, meet.status));
+    setUploadProgress(null);
+    setNewExtraLabel('');
     setFormData({
       ...meet,
       date_mode: meet.date_mode || (meet.end_date && meet.end_date !== meet.session_date ? 'PERIOD' : 'SINGLE_DAY'),
@@ -375,6 +480,7 @@ export default function SeancesPage() {
       attendance_sheet_url: meet.attendance_sheet_url || '',
       attendance_sheet_size_kb: meet.attendance_sheet_size_kb,
       attendance_sheet_uploaded_at: meet.attendance_sheet_uploaded_at || '',
+      extra_attachments: meet.extra_attachments || [],
       decisions: meet.decisions || [],
       photos: meet.photos || [],
     });
@@ -385,6 +491,10 @@ export default function SeancesPage() {
   const handleSaveMeeting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
+    if (uploadProgress) {
+      alert('Un fichier est encore en cours de transfert. Veuillez patienter quelques secondes avant d’enregistrer.');
+      return;
+    }
     try {
       if (!formData.title?.trim()) {
         alert('Veuillez renseigner le titre / objet de la séance.');
@@ -447,6 +557,10 @@ export default function SeancesPage() {
         agenda_attachment_name: formData.agenda_attachment_name,
         agenda_attachment_url: formData.agenda_attachment_url,
         agenda_attachment_size_kb: formData.agenda_attachment_size_kb,
+        agenda_attachment_original_size_kb: formData.agenda_attachment_original_size_kb,
+        agenda_attachment_chunk_ids: formData.agenda_attachment_chunk_ids,
+        agenda_attachment_compressed: formData.agenda_attachment_compressed,
+        agenda_attachment_mime: formData.agenda_attachment_mime,
         status: formData.status || 'PLANIFIEE',
         internal_participants_ids: safeInternalIds,
         external_participants: formData.external_participants || [],
@@ -454,27 +568,50 @@ export default function SeancesPage() {
         report_attachment_name: formData.report_attachment_name,
         report_attachment_url: formData.report_attachment_url,
         report_attachment_size_kb: formData.report_attachment_size_kb,
+        report_attachment_original_size_kb: formData.report_attachment_original_size_kb,
+        report_attachment_chunk_ids: formData.report_attachment_chunk_ids,
+        report_attachment_compressed: formData.report_attachment_compressed,
+        report_attachment_mime: formData.report_attachment_mime,
         // Feuille d'émargement / liste de présence
         attendance_sheet_name: (formData.attendance_sheet_name || '').trim(),
         attendance_sheet_url: formData.attendance_sheet_url,
         attendance_sheet_size_kb: formData.attendance_sheet_size_kb,
+        attendance_sheet_original_size_kb: formData.attendance_sheet_original_size_kb,
+        attendance_sheet_chunk_ids: formData.attendance_sheet_chunk_ids,
+        attendance_sheet_compressed: formData.attendance_sheet_compressed,
+        attendance_sheet_mime: formData.attendance_sheet_mime,
         attendance_sheet_uploaded_at: formData.attendance_sheet_uploaded_at || (formData.attendance_sheet_name ? new Date().toISOString().substring(0, 10) : ''),
         decisions: formData.decisions || [],
         pv_attachment_name: (formData.pv_attachment_name || '').trim(),
         pv_attachment_url: formData.pv_attachment_url,
+        pv_attachment_size_kb: formData.pv_attachment_size_kb,
+        pv_attachment_original_size_kb: formData.pv_attachment_original_size_kb,
+        pv_attachment_chunk_ids: formData.pv_attachment_chunk_ids,
+        pv_attachment_compressed: formData.pv_attachment_compressed,
+        pv_attachment_mime: formData.pv_attachment_mime,
+        extra_attachments: formData.extra_attachments || [],
         photos: formData.photos || [],
         created_at: editingMeeting ? editingMeeting.created_at : new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
 
       const serializedSize = JSON.stringify(payload).length;
-      if (serializedSize > 4.5 * 1024 * 1024) {
-        alert('Le poids total des pièces jointes et photos dépasse 4,5 Mo. Veuillez retirer ou compresser certains fichiers avant d’enregistrer.');
+      if (serializedSize > 12 * 1024 * 1024) {
+        alert('Les photos intégrées directement dépassent 12 Mo. Utilisez plutôt la section « + Ajouter des pièces » pour joindre des photos HD ou gros fichiers sans limite de taille.');
         return;
       }
 
       setIsSaving(true);
       const ok = editingMeeting ? await updateMeeting(payload) : await addMeeting(payload);
+
+      // Si modification : supprimer les blocs serveur des anciennes pièces retirées ou remplacées
+      if (editingMeeting) {
+        const nextChunkSet = new Set(collectAllMeetingChunkIds(payload));
+        const removedChunks = collectAllMeetingChunkIds(editingMeeting).filter(cid => !nextChunkSet.has(cid));
+        if (removedChunks.length > 0) {
+          deleteDocumentStorage({ id: `cleanup-${editingMeeting.id}`, chunk_ids: removedChunks }).catch(() => {});
+        }
+      }
 
       // Synchronisation automatique de l'avancement vers le Work Plan et le Suivi B13
       const syncedModules: string[] = [];
@@ -490,6 +627,7 @@ export default function SeancesPage() {
           payload.report_attachment_name ||
           payload.pv_attachment_name ||
           payload.attendance_sheet_name ||
+          payload.extra_attachments?.[0]?.file_name ||
           `Séance : ${payload.title} (${formatMeetingDate(payload)})`;
         const stamp = `${new Date().toLocaleDateString('fr-FR')} par ${currentUser?.full_name || 'Équipe SaniNova'}`;
 
@@ -713,101 +851,306 @@ export default function SeancesPage() {
     }
   };
 
-  // Handle file input for Agenda attachment
+  // Ouverture (Visualiser) ou Téléchargement d'une pièce jointe (blocs optimisés ou ancien DataURL)
+  const handleOpenStoredAttachment = async (
+    descriptor: StoredFileDescriptor | null,
+    mode: 'view' | 'download' = 'download'
+  ) => {
+    if (!descriptor) {
+      alert('Fichier non disponible.');
+      return;
+    }
+    const key = `${mode}:${descriptor.id}`;
+    setDownloadingKey(key);
+    try {
+      const blob = await fetchDocumentBlob(descriptor);
+      if (!blob) {
+        alert('Impossible de récupérer ce fichier.');
+        return;
+      }
+      const objectUrl = URL.createObjectURL(blob);
+      const canPreviewInBrowser =
+        mode === 'view' &&
+        (descriptor.file_type === 'PDF' ||
+          descriptor.file_type === 'IMAGE' ||
+          descriptor.file_type === 'TEXT' ||
+          descriptor.file_type === 'VIDEO' ||
+          descriptor.file_type === 'AUDIO');
+
+      if (canPreviewInBrowser) {
+        const win = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = descriptor.file_name;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);
+      } else {
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = descriptor.file_name;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      }
+    } catch (err: any) {
+      console.error('Erreur ouverture pièce jointe:', err);
+      alert('Erreur lors de la récupération du fichier : ' + (err?.message || err));
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  // Nettoie immédiatement les blocs nouvellement téléversés s'ils n'appartenaient pas à la séance d'origine
+  const cleanupDraftChunksIfUncommitted = (chunkIds?: string[], key = 'draft') => {
+    if (!chunkIds || chunkIds.length === 0) return;
+    const originalSet = new Set(collectAllMeetingChunkIds(editingMeeting));
+    const draftOnly = chunkIds.filter(cid => !originalSet.has(cid));
+    if (draftOnly.length > 0) {
+      deleteDocumentStorage({ id: key, chunk_ids: draftOnly }).catch(() => {});
+    }
+  };
+
+  // Retirer une pièce jointe classique (agenda / rapport / pv / émargement)
+  const handleRemoveClassicSlot = (slot: ClassicAttachmentSlot) => {
+    if (slot === 'agenda') {
+      cleanupDraftChunksIfUncommitted(formData.agenda_attachment_chunk_ids, 'agenda');
+      setFormData(prev => ({
+        ...prev,
+        agenda_attachment_name: '',
+        agenda_attachment_url: '',
+        agenda_attachment_size_kb: undefined,
+        agenda_attachment_original_size_kb: undefined,
+        agenda_attachment_chunk_ids: undefined,
+        agenda_attachment_compressed: undefined,
+        agenda_attachment_mime: undefined,
+      }));
+    } else if (slot === 'report') {
+      cleanupDraftChunksIfUncommitted(formData.report_attachment_chunk_ids, 'report');
+      setFormData(prev => ({
+        ...prev,
+        report_attachment_name: '',
+        report_attachment_url: '',
+        report_attachment_size_kb: undefined,
+        report_attachment_original_size_kb: undefined,
+        report_attachment_chunk_ids: undefined,
+        report_attachment_compressed: undefined,
+        report_attachment_mime: undefined,
+      }));
+    } else if (slot === 'pv') {
+      cleanupDraftChunksIfUncommitted(formData.pv_attachment_chunk_ids, 'pv');
+      setFormData(prev => ({
+        ...prev,
+        pv_attachment_name: '',
+        pv_attachment_url: '',
+        pv_attachment_size_kb: undefined,
+        pv_attachment_original_size_kb: undefined,
+        pv_attachment_chunk_ids: undefined,
+        pv_attachment_compressed: undefined,
+        pv_attachment_mime: undefined,
+      }));
+    } else {
+      cleanupDraftChunksIfUncommitted(formData.attendance_sheet_chunk_ids, 'attendance');
+      setFormData(prev => ({
+        ...prev,
+        attendance_sheet_name: '',
+        attendance_sheet_url: '',
+        attendance_sheet_size_kb: undefined,
+        attendance_sheet_original_size_kb: undefined,
+        attendance_sheet_chunk_ids: undefined,
+        attendance_sheet_compressed: undefined,
+        attendance_sheet_mime: undefined,
+        attendance_sheet_uploaded_at: '',
+      }));
+    }
+  };
+
+  // Handle file input for Agenda attachment (optimisé, tous formats, sans limite de taille)
   const handleAgendaFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 3 * 1024 * 1024) {
-      alert('Le fichier sélectionné dépasse 3 Mo. Veuillez choisir un fichier PDF compressé (< 3 Mo).');
-      return;
-    }
-
     try {
-      const { dataUrl, sizeKb, name } = await readFileAsDataUrl(file);
+      cleanupDraftChunksIfUncommitted(formData.agenda_attachment_chunk_ids, 'agenda-replace');
+      const uploaded = await uploadOptimizedDocument(file, (percent, stage) => {
+        setUploadProgress({ slot: 'agenda', percent, stage, fileName: file.name });
+      });
       setFormData(prev => ({
         ...prev,
-        agenda_attachment_name: name,
-        agenda_attachment_url: dataUrl,
-        agenda_attachment_size_kb: sizeKb,
-        agenda: prev.agenda?.trim() ? prev.agenda : `[Agenda joint : ${name}]`,
+        agenda_attachment_name: uploaded.file_name,
+        agenda_attachment_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+        agenda_attachment_size_kb: uploaded.file_size_kb,
+        agenda_attachment_original_size_kb: uploaded.original_size_kb,
+        agenda_attachment_chunk_ids: uploaded.chunk_ids,
+        agenda_attachment_compressed: uploaded.is_compressed,
+        agenda_attachment_mime: uploaded.mime_type,
+        agenda: prev.agenda?.trim() ? prev.agenda : `[Agenda joint : ${uploaded.file_name}]`,
       }));
-    } catch (err) {
-      console.error('Erreur lecture fichier agenda:', err);
-      alert('Impossible de charger ce fichier.');
+    } catch (err: any) {
+      console.error('Erreur chargement fichier agenda:', err);
+      alert('Impossible de téléverser ce fichier : ' + (err?.message || err));
+    } finally {
+      setUploadProgress(null);
+      e.target.value = '';
     }
   };
 
-  // Handle file input for Meeting Report attachment
+  // Handle file input for Meeting Report attachment (optimisé, tous formats, sans limite de taille)
   const handleReportFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 3 * 1024 * 1024) {
-      alert('Le fichier sélectionné dépasse 3 Mo. Veuillez choisir un fichier PDF compressé (< 3 Mo).');
-      return;
-    }
-
     try {
-      const { dataUrl, sizeKb, name } = await readFileAsDataUrl(file);
+      cleanupDraftChunksIfUncommitted(formData.report_attachment_chunk_ids, 'report-replace');
+      const uploaded = await uploadOptimizedDocument(file, (percent, stage) => {
+        setUploadProgress({ slot: 'report', percent, stage, fileName: file.name });
+      });
       setFormData(prev => ({
         ...prev,
-        report_attachment_name: name,
-        report_attachment_url: dataUrl,
-        report_attachment_size_kb: sizeKb,
+        report_attachment_name: uploaded.file_name,
+        report_attachment_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+        report_attachment_size_kb: uploaded.file_size_kb,
+        report_attachment_original_size_kb: uploaded.original_size_kb,
+        report_attachment_chunk_ids: uploaded.chunk_ids,
+        report_attachment_compressed: uploaded.is_compressed,
+        report_attachment_mime: uploaded.mime_type,
       }));
-    } catch (err) {
-      console.error('Erreur lecture rapport de séance:', err);
-      alert('Impossible de charger ce fichier.');
+    } catch (err: any) {
+      console.error('Erreur chargement rapport de séance:', err);
+      alert('Impossible de téléverser ce fichier : ' + (err?.message || err));
+    } finally {
+      setUploadProgress(null);
+      e.target.value = '';
     }
   };
 
-  // Handle file input for Official PV attachment
+  // Handle file input for Official PV attachment (optimisé, tous formats, sans limite de taille)
   const handlePvFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 3 * 1024 * 1024) {
-      alert('Le fichier sélectionné dépasse 3 Mo. Veuillez choisir un fichier PDF compressé (< 3 Mo).');
-      return;
-    }
-
     try {
-      const { dataUrl, name } = await readFileAsDataUrl(file);
+      cleanupDraftChunksIfUncommitted(formData.pv_attachment_chunk_ids, 'pv-replace');
+      const uploaded = await uploadOptimizedDocument(file, (percent, stage) => {
+        setUploadProgress({ slot: 'pv', percent, stage, fileName: file.name });
+      });
       setFormData(prev => ({
         ...prev,
-        pv_attachment_name: name,
-        pv_attachment_url: dataUrl,
+        pv_attachment_name: uploaded.file_name,
+        pv_attachment_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+        pv_attachment_size_kb: uploaded.file_size_kb,
+        pv_attachment_original_size_kb: uploaded.original_size_kb,
+        pv_attachment_chunk_ids: uploaded.chunk_ids,
+        pv_attachment_compressed: uploaded.is_compressed,
+        pv_attachment_mime: uploaded.mime_type,
       }));
-    } catch (err) {
-      console.error('Erreur lecture PV:', err);
-      alert('Impossible de charger ce fichier.');
+    } catch (err: any) {
+      console.error('Erreur chargement PV:', err);
+      alert('Impossible de téléverser ce fichier : ' + (err?.message || err));
+    } finally {
+      setUploadProgress(null);
+      e.target.value = '';
     }
   };
 
-  // Handle file input for Attendance Sheet (Feuille d'émargement / Liste de présence)
+  // Handle file input for Attendance Sheet (optimisé, tous formats, sans limite de taille)
   const handleAttendanceFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 3 * 1024 * 1024) {
-      alert('Le fichier sélectionné dépasse 3 Mo. Veuillez choisir un fichier PDF compressé (< 3 Mo).');
-      return;
-    }
-
     try {
-      const { dataUrl, sizeKb, name } = await readFileAsDataUrl(file);
+      cleanupDraftChunksIfUncommitted(formData.attendance_sheet_chunk_ids, 'attendance-replace');
+      const uploaded = await uploadOptimizedDocument(file, (percent, stage) => {
+        setUploadProgress({ slot: 'attendance', percent, stage, fileName: file.name });
+      });
       setFormData(prev => ({
         ...prev,
-        attendance_sheet_name: name,
-        attendance_sheet_url: dataUrl,
-        attendance_sheet_size_kb: sizeKb,
+        attendance_sheet_name: uploaded.file_name,
+        attendance_sheet_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+        attendance_sheet_size_kb: uploaded.file_size_kb,
+        attendance_sheet_original_size_kb: uploaded.original_size_kb,
+        attendance_sheet_chunk_ids: uploaded.chunk_ids,
+        attendance_sheet_compressed: uploaded.is_compressed,
+        attendance_sheet_mime: uploaded.mime_type,
         attendance_sheet_uploaded_at: new Date().toISOString().substring(0, 10),
       }));
-    } catch (err) {
-      console.error('Erreur lecture liste de présence:', err);
-      alert('Impossible de charger ce fichier.');
+    } catch (err: any) {
+      console.error('Erreur chargement liste de présence:', err);
+      alert('Impossible de téléverser ce fichier : ' + (err?.message || err));
+    } finally {
+      setUploadProgress(null);
+      e.target.value = '';
     }
+  };
+
+  // Ajout illimité de pièces jointes complémentaires (+ Ajouter des pièces)
+  const handleExtraFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const customLabel = newExtraLabel.trim();
+    const added: MeetingAttachment[] = [];
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
+        const uploaded = await uploadOptimizedDocument(file, (percent, stage) => {
+          setUploadProgress({
+            slot: 'extra',
+            percent,
+            stage: `${prefix}${stage}`,
+            fileName: file.name,
+          });
+        });
+        added.push({
+          id: `att-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+          label: files.length === 1 && customLabel ? customLabel : undefined,
+          file_name: uploaded.file_name,
+          file_type: uploaded.file_type,
+          mime_type: uploaded.mime_type,
+          file_size_kb: uploaded.file_size_kb,
+          original_size_kb: uploaded.original_size_kb,
+          is_compressed: uploaded.is_compressed,
+          storage_mode: uploaded.storage_mode,
+          chunk_ids: uploaded.chunk_ids,
+          file_url: uploaded.storage_mode === 'chunks' ? undefined : uploaded.file_url,
+          uploaded_at: new Date().toISOString().substring(0, 10),
+        });
+      }
+
+      if (added.length > 0) {
+        setFormData(prev => ({
+          ...prev,
+          extra_attachments: [...(prev.extra_attachments || []), ...added],
+        }));
+        setNewExtraLabel('');
+      }
+    } catch (err: any) {
+      console.error('Erreur ajout pièces complémentaires:', err);
+      alert('Erreur lors du téléversement d’une pièce jointe : ' + (err?.message || err));
+      if (added.length > 0) {
+        setFormData(prev => ({
+          ...prev,
+          extra_attachments: [...(prev.extra_attachments || []), ...added],
+        }));
+      }
+    } finally {
+      setUploadProgress(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveExtraAttachment = (att: MeetingAttachment) => {
+    cleanupDraftChunksIfUncommitted(att.chunk_ids, att.id);
+    setFormData(prev => ({
+      ...prev,
+      extra_attachments: (prev.extra_attachments || []).filter(item => item.id !== att.id),
+    }));
   };
 
   // Export meetings table to Excel
@@ -1579,6 +1922,11 @@ export default function SeancesPage() {
                                     <span>Émargement</span>
                                   </div>
                                 )}
+                                {m.extra_attachments && m.extra_attachments.length > 0 && (
+                                  <div className="text-[10px] text-emerald-800 font-bold truncate max-w-[140px]" title={m.extra_attachments.map(a => a.label || a.file_name).join(', ')}>
+                                    📎 +{m.extra_attachments.length} pièce{m.extra_attachments.length > 1 ? 's' : ''}
+                                  </div>
+                                )}
                               </div>
                             </td>
 
@@ -1848,6 +2196,12 @@ export default function SeancesPage() {
                             <span className="flex items-center space-x-1 text-teal-800 font-bold text-xs" title={`Liste d'émargement : ${m.attendance_sheet_name}`}>
                               <span>📋</span>
                               <span className="truncate max-w-[120px]">Émargement dispo</span>
+                            </span>
+                          )}
+                          {m.extra_attachments && m.extra_attachments.length > 0 && (
+                            <span className="flex items-center space-x-1 text-emerald-800 font-bold text-xs bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full" title={m.extra_attachments.map(a => a.label || a.file_name).join(', ')}>
+                              <span>📎</span>
+                              <span>+{m.extra_attachments.length} pièce{m.extra_attachments.length > 1 ? 's' : ''}</span>
                             </span>
                           )}
                         </div>
@@ -2624,55 +2978,65 @@ export default function SeancesPage() {
                       )}
 
                       {/* Zone d'attachement de fichier Agenda */}
-                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                        {formData.agenda_attachment_name ? (
+                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-2">
+                        {uploadProgress?.slot === 'agenda' ? (
+                          <div className="space-y-1.5 py-1">
+                            <div className="flex justify-between text-[10px] font-bold text-teal-900">
+                              <span className="truncate pr-2">{uploadProgress.fileName}</span>
+                              <span>{uploadProgress.percent}%</span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                              <div className="h-full bg-teal-600 transition-all duration-200" style={{ width: `${uploadProgress.percent}%` }} />
+                            </div>
+                            <span className="text-[10px] text-slate-500 block">{uploadProgress.stage}</span>
+                          </div>
+                        ) : formData.agenda_attachment_name ? (
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2 truncate">
-                              <span className="text-base text-teal-700"></span>
+                              <span className="text-base text-teal-700">📎</span>
                               <div className="truncate">
                                 <span className="font-bold text-slate-800 truncate block">
                                   {formData.agenda_attachment_name}
                                 </span>
-                                {formData.agenda_attachment_size_kb && (
-                                  <span className="text-[10px] text-slate-400">
-                                    {formData.agenda_attachment_size_kb} Ko
-                                  </span>
-                                )}
+                                <span className="text-[10px] text-slate-400">
+                                  {formData.agenda_attachment_size_kb ? formatFileSize(formData.agenda_attachment_size_kb) : ''}
+                                  {getSavingsPct(formData.agenda_attachment_size_kb, formData.agenda_attachment_original_size_kb) && (
+                                    <span className="ml-1 text-emerald-700 font-bold">
+                                      • Optimisé -{getSavingsPct(formData.agenda_attachment_size_kb, formData.agenda_attachment_original_size_kb)}%
+                                    </span>
+                                  )}
+                                </span>
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              {formData.agenda_attachment_url && (
+                              {hasAttachmentSource(formData.agenda_attachment_url, formData.agenda_attachment_chunk_ids) && (
                                 <button
                                   type="button"
-                                  onClick={() => downloadAttachment(formData.agenda_attachment_url, formData.agenda_attachment_name)}
-                                  className="px-2 py-1 bg-teal-50 text-teal-800 border border-teal-200 rounded text-[10px] font-bold hover:bg-teal-100"
+                                  disabled={Boolean(downloadingKey)}
+                                  onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(formData, 'agenda'), 'view')}
+                                  className="px-2 py-1 bg-teal-50 text-teal-800 border border-teal-200 rounded text-[10px] font-bold hover:bg-teal-100 disabled:opacity-50"
                                 >
-                                   Voir
+                                  Voir
                                 </button>
                               )}
                               <button
                                 type="button"
-                                onClick={() => setFormData(prev => ({
-                                  ...prev,
-                                  agenda_attachment_name: '',
-                                  agenda_attachment_url: '',
-                                  agenda_attachment_size_kb: undefined,
-                                }))}
+                                onClick={() => handleRemoveClassicSlot('agenda')}
                                 className="px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-bold hover:bg-rose-100"
                               >
-                                 Retirer
+                                Retirer
                               </button>
                             </div>
                           </div>
                         ) : (
                           <label className="flex items-center justify-center gap-2 p-2 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-white hover:border-teal-600 transition text-slate-600 hover:text-teal-800">
-                            <span className="text-sm"></span>
+                            <span className="text-sm">📎</span>
                             <span className="text-xs font-semibold">
-                              Joindre l’agenda en pièce jointe (PDF, Word, Image)
+                              Joindre l’agenda (Tous formats • Sans limite de taille)
                             </span>
                             <input
                               type="file"
-                              accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                              disabled={Boolean(uploadProgress)}
                               onChange={handleAgendaFileUpload}
                               className="hidden"
                             />
@@ -2696,66 +3060,76 @@ export default function SeancesPage() {
                     />
                   </div>
 
-                  {/* PIECES JOINTES : RAPPORT DE SEANCE & PV OFFICIEL */}
+                  {/* PIECES JOINTES : RAPPORT, PV, LISTE DE PRÉSENCE & PIÈCES ILLIMITÉES (+) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     {/* RAPPORT DE LA SÉANCE */}
                     <div className="bg-sky-50/60 p-3 rounded-xl border border-sky-200 space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="block font-bold text-sky-950 text-xs flex items-center gap-1.5">
-                          <span></span>
+                          <span>📄</span>
                           <span>Rapport Complet de la Séance (Optionnel)</span>
                         </label>
-                        <span className="text-[10px] text-sky-700 font-semibold">PDF, Word</span>
+                        <span className="text-[10px] text-sky-700 font-semibold">Tous formats</span>
                       </div>
 
-                      {formData.report_attachment_name ? (
+                      {uploadProgress?.slot === 'report' ? (
+                        <div className="p-2.5 bg-white rounded-lg border border-sky-300 space-y-1.5">
+                          <div className="flex justify-between text-[10px] font-bold text-sky-900">
+                            <span className="truncate pr-2">{uploadProgress.fileName}</span>
+                            <span>{uploadProgress.percent}%</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-sky-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-sky-600 transition-all duration-200" style={{ width: `${uploadProgress.percent}%` }} />
+                          </div>
+                          <span className="text-[10px] text-slate-500 block">{uploadProgress.stage}</span>
+                        </div>
+                      ) : formData.report_attachment_name ? (
                         <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-lg border border-sky-300 text-xs">
                           <div className="flex items-center gap-2 truncate">
-                            <span className="text-base text-sky-700"></span>
+                            <span className="text-base text-sky-700">📄</span>
                             <div className="truncate">
                               <span className="font-bold text-sky-950 truncate block">
                                 {formData.report_attachment_name}
                               </span>
-                              {formData.report_attachment_size_kb && (
-                                <span className="text-[10px] text-slate-400">
-                                  {formData.report_attachment_size_kb} Ko
-                                </span>
-                              )}
+                              <span className="text-[10px] text-slate-400">
+                                {formData.report_attachment_size_kb ? formatFileSize(formData.report_attachment_size_kb) : ''}
+                                {getSavingsPct(formData.report_attachment_size_kb, formData.report_attachment_original_size_kb) && (
+                                  <span className="ml-1 text-emerald-700 font-bold">
+                                    • Optimisé -{getSavingsPct(formData.report_attachment_size_kb, formData.report_attachment_original_size_kb)}%
+                                  </span>
+                                )}
+                              </span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            {formData.report_attachment_url && (
+                            {hasAttachmentSource(formData.report_attachment_url, formData.report_attachment_chunk_ids) && (
                               <button
                                 type="button"
-                                onClick={() => downloadAttachment(formData.report_attachment_url, formData.report_attachment_name)}
-                                className="px-2 py-1 bg-sky-100 text-sky-900 border border-sky-300 rounded text-[10px] font-bold hover:bg-sky-200"
+                                disabled={Boolean(downloadingKey)}
+                                onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(formData, 'report'), 'view')}
+                                className="px-2 py-1 bg-sky-100 text-sky-900 border border-sky-300 rounded text-[10px] font-bold hover:bg-sky-200 disabled:opacity-50"
                               >
-                                 Voir
+                                Voir
                               </button>
                             )}
                             <button
                               type="button"
-                              onClick={() => setFormData(prev => ({
-                                ...prev,
-                                report_attachment_name: '',
-                                report_attachment_url: '',
-                                report_attachment_size_kb: undefined,
-                              }))}
+                              onClick={() => handleRemoveClassicSlot('report')}
                               className="px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-bold hover:bg-rose-100"
                             >
-                               Retirer
+                              Retirer
                             </button>
                           </div>
                         </div>
                       ) : (
                         <label className="flex items-center justify-center gap-2 p-2.5 bg-white border-2 border-dashed border-sky-300 rounded-lg cursor-pointer hover:bg-sky-100/50 transition text-sky-800">
-                          <span className="text-sm"></span>
+                          <span className="text-sm">📎</span>
                           <span className="text-xs font-bold">
-                            Joindre le fichier du Rapport (PDF / DOCX)
+                            Joindre le fichier du Rapport (Sans limite de taille)
                           </span>
                           <input
                             type="file"
-                            accept=".pdf,.doc,.docx,.xls,.xlsx"
+                            disabled={Boolean(uploadProgress)}
                             onChange={handleReportFileUpload}
                             className="hidden"
                           />
@@ -2767,52 +3141,72 @@ export default function SeancesPage() {
                     <div className="bg-indigo-50/60 p-3 rounded-xl border border-indigo-200 space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="block font-bold text-indigo-950 text-xs flex items-center gap-1.5">
-                          <span></span>
+                          <span>📜</span>
                           <span>PV Officiel Signé / Scanné (Optionnel)</span>
                         </label>
                         <span className="text-[10px] text-indigo-700 font-semibold">Preuve formelle</span>
                       </div>
 
-                      {formData.pv_attachment_name ? (
+                      {uploadProgress?.slot === 'pv' ? (
+                        <div className="p-2.5 bg-white rounded-lg border border-indigo-300 space-y-1.5">
+                          <div className="flex justify-between text-[10px] font-bold text-indigo-900">
+                            <span className="truncate pr-2">{uploadProgress.fileName}</span>
+                            <span>{uploadProgress.percent}%</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-indigo-600 transition-all duration-200" style={{ width: `${uploadProgress.percent}%` }} />
+                          </div>
+                          <span className="text-[10px] text-slate-500 block">{uploadProgress.stage}</span>
+                        </div>
+                      ) : formData.pv_attachment_name ? (
                         <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-lg border border-indigo-300 text-xs">
                           <div className="flex items-center gap-2 truncate">
-                            <span className="text-base text-indigo-700"></span>
-                            <span className="font-bold text-indigo-950 truncate block">
-                              {formData.pv_attachment_name}
-                            </span>
+                            <span className="text-base text-indigo-700">📜</span>
+                            <div className="truncate">
+                              <span className="font-bold text-indigo-950 truncate block">
+                                {formData.pv_attachment_name}
+                              </span>
+                              {formData.pv_attachment_size_kb && (
+                                <span className="text-[10px] text-slate-400">
+                                  {formatFileSize(formData.pv_attachment_size_kb)}
+                                  {getSavingsPct(formData.pv_attachment_size_kb, formData.pv_attachment_original_size_kb) && (
+                                    <span className="ml-1 text-emerald-700 font-bold">
+                                      • Optimisé -{getSavingsPct(formData.pv_attachment_size_kb, formData.pv_attachment_original_size_kb)}%
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            {formData.pv_attachment_url && (
+                            {hasAttachmentSource(formData.pv_attachment_url, formData.pv_attachment_chunk_ids) && (
                               <button
                                 type="button"
-                                onClick={() => downloadAttachment(formData.pv_attachment_url, formData.pv_attachment_name)}
-                                className="px-2 py-1 bg-indigo-100 text-indigo-900 border border-indigo-300 rounded text-[10px] font-bold hover:bg-indigo-200"
+                                disabled={Boolean(downloadingKey)}
+                                onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(formData, 'pv'), 'view')}
+                                className="px-2 py-1 bg-indigo-100 text-indigo-900 border border-indigo-300 rounded text-[10px] font-bold hover:bg-indigo-200 disabled:opacity-50"
                               >
-                                 Voir
+                                Voir
                               </button>
                             )}
                             <button
                               type="button"
-                              onClick={() => setFormData(prev => ({
-                                ...prev,
-                                pv_attachment_name: '',
-                                pv_attachment_url: '',
-                              }))}
+                              onClick={() => handleRemoveClassicSlot('pv')}
                               className="px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-bold hover:bg-rose-100"
                             >
-                               Retirer
+                              Retirer
                             </button>
                           </div>
                         </div>
                       ) : (
                         <label className="flex items-center justify-center gap-2 p-2.5 bg-white border-2 border-dashed border-indigo-300 rounded-lg cursor-pointer hover:bg-indigo-100/50 transition text-indigo-800">
-                          <span className="text-sm"></span>
+                          <span className="text-sm">📎</span>
                           <span className="text-xs font-bold">
-                            Joindre le PV signé scanné (PDF / Image)
+                            Joindre le PV signé scanné (Sans limite de taille)
                           </span>
                           <input
                             type="file"
-                            accept=".pdf,.png,.jpg,.jpeg"
+                            disabled={Boolean(uploadProgress)}
                             onChange={handlePvFileUpload}
                             className="hidden"
                           />
@@ -2832,10 +3226,21 @@ export default function SeancesPage() {
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-600">
-                        Chargez la feuille de présence émargée ou la liste officielle des signatures des participants (PDF, Word, Excel, Image) :
+                        Chargez la feuille de présence émargée ou la liste officielle des signatures des participants (PDF, Word, Excel, Image — sans limite de taille) :
                       </p>
 
-                      {formData.attendance_sheet_name ? (
+                      {uploadProgress?.slot === 'attendance' ? (
+                        <div className="p-2.5 bg-white rounded-lg border border-teal-300 space-y-1.5">
+                          <div className="flex justify-between text-[10px] font-bold text-teal-900">
+                            <span className="truncate pr-2">{uploadProgress.fileName}</span>
+                            <span>{uploadProgress.percent}%</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-teal-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-teal-600 transition-all duration-200" style={{ width: `${uploadProgress.percent}%` }} />
+                          </div>
+                          <span className="text-[10px] text-slate-500 block">{uploadProgress.stage}</span>
+                        </div>
+                      ) : formData.attendance_sheet_name ? (
                         <div className="flex items-center justify-between gap-2 p-2.5 bg-white rounded-lg border border-teal-300 text-xs">
                           <div className="flex items-center gap-2 truncate">
                             <span className="text-lg text-teal-700">📋</span>
@@ -2844,17 +3249,23 @@ export default function SeancesPage() {
                                 {formData.attendance_sheet_name}
                               </span>
                               <span className="text-[10px] text-slate-500">
-                                {formData.attendance_sheet_size_kb ? `${formData.attendance_sheet_size_kb} Ko` : ''}
+                                {formData.attendance_sheet_size_kb ? formatFileSize(formData.attendance_sheet_size_kb) : ''}
+                                {getSavingsPct(formData.attendance_sheet_size_kb, formData.attendance_sheet_original_size_kb) && (
+                                  <span className="ml-1 text-emerald-700 font-bold">
+                                    • Optimisé -{getSavingsPct(formData.attendance_sheet_size_kb, formData.attendance_sheet_original_size_kb)}%
+                                  </span>
+                                )}
                                 {formData.attendance_sheet_uploaded_at ? ` • Téléversé le ${formData.attendance_sheet_uploaded_at}` : ''}
                               </span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            {formData.attendance_sheet_url && (
+                            {hasAttachmentSource(formData.attendance_sheet_url, formData.attendance_sheet_chunk_ids) && (
                               <button
                                 type="button"
-                                onClick={() => downloadAttachment(formData.attendance_sheet_url, formData.attendance_sheet_name)}
-                                className="px-2 py-1 bg-teal-100 text-teal-900 border border-teal-300 rounded text-[10px] font-bold hover:bg-teal-200"
+                                disabled={Boolean(downloadingKey)}
+                                onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(formData, 'attendance'), 'view')}
+                                className="px-2 py-1 bg-teal-100 text-teal-900 border border-teal-300 rounded text-[10px] font-bold hover:bg-teal-200 disabled:opacity-50"
                               >
                                 📥 Voir
                               </button>
@@ -2863,20 +3274,14 @@ export default function SeancesPage() {
                               Remplacer
                               <input
                                 type="file"
-                                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                                disabled={Boolean(uploadProgress)}
                                 onChange={handleAttendanceFileUpload}
                                 className="hidden"
                               />
                             </label>
                             <button
                               type="button"
-                              onClick={() => setFormData(prev => ({
-                                ...prev,
-                                attendance_sheet_name: '',
-                                attendance_sheet_url: '',
-                                attendance_sheet_size_kb: undefined,
-                                attendance_sheet_uploaded_at: '',
-                              }))}
+                              onClick={() => handleRemoveClassicSlot('attendance')}
                               className="px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-bold hover:bg-rose-100"
                             >
                               ✕ Retirer
@@ -2887,17 +3292,147 @@ export default function SeancesPage() {
                         <label className="flex items-center justify-center gap-2 p-3 bg-white border-2 border-dashed border-teal-300 rounded-lg cursor-pointer hover:bg-teal-100/60 transition text-teal-800 shadow-2xs">
                           <span className="text-base">📎</span>
                           <span className="text-xs font-bold">
-                            Joindre la Liste de Présence / Feuille d’Émargement Signée (PDF, Word, Excel, Image)
+                            Joindre la Liste de Présence / Feuille d’Émargement Signée (Sans limite de taille)
                           </span>
                           <input
                             type="file"
-                            accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                            disabled={Boolean(uploadProgress)}
                             onChange={handleAttendanceFileUpload}
                             className="hidden"
                           />
                         </label>
                       )}
                     </div>
+
+                    {/* AUTRES PIÈCES JOINTES & ANNEXES ILLIMITÉES (+) */}
+                    <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-300 space-y-2.5 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block font-bold text-emerald-950 text-xs flex items-center gap-1.5">
+                            <span>📎</span>
+                            <span>Autres Pièces Justificatives & Annexes</span>
+                          </label>
+                          <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100 px-2 py-0.5 rounded shrink-0">
+                            Illimité • Sans limite de taille
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Cliquez sur <strong>+</strong> pour ajouter autant de pièces que nécessaire (TDR, présentations PPT, annexes PDF/Excel, scans, photos HD, etc.).
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Libellé optionnel (ex: Présentation atelier, TDR...)"
+                          value={newExtraLabel}
+                          onChange={(e) => setNewExtraLabel(e.target.value)}
+                          disabled={Boolean(uploadProgress)}
+                          className="flex-1 text-xs bg-white border border-emerald-200 rounded-lg px-2.5 py-2 outline-none focus:border-emerald-600"
+                        />
+                        <label
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold shadow-xs transition shrink-0 ${
+                            uploadProgress
+                              ? 'bg-emerald-300 text-white cursor-wait'
+                              : 'bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer'
+                          }`}
+                          title="Ajouter une ou plusieurs pièces jointes (tous formats, sans limite de taille)"
+                        >
+                          <span className="text-base leading-none font-black">+</span>
+                          <span>Ajouter</span>
+                          <input
+                            type="file"
+                            multiple
+                            disabled={Boolean(uploadProgress)}
+                            onChange={handleExtraFilesUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      {uploadProgress?.slot === 'extra' && (
+                        <div className="p-2.5 bg-white rounded-lg border border-emerald-300 space-y-1.5">
+                          <div className="flex justify-between text-[10px] font-bold text-emerald-900">
+                            <span className="truncate pr-2">{uploadProgress.fileName}</span>
+                            <span>{uploadProgress.percent}%</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-600 transition-all duration-200" style={{ width: `${uploadProgress.percent}%` }} />
+                          </div>
+                          <span className="text-[10px] text-slate-500 block">{uploadProgress.stage}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* LISTE DES PIÈCES COMPLÉMENTAIRES AJOUTÉES (PLEINE LARGEUR) */}
+                    {formData.extra_attachments && formData.extra_attachments.length > 0 && (
+                      <div className="sm:col-span-2 bg-white rounded-xl border border-emerald-200 p-3 space-y-2">
+                        <div className="flex items-center justify-between border-b border-emerald-100 pb-1.5">
+                          <span className="text-[11px] font-extrabold text-emerald-900 uppercase tracking-wide">
+                            📎 Pièces complémentaires jointes ({formData.extra_attachments.length})
+                          </span>
+                          <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-md text-[10px] font-extrabold cursor-pointer transition">
+                            <span className="text-sm leading-none">+</span>
+                            <span>Ajouter d&apos;autres pièces</span>
+                            <input
+                              type="file"
+                              multiple
+                              disabled={Boolean(uploadProgress)}
+                              onChange={handleExtraFilesUpload}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {formData.extra_attachments.map((att, idx) => {
+                            const savings = getSavingsPct(att.file_size_kb, att.original_size_kb);
+                            return (
+                              <div
+                                key={att.id}
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-extrabold text-[9px] uppercase shrink-0">
+                                    {att.file_type}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-slate-800 truncate block" title={att.file_name}>
+                                      {idx + 1}. {att.label ? `${att.label} — ` : ''}{att.file_name}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 block">
+                                      {formatFileSize(att.file_size_kb)}
+                                      {savings && (
+                                        <span className="ml-1 text-emerald-700 font-bold">
+                                          • Optimisé -{savings}%
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(downloadingKey)}
+                                    onClick={() => handleOpenStoredAttachment(att, 'view')}
+                                    className="px-2 py-1 bg-teal-50 text-teal-800 border border-teal-200 rounded text-[10px] font-bold hover:bg-teal-100 disabled:opacity-50"
+                                  >
+                                    Voir
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveExtraAttachment(att)}
+                                    className="px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-bold hover:bg-rose-100"
+                                    title="Retirer cette pièce"
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -3044,7 +3579,7 @@ export default function SeancesPage() {
                 <div className="pt-4 border-t border-slate-200 flex justify-end space-x-3">
                   <button
                     type="button"
-                    disabled={isSaving}
+                    disabled={isSaving || Boolean(uploadProgress)}
                     onClick={() => setFormModalOpen(false)}
                     className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-100 transition disabled:opacity-50"
                   >
@@ -3052,14 +3587,16 @@ export default function SeancesPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSaving}
+                    disabled={isSaving || Boolean(uploadProgress)}
                     className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold shadow-sm transition disabled:opacity-60 disabled:cursor-wait"
                   >
-                    {isSaving
-                      ? 'Enregistrement et synchronisation...'
-                      : editingMeeting
-                        ? 'Enregistrer les Modifications'
-                        : 'Enregistrer la Séance'}
+                    {uploadProgress
+                      ? `Transfert de fichier (${uploadProgress.percent}%)...`
+                      : isSaving
+                        ? 'Enregistrement et synchronisation...'
+                        : editingMeeting
+                          ? 'Enregistrer les Modifications'
+                          : 'Enregistrer la Séance'}
                   </button>
                 </div>
               </form>
@@ -3191,22 +3728,33 @@ export default function SeancesPage() {
                     {viewModalMeeting.agenda_attachment_name && (
                       <div className="p-2.5 bg-teal-50 rounded-lg border border-teal-200 flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-2 text-teal-950 font-bold truncate">
-                          <span></span>
+                          <span>📎</span>
                           <span className="truncate">{viewModalMeeting.agenda_attachment_name}</span>
                           {viewModalMeeting.agenda_attachment_size_kb && (
                             <span className="text-[10px] text-teal-700 font-normal">
-                              ({viewModalMeeting.agenda_attachment_size_kb} Ko)
+                              ({formatFileSize(viewModalMeeting.agenda_attachment_size_kb)})
                             </span>
                           )}
                         </div>
-                        {viewModalMeeting.agenda_attachment_url && (
-                          <button
-                            type="button"
-                            onClick={() => downloadAttachment(viewModalMeeting.agenda_attachment_url, viewModalMeeting.agenda_attachment_name)}
-                            className="px-2.5 py-1 bg-teal-800 text-white rounded text-xs font-bold hover:bg-teal-900 transition shrink-0"
-                          >
-                             Télécharger
-                          </button>
+                        {hasAttachmentSource(viewModalMeeting.agenda_attachment_url, viewModalMeeting.agenda_attachment_chunk_ids) && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'agenda'), 'view')}
+                              className="px-2 py-1 bg-white text-teal-800 border border-teal-300 rounded text-xs font-bold hover:bg-teal-100 transition disabled:opacity-50"
+                            >
+                              Voir
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'agenda'), 'download')}
+                              className="px-2.5 py-1 bg-teal-800 text-white rounded text-xs font-bold hover:bg-teal-900 transition disabled:opacity-50"
+                            >
+                              Télécharger
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -3234,15 +3782,31 @@ export default function SeancesPage() {
                           <span className="font-bold text-sky-950 truncate block text-xs">
                              {viewModalMeeting.report_attachment_name}
                           </span>
+                          {viewModalMeeting.report_attachment_size_kb && (
+                            <span className="text-[10px] text-sky-700 block">
+                              {formatFileSize(viewModalMeeting.report_attachment_size_kb)}
+                            </span>
+                          )}
                         </div>
-                        {viewModalMeeting.report_attachment_url && (
-                          <button
-                            type="button"
-                            onClick={() => downloadAttachment(viewModalMeeting.report_attachment_url, viewModalMeeting.report_attachment_name)}
-                            className="px-2.5 py-1 bg-sky-700 text-white rounded text-xs font-bold hover:bg-sky-800 shrink-0"
-                          >
-                             Télécharger
-                          </button>
+                        {hasAttachmentSource(viewModalMeeting.report_attachment_url, viewModalMeeting.report_attachment_chunk_ids) && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'report'), 'view')}
+                              className="px-2 py-1 bg-white text-sky-800 border border-sky-300 rounded text-xs font-bold hover:bg-sky-100 disabled:opacity-50"
+                            >
+                              Voir
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'report'), 'download')}
+                              className="px-2.5 py-1 bg-sky-700 text-white rounded text-xs font-bold hover:bg-sky-800 disabled:opacity-50"
+                            >
+                              Télécharger
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -3255,15 +3819,31 @@ export default function SeancesPage() {
                           <span className="font-bold text-indigo-950 truncate block text-xs">
                              {viewModalMeeting.pv_attachment_name}
                           </span>
+                          {viewModalMeeting.pv_attachment_size_kb && (
+                            <span className="text-[10px] text-indigo-700 block">
+                              {formatFileSize(viewModalMeeting.pv_attachment_size_kb)}
+                            </span>
+                          )}
                         </div>
-                        {viewModalMeeting.pv_attachment_url && (
-                          <button
-                            type="button"
-                            onClick={() => downloadAttachment(viewModalMeeting.pv_attachment_url, viewModalMeeting.pv_attachment_name)}
-                            className="px-2.5 py-1 bg-indigo-700 text-white rounded text-xs font-bold hover:bg-indigo-800 shrink-0"
-                          >
-                             Télécharger
-                          </button>
+                        {hasAttachmentSource(viewModalMeeting.pv_attachment_url, viewModalMeeting.pv_attachment_chunk_ids) && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'pv'), 'view')}
+                              className="px-2 py-1 bg-white text-indigo-800 border border-indigo-300 rounded text-xs font-bold hover:bg-indigo-100 disabled:opacity-50"
+                            >
+                              Voir
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'pv'), 'download')}
+                              className="px-2.5 py-1 bg-indigo-700 text-white rounded text-xs font-bold hover:bg-indigo-800 disabled:opacity-50"
+                            >
+                              Télécharger
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -3278,22 +3858,83 @@ export default function SeancesPage() {
                           </span>
                           {viewModalMeeting.attendance_sheet_size_kb && (
                             <span className="text-[10px] text-teal-700 block">
-                              {viewModalMeeting.attendance_sheet_size_kb} Ko
+                              {formatFileSize(viewModalMeeting.attendance_sheet_size_kb)}
                             </span>
                           )}
                         </div>
-                        {viewModalMeeting.attendance_sheet_url && (
-                          <button
-                            type="button"
-                            onClick={() => downloadAttachment(viewModalMeeting.attendance_sheet_url, viewModalMeeting.attendance_sheet_name)}
-                            className="px-2.5 py-1 bg-teal-800 text-white rounded text-xs font-bold hover:bg-teal-900 shrink-0"
-                          >
-                            Télécharger
-                          </button>
+                        {hasAttachmentSource(viewModalMeeting.attendance_sheet_url, viewModalMeeting.attendance_sheet_chunk_ids) && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'attendance'), 'view')}
+                              className="px-2 py-1 bg-white text-teal-800 border border-teal-300 rounded text-xs font-bold hover:bg-teal-100 disabled:opacity-50"
+                            >
+                              Voir
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => handleOpenStoredAttachment(buildClassicDescriptor(viewModalMeeting, 'attendance'), 'download')}
+                              className="px-2.5 py-1 bg-teal-800 text-white rounded text-xs font-bold hover:bg-teal-900 disabled:opacity-50"
+                            >
+                              Télécharger
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
                   </div>
+
+                  {/* Pièces complémentaires & annexes */}
+                  {viewModalMeeting.extra_attachments && viewModalMeeting.extra_attachments.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <span className="text-[11px] font-bold text-emerald-900 uppercase block">
+                        📎 Autres Pièces Jointes & Annexes ({viewModalMeeting.extra_attachments.length})
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {viewModalMeeting.extra_attachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="p-2.5 bg-emerald-50/70 rounded-lg border border-emerald-200 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-extrabold text-[9px] uppercase shrink-0">
+                                  {att.file_type}
+                                </span>
+                                <span className="font-bold text-emerald-950 truncate block text-xs" title={att.file_name}>
+                                  {att.label ? `${att.label} — ` : ''}{att.file_name}
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-emerald-700 block mt-0.5">
+                                {formatFileSize(att.file_size_kb)}
+                                {att.uploaded_at ? ` • ${att.uploaded_at}` : ''}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={Boolean(downloadingKey)}
+                                onClick={() => handleOpenStoredAttachment(att, 'view')}
+                                className="px-2 py-1 bg-white text-emerald-800 border border-emerald-300 rounded text-xs font-bold hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                Voir
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(downloadingKey)}
+                                onClick={() => handleOpenStoredAttachment(att, 'download')}
+                                className="px-2.5 py-1 bg-emerald-700 text-white rounded text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                Télécharger
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Décisions & Actions */}

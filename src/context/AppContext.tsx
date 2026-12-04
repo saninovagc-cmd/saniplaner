@@ -3081,11 +3081,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteMeeting = async (id: string): Promise<boolean> => {
+    const targetMeeting = meetingsRef.current.find(m => m.id === id);
     addLocalDeletedMeetingId(id);
     const nextList = meetingsRef.current.filter(m => m.id !== id);
     meetingsRef.current = nextList;
     setMeetings(nextList);
     safeLocalSet(MEETINGS_LS_KEY, nextList);
+
+    if (targetMeeting) {
+      const chunkIds: string[] = [
+        ...(targetMeeting.agenda_attachment_chunk_ids || []),
+        ...(targetMeeting.report_attachment_chunk_ids || []),
+        ...(targetMeeting.pv_attachment_chunk_ids || []),
+        ...(targetMeeting.attendance_sheet_chunk_ids || []),
+        ...(targetMeeting.extra_attachments || []).flatMap(a => a?.chunk_ids || []),
+      ];
+      if (chunkIds.length > 0) {
+        deleteDocumentStorage({ id: targetMeeting.id, chunk_ids: chunkIds }).catch(() => {});
+      }
+    }
 
     activeMeetingWritesRef.current += 1;
     let ok = false;
