@@ -16,6 +16,7 @@ import {
   buildUnifiedDocuments,
   DOCUMENT_SOURCE_META,
   DocumentSourceModule,
+  generateMissionReportPdfBlob,
   UnifiedDocumentItem,
 } from '@/lib/unified-media';
 import {
@@ -37,37 +38,50 @@ import {
   Loader2,
   ExternalLink,
   Paperclip,
-  Sparkles,
+  Folder,
   FolderOpen,
-  LayoutGrid,
+  List,
   ArrowUpRight,
-  ChevronDown,
+  ArrowLeft,
   ChevronRight,
+  Layers,
+  RotateCcw,
 } from 'lucide-react';
 
 const DEPARTMENTS = ['National', 'Atacora', 'Donga', 'Mono', 'Plateau', 'Alibori'];
 
 const CATEGORY_LABELS: Record<DocumentItem['category'], string> = {
   PREUVE_VERIFICATION: 'Preuve de Vérification',
-  RAPPORT_MISSION: 'Rapport de Mission',
+  RAPPORT_MISSION: 'Rapport',
   LISTE_PRESENCE: 'Liste de Présence',
   FICHIER_QAT: 'Fichier QAT',
   FICHE_POA: 'Fiche POA',
   AUTRE: 'Autre Document',
 };
 
-const FILE_TYPE_META: Record<DocumentFileType, { label: string; badge: string }> = {
-  PDF: { label: 'PDF', badge: 'bg-rose-50 text-rose-800 border-rose-200' },
-  WORD: { label: 'WORD', badge: 'bg-blue-50 text-blue-800 border-blue-200' },
-  EXCEL: { label: 'EXCEL', badge: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  POWERPOINT: { label: 'PPT', badge: 'bg-orange-50 text-orange-800 border-orange-200' },
-  IMAGE: { label: 'IMAGE', badge: 'bg-purple-50 text-purple-800 border-purple-200' },
-  VIDEO: { label: 'VIDÉO', badge: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
-  AUDIO: { label: 'AUDIO', badge: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
-  ARCHIVE: { label: 'ARCHIVE', badge: 'bg-amber-50 text-amber-900 border-amber-200' },
-  TEXT: { label: 'TEXTE', badge: 'bg-slate-100 text-slate-800 border-slate-300' },
-  AUTRE: { label: 'FICHIER', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
+const FILE_TYPE_META: Record<DocumentFileType, { label: string; iconBg: string; badge: string }> = {
+  PDF: { label: 'PDF', iconBg: 'bg-rose-50 text-rose-600 border-rose-100', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
+  WORD: { label: 'WORD', iconBg: 'bg-blue-50 text-blue-600 border-blue-100', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
+  EXCEL: { label: 'EXCEL', iconBg: 'bg-emerald-50 text-emerald-600 border-emerald-100', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  POWERPOINT: { label: 'PPT', iconBg: 'bg-orange-50 text-orange-600 border-orange-100', badge: 'bg-orange-50 text-orange-700 border-orange-200' },
+  IMAGE: { label: 'IMAGE', iconBg: 'bg-purple-50 text-purple-600 border-purple-100', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
+  VIDEO: { label: 'VIDÉO', iconBg: 'bg-indigo-50 text-indigo-600 border-indigo-100', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  AUDIO: { label: 'AUDIO', iconBg: 'bg-cyan-50 text-cyan-600 border-cyan-100', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+  ARCHIVE: { label: 'ARCHIVE', iconBg: 'bg-amber-50 text-amber-700 border-amber-100', badge: 'bg-amber-50 text-amber-800 border-amber-200' },
+  TEXT: { label: 'TEXTE', iconBg: 'bg-slate-100 text-slate-600 border-slate-200', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
+  AUTRE: { label: 'FICHIER', iconBg: 'bg-slate-100 text-slate-600 border-slate-200', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
+
+const SOURCE_ACCENTS: Record<DocumentSourceModule, { dot: string; folderBg: string; pill: string }> = {
+  MISSIONS: { dot: 'bg-emerald-500', folderBg: 'bg-emerald-50 text-emerald-700 border-emerald-100', pill: 'bg-emerald-50 text-emerald-800' },
+  SEANCES: { dot: 'bg-indigo-500', folderBg: 'bg-indigo-50 text-indigo-700 border-indigo-100', pill: 'bg-indigo-50 text-indigo-800' },
+  RAPPORTS: { dot: 'bg-sky-500', folderBg: 'bg-sky-50 text-sky-700 border-sky-100', pill: 'bg-sky-50 text-sky-800' },
+  PLANNING: { dot: 'bg-amber-500', folderBg: 'bg-amber-50 text-amber-700 border-amber-100', pill: 'bg-amber-50 text-amber-800' },
+  BUDGET: { dot: 'bg-purple-500', folderBg: 'bg-purple-50 text-purple-700 border-purple-100', pill: 'bg-purple-50 text-purple-800' },
+  GED: { dot: 'bg-teal-600', folderBg: 'bg-teal-50 text-teal-700 border-teal-100', pill: 'bg-teal-50 text-teal-800' },
+};
+
+const ORDERED_MODULES: DocumentSourceModule[] = ['MISSIONS', 'SEANCES', 'RAPPORTS', 'PLANNING', 'BUDGET', 'GED'];
 
 function renderFileTypeIcon(type: DocumentFileType, className = 'w-4 h-4') {
   switch (type) {
@@ -91,11 +105,25 @@ function renderFileTypeIcon(type: DocumentFileType, className = 'w-4 h-4') {
   }
 }
 
-function hasStoredBinary(doc: DocumentItem): boolean {
+function hasStoredBinary(doc: UnifiedDocumentItem): boolean {
   return Boolean(
-    (doc.chunk_ids && doc.chunk_ids.length > 0) ||
-    (doc.file_url && doc.file_url.length > 0)
+    doc.generated_pdf ||
+      (doc.chunk_ids && doc.chunk_ids.length > 0) ||
+      (doc.file_url && doc.file_url.length > 0)
   );
+}
+
+async function resolveDocumentBlob(
+  doc: UnifiedDocumentItem,
+  onProgress?: (pct: number) => void
+): Promise<Blob | null> {
+  if (doc.generated_pdf) {
+    onProgress?.(40);
+    const blob = await generateMissionReportPdfBlob(doc.generated_pdf);
+    onProgress?.(100);
+    return blob;
+  }
+  return fetchDocumentBlob(doc, onProgress);
 }
 
 interface PreviewState {
@@ -107,6 +135,24 @@ interface PreviewState {
   textContent: string | null;
   excelSheets: { name: string; rows: string[][] }[] | null;
   activeSheetIdx: number;
+}
+
+interface FolderGroup {
+  folderKey: string;
+  folderName: string;
+  cleanTitle: string;
+  source_module: DocumentSourceModule;
+  source_label: string;
+  source_href: string;
+  milestone: MilestoneType;
+  work_plan_code?: string;
+  latestDate: string;
+  totalSizeKb: number;
+  docs: UnifiedDocumentItem[];
+}
+
+function stripFolderPrefix(name: string): string {
+  return name.replace(/^(Mission|Séance|Rapport [^•]+|Planning Hebdo|Budget & Finances|GED Directe)\s*•\s*/i, '').trim() || name;
 }
 
 function DocumentationInner() {
@@ -123,19 +169,19 @@ function DocumentationInner() {
     users,
     currentUser,
   } = useApp();
+
   const isReadOnly = isReadOnlyRole(currentUser);
   const isDirection = currentUser?.role === 'direction' || Boolean(currentUser?.is_super_admin);
   const searchParams = useSearchParams();
 
-  // Mode d'affichage : Dossiers classés par origine OU Grille plate
-  const [viewMode, setViewMode] = useState<'FOLDERS' | 'GRID'>('FOLDERS');
-  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  // Navigation & View state
+  const [viewMode, setViewMode] = useState<'FOLDERS' | 'LIST'>('FOLDERS');
+  const [openFolderKey, setOpenFolderKey] = useState<string | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSource, setSelectedSource] = useState<'ALL' | DocumentSourceModule>('ALL');
   const [selectedMilestone, setSelectedMilestone] = useState('ALL');
-  const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedFileType, setSelectedFileType] = useState('ALL');
   const [selectedDept, setSelectedDept] = useState('ALL');
 
@@ -158,7 +204,7 @@ function DocumentationInner() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Download state per doc id
+  // Download state
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadPct, setDownloadPct] = useState<number>(0);
 
@@ -169,7 +215,7 @@ function DocumentationInner() {
   const [deleteTarget, setDeleteTarget] = useState<UnifiedDocumentItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Agrégation automatique en temps réel de tous les documents chargés sur toute la plateforme
+  // Agrégation temps réel de TOUS les documents + rapports d'équipes de missions
   const allUnifiedDocs = useMemo(
     () =>
       buildUnifiedDocuments({
@@ -204,7 +250,6 @@ function DocumentationInner() {
     if (ms) setSelectedMilestone(ms);
   }, [searchParams]);
 
-  // Cleanup object URL when preview closes
   const closePreview = () => {
     if (preview?.objectUrl) {
       URL.revokeObjectURL(preview.objectUrl);
@@ -227,7 +272,6 @@ function DocumentationInner() {
   };
 
   const canDeleteDoc = (doc: UnifiedDocumentItem): boolean => {
-    // Les pièces indexées automatiquement depuis d'autres modules se gèrent depuis leur module d'origine
     if (doc.is_auto_indexed) return false;
     if (isReadOnly || !currentUser) return false;
     if (isDirection) return true;
@@ -249,30 +293,14 @@ function DocumentationInner() {
         (doc.source_folder || '').toLowerCase().includes(q) ||
         (doc.work_plan_code || '').toLowerCase().includes(q);
       const matchesMilestone = selectedMilestone === 'ALL' || doc.milestone === selectedMilestone;
-      const matchesCat = selectedCategory === 'ALL' || doc.category === selectedCategory;
       const matchesType = selectedFileType === 'ALL' || doc.file_type === selectedFileType;
       const matchesDept = selectedDept === 'ALL' || (doc.department || 'National') === selectedDept;
-      return matchesSource && matchesSearch && matchesMilestone && matchesCat && matchesType && matchesDept;
+      return matchesSource && matchesSearch && matchesMilestone && matchesType && matchesDept;
     });
-  }, [allUnifiedDocs, selectedSource, searchQuery, selectedMilestone, selectedCategory, selectedFileType, selectedDept]);
+  }, [allUnifiedDocs, selectedSource, searchQuery, selectedMilestone, selectedFileType, selectedDept]);
 
-  // Regroupement systématique en dossiers classés (par dossier d'origine / activité)
-  const groupedFolders = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        folderKey: string;
-        folderName: string;
-        source_module: DocumentSourceModule;
-        source_label: string;
-        source_href: string;
-        milestone: MilestoneType;
-        work_plan_code?: string;
-        latestDate: string;
-        totalSizeKb: number;
-        docs: UnifiedDocumentItem[];
-      }
-    >();
+  const groupedFolders = useMemo<FolderGroup[]>(() => {
+    const map = new Map<string, FolderGroup>();
 
     for (const doc of filteredDocs) {
       const key = `${doc.source_module}::${doc.source_folder}`;
@@ -281,6 +309,7 @@ function DocumentationInner() {
         map.set(key, {
           folderKey: key,
           folderName: doc.source_folder,
+          cleanTitle: stripFolderPrefix(doc.source_folder),
           source_module: doc.source_module,
           source_label: doc.source_label,
           source_href: doc.source_href,
@@ -305,14 +334,32 @@ function DocumentationInner() {
     return Array.from(map.values()).sort((a, b) => b.latestDate.localeCompare(a.latestDate));
   }, [filteredDocs]);
 
+  const activeFolder = useMemo(
+    () => (openFolderKey ? groupedFolders.find((f) => f.folderKey === openFolderKey) || null : null),
+    [openFolderKey, groupedFolders]
+  );
+
   const totalArchiveKb = useMemo(() => {
     return allUnifiedDocs.reduce((sum, d) => sum + (d?.file_size_kb || 0), 0);
   }, [allUnifiedDocs]);
 
-  const toggleFolder = (folderKey: string) => {
-    setCollapsedFolders((prev) => ({ ...prev, [folderKey]: !prev[folderKey] }));
+  const hasActiveFilters =
+    selectedSource !== 'ALL' ||
+    selectedMilestone !== 'ALL' ||
+    selectedFileType !== 'ALL' ||
+    selectedDept !== 'ALL' ||
+    searchQuery.trim() !== '';
+
+  const resetAllFilters = () => {
+    setSelectedSource('ALL');
+    setSelectedMilestone('ALL');
+    setSelectedFileType('ALL');
+    setSelectedDept('ALL');
+    setSearchQuery('');
+    setOpenFolderKey(null);
   };
 
+  // Upload handlers
   const openNewUploadModal = () => {
     setReplacingDoc(null);
     setSelectedFiles([]);
@@ -443,15 +490,13 @@ function DocumentationInner() {
       showNotice(
         'success',
         selectedFiles.length > 1
-          ? `${selectedFiles.length} pièces déposées, optimisées et synchronisées avec succès.`
+          ? `${selectedFiles.length} pièces déposées et archivées avec succès.`
           : replacingDoc
-          ? `Fichier joint et synchronisé pour « ${titleInput || replacingDoc.title} ».`
-          : `Pièce « ${titleInput || selectedFiles[0].name} » déposée, optimisée et synchronisée.`
+          ? `Fichier joint pour « ${titleInput || replacingDoc.title} ».`
+          : `Pièce « ${titleInput || selectedFiles[0].name} » déposée avec succès.`
       );
     } catch (err: any) {
-      setUploadError(
-        err?.message || "Une erreur s'est produite pendant l'optimisation ou le transfert. Veuillez réessayer."
-      );
+      setUploadError(err?.message || "Une erreur s'est produite pendant le transfert. Veuillez réessayer.");
     } finally {
       setIsUploading(false);
     }
@@ -461,17 +506,17 @@ function DocumentationInner() {
     if (!hasStoredBinary(doc)) {
       showNotice(
         'error',
-        "Ce document ancien ne contient pas encore de fichier joint. Utilisez « Joindre le fichier » pour y associer la pièce."
+        "Ce document ancien ne contient pas encore de fichier joint. Utilisez « Joindre » pour y associer la pièce."
       );
       return;
     }
 
     setDownloadingId(doc.id);
-    setDownloadPct(10);
+    setDownloadPct(15);
     try {
-      const blob = await fetchDocumentBlob(doc, (pct) => setDownloadPct(pct));
+      const blob = await resolveDocumentBlob(doc, (pct) => setDownloadPct(pct));
       if (!blob) {
-        showNotice('error', 'Fichier introuvable sur le serveur.');
+        showNotice('error', 'Fichier introuvable.');
         return;
       }
       const url = URL.createObjectURL(blob);
@@ -500,7 +545,7 @@ function DocumentationInner() {
         doc,
         loading: false,
         progress: 100,
-        error: "Cette fiche a été enregistrée avant l'activation du dépôt de fichiers réels. Cliquez sur « Joindre le fichier » pour y déposer la pièce.",
+        error: "Cette fiche ne contient pas encore de fichier joint. Cliquez sur « Joindre le fichier » pour y déposer la pièce.",
         objectUrl: null,
         textContent: null,
         excelSheets: null,
@@ -512,7 +557,7 @@ function DocumentationInner() {
     setPreview({
       doc,
       loading: true,
-      progress: 10,
+      progress: 15,
       error: null,
       objectUrl: null,
       textContent: null,
@@ -521,7 +566,7 @@ function DocumentationInner() {
     });
 
     try {
-      const blob = await fetchDocumentBlob(doc, (pct) => {
+      const blob = await resolveDocumentBlob(doc, (pct) => {
         setPreview((prev) => (prev && prev.doc.id === doc.id ? { ...prev, progress: pct } : prev));
       });
       if (!blob) {
@@ -539,7 +584,10 @@ function DocumentationInner() {
 
       if (doc.file_type === 'TEXT') {
         const rawText = await blob.text();
-        textContent = rawText.length > 200_000 ? `${rawText.slice(0, 200_000)}\n\n... [Aperçu tronqué — utilisez Télécharger pour le fichier complet]` : rawText;
+        textContent =
+          rawText.length > 200_000
+            ? `${rawText.slice(0, 200_000)}\n\n... [Aperçu tronqué — utilisez Télécharger pour le fichier complet]`
+            : rawText;
       } else if (doc.file_type === 'EXCEL') {
         try {
           const XLSX = await import('xlsx');
@@ -550,7 +598,9 @@ function DocumentationInner() {
             const jsonRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }) as any[][];
             return {
               name,
-              rows: jsonRows.slice(0, 150).map((r) => (Array.isArray(r) ? r.slice(0, 25).map((c) => String(c ?? '')) : [])),
+              rows: jsonRows
+                .slice(0, 150)
+                .map((r) => (Array.isArray(r) ? r.slice(0, 25).map((c) => String(c ?? '')) : [])),
             };
           });
         } catch {
@@ -596,711 +646,754 @@ function DocumentationInner() {
     }
   };
 
+  // Helper de rendu d'une ligne documentaire propre et aérée
+  const renderDocumentRow = (doc: UnifiedDocumentItem, showFolderSubtitle = false) => {
+    const typeMeta = FILE_TYPE_META[doc.file_type] || FILE_TYPE_META.AUTRE;
+    const accent = SOURCE_ACCENTS[doc.source_module];
+    const stored = hasStoredBinary(doc);
+    const isThisDownloading = downloadingId === doc.id;
+    const allowDelete = canDeleteDoc(doc);
+    const folderKey = `${doc.source_module}::${doc.source_folder}`;
+
+    return (
+      <div
+        key={doc.id}
+        className="px-5 py-3.5 hover:bg-slate-50/90 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+      >
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+          {/* Icône format épurée */}
+          <button
+            type="button"
+            onClick={() => handlePreview(doc)}
+            className={`w-10 h-10 rounded-xl border flex flex-col items-center justify-center shrink-0 transition group-hover:scale-105 cursor-pointer ${typeMeta.iconBg}`}
+            title={`Visualiser (${typeMeta.label})`}
+          >
+            {renderFileTypeIcon(doc.file_type, 'w-4 h-4')}
+            <span className="text-[8px] font-black tracking-wider mt-0.5 leading-none">{typeMeta.label}</span>
+          </button>
+
+          {/* Titre & métadonnées légères */}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4
+                onClick={() => handlePreview(doc)}
+                className="text-[13px] font-bold text-slate-900 group-hover:text-teal-800 transition cursor-pointer truncate max-w-full"
+                title={doc.title}
+              >
+                {doc.title}
+              </h4>
+              {doc.doc_badge && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 shrink-0">
+                  {doc.doc_badge}
+                </span>
+              )}
+              {!stored && !doc.is_auto_indexed && !isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => openAttachFileModal(doc)}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Paperclip className="w-2.5 h-2.5" />
+                  <span>Joindre fichier</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-1">
+              {showFolderSubtitle && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('FOLDERS');
+                      setSearchQuery('');
+                      setOpenFolderKey(folderKey);
+                    }}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded font-semibold text-[10.5px] hover:underline cursor-pointer ${accent.pill}`}
+                  >
+                    <Folder className="w-3 h-3" />
+                    <span className="truncate max-w-[200px]">{stripFolderPrefix(doc.source_folder)}</span>
+                  </button>
+                  <span className="text-slate-300">&bull;</span>
+                </>
+              )}
+              <span className="font-medium text-slate-600">{doc.uploaded_by}</span>
+              <span className="text-slate-300">&bull;</span>
+              <span>{doc.upload_date || '—'}</span>
+              <span className="text-slate-300">&bull;</span>
+              <span className="font-mono text-[10.5px]">{formatFileSize(doc.file_size_kb)}</span>
+              {showFolderSubtitle && (
+                <>
+                  <span className="text-slate-300">&bull;</span>
+                  <span className="font-semibold text-slate-600">Jalon {doc.milestone}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Actions propres et discrètes */}
+        <div className="flex items-center gap-2 pl-13 sm:pl-0 shrink-0">
+          <button
+            type="button"
+            onClick={() => handlePreview(doc)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 hover:border-teal-300 transition cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Visualiser</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isThisDownloading || !stored}
+            onClick={() => handleDownload(doc)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-800 hover:bg-teal-900 text-white shadow-2xs transition disabled:opacity-40 cursor-pointer"
+            title={stored ? 'Télécharger le document' : 'Aucun fichier joint'}
+          >
+            {isThisDownloading ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{downloadPct}%</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Télécharger</span>
+              </>
+            )}
+          </button>
+
+          {allowDelete && (
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(doc)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+              title="Supprimer définitivement"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const isSearching = searchQuery.trim().length > 0;
+
   return (
     <ModuleGuard moduleId="documentation">
-      <div className="space-y-5 font-sans">
+      <div className="space-y-6 font-sans pb-10">
         {/* Toast feedback */}
         {notice && (
           <div
-            className={`rounded-lg px-4 py-3 text-xs font-bold flex items-center justify-between border shadow-xs ${
+            className={`rounded-xl px-4 py-3 text-xs font-semibold flex items-center justify-between border shadow-xs ${
               notice.type === 'success'
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                : 'bg-rose-50 border-rose-300 text-rose-900'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
             }`}
           >
             <div className="flex items-center space-x-2">
               {notice.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               ) : (
-                <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               )}
               <span>{notice.text}</span>
             </div>
-            <button onClick={() => setNotice(null)} className="ml-3 opacity-70 hover:opacity-100">
+            <button onClick={() => setNotice(null)} className="ml-3 opacity-60 hover:opacity-100">
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* Top Banner */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
-                Documentation &amp; GED Centralisée
-              </span>
-              <span className="text-xs text-slate-500 font-medium">
-                Indexation automatique de tous les modules
-              </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                {allUnifiedDocs.length} pièce{allUnifiedDocs.length > 1 ? 's' : ''} &bull; {formatFileSize(totalArchiveKb)}
-              </span>
+        {/* EN-TÊTE EXECUTIVE PREMIUM */}
+        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-teal-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
+          <div className="absolute right-0 top-0 w-72 h-full bg-white/[0.03] -skew-x-12 pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-400/20 text-teal-200 border border-teal-400/30">
+                  GED &amp; Archives Centralisées
+                </span>
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Bibliothèque Documentaire
+              </h1>
+              <p className="text-xs sm:text-sm text-teal-100/75 max-w-xl leading-relaxed">
+                Tous vos documents, rapports d&apos;équipes de missions, procès-verbaux et pièces justificatives classés automatiquement par dossier.
+              </p>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-1.5 uppercase tracking-tight">
-              Documentation &amp; Archivage Sécurisé
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Tous les documents déposés sur la plateforme (Séances, Missions, Rapports, Planning Hebdo, Budget et GED directe) sont classés automatiquement par dossier, jalon et module — prêts à visualiser ou télécharger.
-            </p>
-          </div>
 
-          {!isReadOnly ? (
-            <button
-              type="button"
-              onClick={openNewUploadModal}
-              className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold shadow-xs transition flex items-center space-x-2 shrink-0 cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              <span>+ Déposer une Pièce Justificative</span>
-            </button>
-          ) : (
-            <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200 shrink-0">
-              {currentUser?.role === 'conseil_admin'
-                ? "👁️ Conseil d'Administration (Lecture seule)"
-                : '👁️ Mode Consultation Seule (PSI / ABMS)'}
-            </span>
-          )}
-        </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Indicateurs synthétiques épurés */}
+              <div className="flex items-center gap-4 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/15">
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">Dossiers</span>
+                  <span className="text-lg font-extrabold leading-tight">{groupedFolders.length}</span>
+                </div>
+                <div className="w-px h-7 bg-white/15" />
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">Documents</span>
+                  <span className="text-lg font-extrabold leading-tight">{allUnifiedDocs.length}</span>
+                </div>
+                <div className="w-px h-7 bg-white/15 hidden sm:block" />
+                <div className="hidden sm:block">
+                  <span className="block text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">Volume</span>
+                  <span className="text-sm font-bold leading-tight">{formatFileSize(totalArchiveKb)}</span>
+                </div>
+              </div>
 
-        {/* Module Origin Filter Pills + View Switcher */}
-        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedSource('ALL')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                selectedSource === 'ALL'
-                  ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Tous les modules ({allUnifiedDocs.length})
-            </button>
-            {(['GED', 'SEANCES', 'MISSIONS', 'RAPPORTS', 'PLANNING', 'BUDGET'] as DocumentSourceModule[]).map((mod) => {
-              const meta = DOCUMENT_SOURCE_META[mod];
-              const count = sourceCounts[mod] || 0;
-              const isActive = selectedSource === mod;
-              return (
+              {!isReadOnly ? (
                 <button
-                  key={mod}
                   type="button"
-                  onClick={() => setSelectedSource(isActive ? 'ALL' : mod)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                    isActive
-                      ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
-                      : `${meta.badge} hover:opacity-85`
-                  }`}
+                  onClick={openNewUploadModal}
+                  className="px-4 py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition inline-flex items-center gap-2 cursor-pointer active:scale-[0.99]"
                 >
-                  {meta.shortLabel} ({count})
+                  <Upload className="w-4 h-4" />
+                  <span>Déposer un document</span>
                 </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center space-x-1 p-1 bg-slate-100 rounded-lg border border-slate-200 self-start lg:self-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode('FOLDERS')}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center space-x-1.5 transition cursor-pointer ${
-                viewMode === 'FOLDERS'
-                  ? 'bg-white text-teal-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>Dossiers ({groupedFolders.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('GRID')}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center space-x-1.5 transition cursor-pointer ${
-                viewMode === 'GRID'
-                  ? 'bg-white text-teal-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Grille ({filteredDocs.length})</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Filter Bar */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-          <div className="relative flex-1 min-w-0 lg:max-w-sm">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Rechercher par titre, dossier, code activité, fichier, auteur..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-teal-700 bg-slate-50/50 focus:bg-white transition"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-            <select
-              value={selectedMilestone}
-              onChange={(e) => setSelectedMilestone(e.target.value)}
-              className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
-            >
-              <option value="ALL">Tous les jalons</option>
-              <option value="B09">B09 - Promptitude eSIGL</option>
-              <option value="B13">B13 - Quantification &amp; Appro</option>
-              <option value="TRANSVERSAL">Transversal</option>
-            </select>
-
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
-            >
-              <option value="ALL">Toutes catégories</option>
-              {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedFileType}
-              onChange={(e) => setSelectedFileType(e.target.value)}
-              className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
-            >
-              <option value="ALL">Tous les formats</option>
-              {Object.entries(FILE_TYPE_META).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedDept}
-              onChange={(e) => setSelectedDept(e.target.value)}
-              className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 font-medium outline-none focus:border-teal-700"
-            >
-              <option value="ALL">Tous départements</option>
-              {DEPARTMENTS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Documents Content: FOLDERS or GRID */}
-        {filteredDocs.length === 0 ? (
-          <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-              <FileText className="w-6 h-6" />
+              ) : (
+                <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
+                  {currentUser?.role === 'conseil_admin'
+                    ? "👁️ Conseil d'Administration"
+                    : '👁️ Consultation Seule'}
+                </span>
+              )}
             </div>
-            <p className="text-slate-600 font-semibold text-sm">
-              Aucun document trouvé pour ces critères.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {(selectedSource !== 'ALL' || selectedMilestone !== 'ALL' || selectedCategory !== 'ALL' || selectedFileType !== 'ALL' || selectedDept !== 'ALL' || searchQuery.trim() !== '') && (
+          </div>
+        </div>
+
+        {/* EXPLORATEUR 2 COLONNES AÉRÉ */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* COLONNE GAUCHE : NAVIGATION PAR ESPACES & JALONS */}
+          <aside className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-5 lg:sticky lg:top-4">
+            {/* Espaces (Modules) */}
+            <div>
+              <h2 className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2 mb-2">
+                Espaces documentaires
+              </h2>
+              <nav className="space-y-1">
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedSource('ALL');
-                    setSelectedMilestone('ALL');
-                    setSelectedCategory('ALL');
-                    setSelectedFileType('ALL');
-                    setSelectedDept('ALL');
-                    setSearchQuery('');
+                    setOpenFolderKey(null);
                   }}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold transition"
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    selectedSource === 'ALL'
+                      ? 'bg-teal-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100/80'
+                  }`}
                 >
-                  Réinitialiser les filtres
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Layers className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    <span className="truncate">Tous les modules</span>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      selectedSource === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {allUnifiedDocs.length}
+                  </span>
                 </button>
-              )}
-              {!isReadOnly && (
+
+                {ORDERED_MODULES.map((mod) => {
+                  const meta = DOCUMENT_SOURCE_META[mod];
+                  const accent = SOURCE_ACCENTS[mod];
+                  const count = sourceCounts[mod] || 0;
+                  const active = selectedSource === mod;
+                  return (
+                    <button
+                      key={mod}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSource(active ? 'ALL' : mod);
+                        setOpenFolderKey(null);
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? 'bg-teal-50 text-teal-900 border border-teal-200/90'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${accent.dot}`} />
+                        <span className="truncate">{meta.label}</span>
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          active ? 'bg-teal-100 text-teal-900' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="h-px bg-slate-100" />
+
+            {/* Filtre Jalon épuré */}
+            <div>
+              <h2 className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2 mb-2">
+                Jalon contractuel
+              </h2>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'ALL', label: 'Tous' },
+                  { id: 'B09', label: 'B09' },
+                  { id: 'B13', label: 'B13' },
+                  { id: 'TRANSVERSAL', label: 'Transversal' },
+                ].map((ms) => (
+                  <button
+                    key={ms.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMilestone(ms.id);
+                      setOpenFolderKey(null);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      selectedMilestone === ms.id
+                        ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
+                    }`}
+                  >
+                    {ms.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="h-px bg-slate-100" />
+
+            {/* Filtres secondaires discrets */}
+            <div className="space-y-2.5">
+              <h2 className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">
+                Affiner
+              </h2>
+              <select
+                value={selectedFileType}
+                onChange={(e) => setSelectedFileType(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/70 font-medium text-slate-700 outline-none focus:border-teal-700 focus:bg-white transition"
+              >
+                <option value="ALL">Tous les formats</option>
+                {Object.entries(FILE_TYPE_META).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    Format : {v.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={selectedDept}
+                onChange={(e) => setSelectedDept(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50/70 font-medium text-slate-700 outline-none focus:border-teal-700 focus:bg-white transition"
+              >
+                <option value="ALL">Tous les départements</option>
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+
+              {hasActiveFilters && (
                 <button
                   type="button"
-                  onClick={openNewUploadModal}
-                  className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold transition inline-flex items-center space-x-1.5"
+                  onClick={resetAllFilters}
+                  className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-teal-900 bg-slate-100 hover:bg-teal-50 transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Déposer une pièce</span>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Réinitialiser les filtres</span>
                 </button>
               )}
             </div>
-          </div>
-        ) : viewMode === 'FOLDERS' ? (
-          /* VUE DOSSIERS CLASSÉS SYSTÉMATIQUEMENT */
-          <div className="space-y-3.5">
-            {groupedFolders.map((folder) => {
-              const sourceMeta = DOCUMENT_SOURCE_META[folder.source_module];
-              const isCollapsed = Boolean(collapsedFolders[folder.folderKey]);
-              return (
-                <div
-                  key={folder.folderKey}
-                  className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
-                >
-                  {/* Entête du dossier */}
-                  <div
-                    onClick={() => toggleFolder(folder.folderKey)}
-                    className="px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition"
+          </aside>
+
+          {/* COLONNE DROITE : ZONE PRINCIPALE EXPLORATEUR */}
+          <main className="lg:col-span-9 space-y-4 min-w-0">
+            {/* Barre de recherche + sélecteur Dossiers / Liste */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Rechercher un dossier, un rapport d'équipe, un document, un auteur..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (e.target.value.trim()) setOpenFolderKey(null);
+                  }}
+                  className="w-full pl-10 pr-9 py-2.5 text-xs sm:text-[13px] bg-white border border-slate-200/90 rounded-xl shadow-2xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/10 transition placeholder:text-slate-400"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                   >
-                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                      <span className="text-slate-500 mt-0.5 sm:mt-0 shrink-0">
-                        {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                      </span>
-                      <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center shrink-0">
-                        <FolderOpen className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`px-2 py-0.5 rounded text-[9.5px] font-extrabold uppercase border ${sourceMeta.badge}`}>
-                            {sourceMeta.shortLabel}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-slate-200/80 text-slate-800 uppercase">
-                            Jalon {folder.milestone}
-                          </span>
-                          {folder.work_plan_code && (
-                            <span className="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                              {folder.work_plan_code}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate mt-0.5" title={folder.folderName}>
-                          {folder.folderName}
-                        </h3>
-                      </div>
-                    </div>
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
 
-                    <div className="flex items-center gap-2.5 pl-10 sm:pl-0 shrink-0">
-                      <span className="text-[11px] font-mono text-slate-600 font-semibold">
-                        {folder.docs.length} fichier{folder.docs.length > 1 ? 's' : ''} &bull; {formatFileSize(folder.totalSizeKb)}
-                      </span>
-                      {folder.source_module !== 'GED' && (
-                        <Link
-                          href={folder.source_href}
-                          onClick={(e) => e.stopPropagation()}
-                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold inline-flex items-center space-x-1 transition"
-                          title={`Ouvrir dans ${folder.source_label}`}
-                        >
-                          <span>Module</span>
-                          <ArrowUpRight className="w-3 h-3" />
-                        </Link>
-                      )}
-                    </div>
-                  </div>
+              <div className="flex items-center p-1 bg-white rounded-xl border border-slate-200/90 shadow-2xs shrink-0 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('FOLDERS');
+                    setOpenFolderKey(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    viewMode === 'FOLDERS' && !isSearching
+                      ? 'bg-teal-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Dossiers</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('LIST');
+                    setOpenFolderKey(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    viewMode === 'LIST' || isSearching
+                      ? 'bg-teal-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>Tous les fichiers</span>
+                </button>
+              </div>
+            </div>
 
-                  {/* Contenu du dossier */}
-                  {!isCollapsed && (
-                    <div className="divide-y divide-slate-100">
-                      {folder.docs.map((doc) => {
-                        const typeMeta = FILE_TYPE_META[doc.file_type] || FILE_TYPE_META.AUTRE;
-                        const stored = hasStoredBinary(doc);
-                        const savedPct =
-                          doc.original_size_kb && doc.original_size_kb > doc.file_size_kb
-                            ? Math.round((1 - doc.file_size_kb / doc.original_size_kb) * 100)
-                            : 0;
-                        const isThisDownloading = downloadingId === doc.id;
-                        const allowDelete = canDeleteDoc(doc);
-
-                        return (
-                          <div
-                            key={doc.id}
-                            className="px-4 py-3 hover:bg-teal-50/30 transition flex flex-col md:flex-row md:items-center justify-between gap-3"
-                          >
-                            <div className="flex items-start gap-3 min-w-0 flex-1">
-                              <span
-                                className={`mt-0.5 inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono border shrink-0 ${typeMeta.badge}`}
-                              >
-                                {renderFileTypeIcon(doc.file_type, 'w-3 h-3')}
-                                <span>{typeMeta.label}</span>
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <h4
-                                  onClick={() => handlePreview(doc)}
-                                  className="text-xs font-bold text-slate-900 hover:text-teal-800 cursor-pointer truncate"
-                                  title={doc.title}
-                                >
-                                  {doc.title}
-                                </h4>
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-500 mt-0.5">
-                                  <span className="font-mono truncate max-w-[240px]" title={doc.file_name}>
-                                    {doc.file_name}
-                                  </span>
-                                  <span>&bull;</span>
-                                  <span className="font-semibold text-slate-700">{formatFileSize(doc.file_size_kb)}</span>
-                                  {savedPct >= 5 && (
-                                    <span className="text-emerald-700 font-bold">(-{savedPct}%)</span>
-                                  )}
-                                  <span>&bull;</span>
-                                  <span>{CATEGORY_LABELS[doc.category] || doc.category}</span>
-                                  <span>&bull;</span>
-                                  <span>{doc.uploaded_by}</span>
-                                  <span>&bull;</span>
-                                  <span className="font-mono">{doc.upload_date}</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0 pl-10 md:pl-0">
-                              <button
-                                type="button"
-                                onClick={() => handlePreview(doc)}
-                                className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Visualiser</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isThisDownloading || !stored}
-                                onClick={() => handleDownload(doc)}
-                                className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-lg text-[11px] font-bold transition disabled:opacity-45 cursor-pointer"
-                              >
-                                {isThisDownloading ? (
-                                  <>
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700" />
-                                    <span>{downloadPct}%</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Download className="w-3.5 h-3.5" />
-                                    <span>Télécharger</span>
-                                  </>
-                                )}
-                              </button>
-                              {allowDelete && (
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteTarget(doc)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
-                                  title="Supprimer définitivement cette pièce"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+            {/* ÉTAT VIDE */}
+            {filteredDocs.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-14 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                  <FolderOpen className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-slate-700">Aucun document trouvé</p>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  Modifiez vos critères de filtre ou déposez un nouveau document dans la bibliothèque.
+                </p>
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                    >
+                      Réinitialiser les filtres
+                    </button>
+                  )}
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={openNewUploadModal}
+                      className="px-4 py-2 rounded-xl bg-teal-800 hover:bg-teal-900 text-white text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Déposer un document</span>
+                    </button>
                   )}
                 </div>
-              );
-            })}
-          </div>
-        ) : (
-          /* VUE GRILLE COMPLÈTE */
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filteredDocs.map((doc) => {
-              const typeMeta = FILE_TYPE_META[doc.file_type] || FILE_TYPE_META.AUTRE;
-              const sourceMeta = DOCUMENT_SOURCE_META[doc.source_module];
-              const stored = hasStoredBinary(doc);
-              const savedPct =
-                doc.original_size_kb && doc.original_size_kb > doc.file_size_kb
-                  ? Math.round((1 - doc.file_size_kb / doc.original_size_kb) * 100)
-                  : 0;
-              const isThisDownloading = downloadingId === doc.id;
-              const allowDelete = canDeleteDoc(doc);
-
-              return (
-                <div
-                  key={doc.id}
-                  className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between hover:border-teal-400/70 hover:shadow-sm transition group"
-                >
-                  <div>
-                    {/* Top Badges */}
-                    <div className="flex items-start justify-between gap-2 mb-2.5">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span
-                          className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono border ${typeMeta.badge}`}
-                        >
-                          {renderFileTypeIcon(doc.file_type, 'w-3 h-3')}
-                          <span>{typeMeta.label}</span>
-                        </span>
-                        <span className={`px-2 py-0.5 rounded text-[9.5px] font-extrabold uppercase border ${sourceMeta.badge}`}>
-                          {sourceMeta.shortLabel}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        {savedPct >= 5 && (
-                          <span
-                            className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            title={`Optimisé de ${formatFileSize(doc.original_size_kb || 0)} à ${formatFileSize(doc.file_size_kb)}`}
-                          >
-                            <Sparkles className="w-2.5 h-2.5" />
-                            <span>-{savedPct}%</span>
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded text-[9.5px] font-bold bg-slate-100 text-slate-700 uppercase">
-                          {CATEGORY_LABELS[doc.category] || doc.category.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Title & File Meta */}
-                    <h3
-                      className="font-bold text-slate-900 text-xs sm:text-[13px] leading-snug line-clamp-2 cursor-pointer group-hover:text-teal-900 transition"
-                      onClick={() => handlePreview(doc)}
-                      title={doc.title}
+              </div>
+            ) : activeFolder && viewMode === 'FOLDERS' && !isSearching ? (
+              /* VUE INTÉRIEURE D'UN DOSSIER OUVERT (ÉPURÉE & RESPIRANTE) */
+              <div className="space-y-4">
+                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFolderKey(null)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 hover:text-teal-950 transition cursor-pointer"
                     >
-                      {doc.title}
-                    </h3>
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Retour aux dossiers</span>
+                    </button>
 
-                    <p className="text-[11px] text-slate-500 mt-1 font-mono truncate" title={doc.file_name}>
-                      {doc.file_name}
-                    </p>
-
-                    <p className="text-[10.5px] text-teal-800 font-semibold mt-1 truncate" title={doc.source_folder}>
-                      📁 {doc.source_folder}
-                    </p>
-
-                    {doc.description && (
-                      <p className="text-[11px] text-slate-500 mt-1.5 line-clamp-2 leading-relaxed">
-                        {doc.description}
-                      </p>
-                    )}
-
-                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500 font-mono">
-                      <span className="font-semibold text-slate-700">
-                        {formatFileSize(doc.file_size_kb)}
-                      </span>
-                      <span>&bull;</span>
-                      <span>Jalon : {doc.milestone}</span>
-                      {doc.work_plan_code && (
-                        <>
-                          <span>&bull;</span>
-                          <span className="font-bold text-teal-800">{doc.work_plan_code}</span>
-                        </>
-                      )}
-                      {doc.department && (
-                        <>
-                          <span>&bull;</span>
-                          <span>{doc.department}</span>
-                        </>
-                      )}
-                    </div>
-
-                    {!stored && !doc.is_auto_indexed && (
-                      <div className="mt-2 px-2 py-1 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-900 flex items-center justify-between gap-2">
-                        <span>Fiche sans fichier joint</span>
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            onClick={() => openAttachFileModal(doc)}
-                            className="font-bold text-amber-950 underline hover:text-teal-800 inline-flex items-center space-x-1 cursor-pointer"
-                          >
-                            <Paperclip className="w-3 h-3" />
-                            <span>Joindre</span>
-                          </button>
-                        )}
-                      </div>
+                    {activeFolder.source_module !== 'GED' && (
+                      <Link
+                        href={activeFolder.source_href}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 hover:border-teal-300 text-xs font-semibold transition"
+                      >
+                        <span>Ouvrir dans {activeFolder.source_label}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </Link>
                     )}
                   </div>
 
-                  {/* Footer: Author + Actions */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-800 font-semibold truncate pr-2">{doc.uploaded_by}</span>
-                      <span className="text-[10px] text-slate-400 font-mono shrink-0">{doc.upload_date}</span>
+                  <div className="flex items-start gap-3.5 pt-1">
+                    <div
+                      className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
+                        SOURCE_ACCENTS[activeFolder.source_module].folderBg
+                      }`}
+                    >
+                      <FolderOpen className="w-5 h-5" />
                     </div>
-
-                    <div className="flex items-center justify-between gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handlePreview(doc)}
-                        className="flex-1 inline-flex items-center justify-center space-x-1 px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
-                        title="Visualiser le document"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Visualiser</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isThisDownloading || !stored}
-                        onClick={() => handleDownload(doc)}
-                        className="flex-1 inline-flex items-center justify-center space-x-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-lg text-[11px] font-bold transition disabled:opacity-45 cursor-pointer"
-                        title={stored ? 'Télécharger le fichier original' : 'Aucun fichier joint à télécharger'}
-                      >
-                        {isThisDownloading ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700" />
-                            <span>{downloadPct}%</span>
-                          </>
-                        ) : (
-                          <>
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Télécharger</span>
-                          </>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            SOURCE_ACCENTS[activeFolder.source_module].pill
+                          }`}
+                        >
+                          {activeFolder.source_label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                          Jalon {activeFolder.milestone}
+                        </span>
+                        {activeFolder.work_plan_code && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-50 text-teal-800">
+                            {activeFolder.work_plan_code}
+                          </span>
                         )}
-                      </button>
-
-                      {doc.is_auto_indexed ? (
-                        <Link
-                          href={doc.source_href}
-                          className="p-1.5 rounded-lg text-teal-700 hover:bg-teal-50 border border-teal-200 transition shrink-0"
-                          title={`Ouvrir dans ${doc.source_label}`}
-                        >
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </Link>
-                      ) : allowDelete ? (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(doc)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer shrink-0"
-                          title="Supprimer définitivement cette pièce"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ) : null}
+                      </div>
+                      <h2 className="text-base font-extrabold text-slate-900 leading-snug">
+                        {activeFolder.cleanTitle}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {activeFolder.docs.length} document{activeFolder.docs.length > 1 ? 's' : ''} &bull;{' '}
+                        {formatFileSize(activeFolder.totalSizeKb)}
+                        {activeFolder.latestDate ? ` • Mis à jour le ${activeFolder.latestDate}` : ''}
+                      </p>
                     </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
+
+                {/* Liste aérée des documents du dossier */}
+                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs divide-y divide-slate-100 overflow-hidden">
+                  {activeFolder.docs.map((doc) => renderDocumentRow(doc, false))}
+                </div>
+              </div>
+            ) : viewMode === 'FOLDERS' && !isSearching ? (
+              /* GRILLE DE CARTES DOSSIERS PREMIUM (CALME, LISIBLE, ZÉRO SURCHARGE) */
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {groupedFolders.map((folder) => {
+                  const accent = SOURCE_ACCENTS[folder.source_module];
+                  const teamReportsCount = folder.docs.filter((d) => Boolean(d.generated_pdf)).length;
+
+                  return (
+                    <div
+                      key={folder.folderKey}
+                      onClick={() => setOpenFolderKey(folder.folderKey)}
+                      className="bg-white rounded-2xl border border-slate-200/90 p-5 hover:border-teal-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between group"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 transition group-hover:scale-105 ${accent.folderBg}`}>
+                            <Folder className="w-5 h-5" />
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${accent.pill}`}>
+                              {DOCUMENT_SOURCE_META[folder.source_module].shortLabel}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                              {folder.milestone}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3
+                            className="text-sm font-bold text-slate-900 group-hover:text-teal-900 leading-snug line-clamp-2 transition"
+                            title={folder.cleanTitle}
+                          >
+                            {folder.cleanTitle}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                            {folder.work_plan_code && (
+                              <span className="text-[10.5px] font-mono font-semibold text-teal-800 bg-teal-50 px-1.5 py-0.2 rounded">
+                                {folder.work_plan_code}
+                              </span>
+                            )}
+                            {teamReportsCount > 0 && (
+                              <span className="text-[10.5px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.2 rounded-full">
+                                {teamReportsCount} rapport{teamReportsCount > 1 ? 's' : ''} d&apos;équipe
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-3.5 mt-4 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <span className="text-slate-500 font-medium">
+                          <strong className="text-slate-800">{folder.docs.length}</strong> pièce{folder.docs.length > 1 ? 's' : ''}
+                          {folder.latestDate ? ` • ${folder.latestDate}` : ''}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 font-bold text-teal-800 group-hover:translate-x-0.5 transition-transform">
+                          <span>Ouvrir</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* VUE LISTE COMPLÈTE / RÉSULTATS DE RECHERCHE */
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+                <div className="px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-700">
+                    {filteredDocs.length} document{filteredDocs.length > 1 ? 's' : ''}
+                    {isSearching ? ` pour « ${searchQuery} »` : ''}
+                  </span>
+                  <span className="text-[11px] text-slate-400">Triés par date décroissante</span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {filteredDocs.map((doc) => renderDocumentRow(doc, true))}
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
 
         {/* ============================================================ */}
         {/* UPLOAD / ATTACH FILE MODAL (ANY FORMAT & SIZE, OPTIMIZED)    */}
         {/* ============================================================ */}
         {modalOpen && (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
-            <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-teal-900 text-white shrink-0">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-slate-900 to-teal-900 text-white shrink-0">
                 <div>
-                  <h3 className="font-bold text-xs uppercase tracking-wider">
-                    {replacingDoc ? 'Joindre un fichier à la fiche' : 'Déposer une ou plusieurs Pièces'}
+                  <h3 className="font-bold text-sm tracking-tight">
+                    {replacingDoc ? 'Joindre un fichier à la fiche' : 'Déposer des documents'}
                   </h3>
                   <p className="text-[11px] text-teal-200 mt-0.5">
-                    Tous formats et toutes tailles acceptés &bull; Optimisation &amp; compression automatiques
+                    Tous formats et toutes tailles acceptés &bull; Optimisation automatique
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={isUploading}
                   onClick={() => setModalOpen(false)}
-                  className="text-teal-200 hover:text-white p-1 rounded disabled:opacity-40"
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleUploadSubmit} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
-                {/* Drag & Drop File Zone */}
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDragging(true);
-                  }}
-                  onDragLeave={() => setIsDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDragging(false);
-                    handleFilesPicked(e.dataTransfer.files);
-                  }}
-                  onClick={() => !isUploading && fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-5 text-center transition cursor-pointer ${
-                    isDragging
-                      ? 'border-teal-600 bg-teal-50/70'
-                      : selectedFiles.length > 0
-                      ? 'border-emerald-400 bg-emerald-50/40'
-                      : 'border-slate-300 hover:border-teal-600 bg-slate-50/70'
-                  }`}
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple={!replacingDoc}
-                    onChange={(e) => handleFilesPicked(e.target.files)}
-                    className="hidden"
-                  />
-
-                  <div className="w-10 h-10 rounded-full bg-teal-100 text-teal-800 flex items-center justify-center mx-auto mb-2">
-                    <Upload className="w-5 h-5" />
+              <form onSubmit={handleUploadSubmit} className="p-5 space-y-4 text-xs overflow-y-auto">
+                {/* Drag & Drop Picker */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">
+                    Fichier(s) à archiver <span className="text-rose-600">*</span>
+                  </label>
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      handleFilesPicked(e.dataTransfer.files);
+                    }}
+                    onClick={() => !isUploading && fileInputRef.current?.click()}
+                    className={`border-2 border-dashed rounded-xl p-5 text-center transition cursor-pointer ${
+                      isDragging
+                        ? 'border-teal-600 bg-teal-50'
+                        : selectedFiles.length > 0
+                        ? 'border-emerald-400 bg-emerald-50/40'
+                        : 'border-slate-300 bg-slate-50/70 hover:border-teal-500 hover:bg-teal-50/30'
+                    }`}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple={!replacingDoc}
+                      onChange={(e) => handleFilesPicked(e.target.files)}
+                      className="hidden"
+                    />
+                    <div className="w-10 h-10 rounded-full bg-teal-100 text-teal-800 flex items-center justify-center mx-auto mb-2">
+                      <Upload className="w-5 h-5" />
+                    </div>
+                    <p className="font-bold text-slate-800">
+                      Cliquez pour parcourir ou glissez-déposez vos fichiers ici
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      PDF, Word, Excel, PowerPoint, Images, Vidéos, Audio, ZIP, QAT...
+                    </p>
                   </div>
 
-                  {selectedFiles.length === 0 ? (
-                    <>
-                      <p className="font-bold text-slate-800">
-                        Cliquez pour choisir {replacingDoc ? 'le fichier' : 'un ou plusieurs fichiers'} ou glissez-déposez ici
-                      </p>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        PDF, Word, Excel, PowerPoint, Images, Vidéos, Audio, QAT, ZIP, CSV... — sans limite de format
-                      </p>
-                    </>
-                  ) : (
-                    <div className="space-y-1.5 text-left">
-                      <p className="text-[11px] font-bold text-emerald-800 text-center mb-2">
-                        {selectedFiles.length} fichier{selectedFiles.length > 1 ? 's' : ''} prêt{selectedFiles.length > 1 ? 's' : ''} à optimiser et archiver
-                      </p>
-                      <div className="max-h-28 overflow-y-auto space-y-1">
-                        {selectedFiles.map((f, idx) => {
-                          const fType = detectDocumentFileType(f.name, f.type);
-                          return (
-                            <div
-                              key={`${f.name}-${idx}`}
-                              className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-emerald-200 text-[11px]"
-                            >
-                              <div className="flex items-center space-x-2 min-w-0">
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold font-mono border ${FILE_TYPE_META[fType].badge}`}>
-                                  {FILE_TYPE_META[fType].label}
-                                </span>
-                                <span className="truncate font-semibold text-slate-800">{f.name}</span>
-                              </div>
-                              <span className="font-mono text-[10px] text-slate-500 shrink-0 ml-2">
-                                {formatFileSize(Math.max(1, Math.round(f.size / 1024)))}
+                  {selectedFiles.length > 0 && (
+                    <div className="mt-2.5 space-y-1.5 max-h-36 overflow-y-auto">
+                      {selectedFiles.map((f, i) => {
+                        const detected = detectDocumentFileType(f.name, f.type);
+                        return (
+                          <div
+                            key={`${f.name}-${i}`}
+                            className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 border border-slate-200"
+                          >
+                            <div className="flex items-center space-x-2 min-w-0">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold font-mono border shrink-0 ${FILE_TYPE_META[detected].badge}`}
+                              >
+                                {FILE_TYPE_META[detected].label}
+                              </span>
+                              <span className="font-semibold text-slate-800 truncate">{f.name}</span>
+                              <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                ({formatFileSize(Math.max(1, Math.round(f.size / 1024)))})
                               </span>
                             </div>
-                          );
-                        })}
-                      </div>
-                      <p className="text-[10px] text-slate-500 text-center pt-1">
-                        Cliquez à nouveau pour changer la sélection
-                      </p>
+                            {!isUploading && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                                className="text-slate-400 hover:text-rose-600 ml-2 shrink-0 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
-                {/* Title (editable for single file) */}
                 {selectedFiles.length <= 1 && (
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Titre descriptif du document *
-                    </label>
+                    <label className="block font-semibold text-slate-700 mb-1">Titre du document</label>
                     <input
                       type="text"
-                      required
                       value={titleInput}
                       onChange={(e) => setTitleInput(e.target.value)}
-                      placeholder="Ex: Rapport consolidé de supervision Atacora"
-                      className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700"
+                      placeholder="Ex : Rapport de supervision eSIGL — Atacora"
+                      className="w-full border border-slate-300 rounded-xl p-2.5 outline-none focus:border-teal-700"
                     />
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Jalon</label>
                     <select
                       value={milestoneInput}
                       onChange={(e) => setMilestoneInput(e.target.value as MilestoneType)}
-                      className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 bg-white"
+                      className="w-full border border-slate-300 rounded-xl p-2.5 outline-none focus:border-teal-700 bg-white"
                     >
                       <option value="B09">B09 - eSIGL</option>
                       <option value="B13">B13 - Quantification</option>
                       <option value="TRANSVERSAL">Transversal</option>
                     </select>
                   </div>
-
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Département</label>
                     <select
                       value={departmentInput}
                       onChange={(e) => setDepartmentInput(e.target.value)}
-                      className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 bg-white"
+                      className="w-full border border-slate-300 rounded-xl p-2.5 outline-none focus:border-teal-700 bg-white"
                     >
                       {DEPARTMENTS.map((d) => (
                         <option key={d} value={d}>
@@ -1312,11 +1405,11 @@ function DocumentationInner() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Catégorie documentaire</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Catégorie</label>
                   <select
                     value={categoryInput}
                     onChange={(e) => setCategoryInput(e.target.value as DocumentItem['category'])}
-                    className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 bg-white"
+                    className="w-full border border-slate-300 rounded-xl p-2.5 outline-none focus:border-teal-700 bg-white"
                   >
                     {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
                       <option key={k} value={k}>
@@ -1328,20 +1421,19 @@ function DocumentationInner() {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Notes / Observations <span className="text-slate-400 font-normal">(optionnel)</span>
+                    Notes <span className="text-slate-400 font-normal">(optionnel)</span>
                   </label>
                   <textarea
                     rows={2}
                     value={descriptionInput}
                     onChange={(e) => setDescriptionInput(e.target.value)}
                     placeholder="Contexte, période couverte, version..."
-                    className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 resize-none"
+                    className="w-full border border-slate-300 rounded-xl p-2.5 outline-none focus:border-teal-700 resize-none"
                   />
                 </div>
 
-                {/* Progress Bar during upload */}
                 {isUploading && (
-                  <div className="p-3 rounded-lg bg-teal-50 border border-teal-200 space-y-1.5">
+                  <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] font-bold text-teal-900">
                       <span className="flex items-center space-x-1.5">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1359,7 +1451,7 @@ function DocumentationInner() {
                 )}
 
                 {uploadError && (
-                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start space-x-2">
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start space-x-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                     <span>{uploadError}</span>
                   </div>
@@ -1370,29 +1462,27 @@ function DocumentationInner() {
                     type="button"
                     disabled={isUploading}
                     onClick={() => setModalOpen(false)}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold disabled:opacity-50"
+                    className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
                     disabled={isUploading || selectedFiles.length === 0}
-                    className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg font-bold shadow-xs transition disabled:opacity-50 flex items-center space-x-1.5 cursor-pointer"
+                    className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-xl font-bold shadow-xs inline-flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
                   >
                     {isUploading ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Archivage en cours...</span>
+                        <span>Transfert ({uploadProgress}%)...</span>
                       </>
                     ) : (
                       <>
                         <Upload className="w-3.5 h-3.5" />
                         <span>
-                          {replacingDoc
-                            ? 'Enregistrer le fichier'
-                            : selectedFiles.length > 1
-                            ? `Déposer ${selectedFiles.length} pièces`
-                            : 'Déposer et Optimiser'}
+                          {selectedFiles.length > 1
+                            ? `Déposer ${selectedFiles.length} fichiers`
+                            : 'Déposer et Archiver'}
                         </span>
                       </>
                     )}
@@ -1408,10 +1498,9 @@ function DocumentationInner() {
         {/* ============================================================ */}
         {preview && (
           <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-center justify-center p-2 sm:p-4">
-            <div className="bg-white rounded-xl shadow-2xl border border-slate-300 w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden">
-              {/* Viewer Header */}
-              <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
-                <div className="min-w-0 flex items-center space-x-2.5">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden">
+              <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0 flex items-center space-x-3">
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono border shrink-0 ${
                       (FILE_TYPE_META[preview.doc.file_type] || FILE_TYPE_META.AUTRE).badge
@@ -1421,8 +1510,8 @@ function DocumentationInner() {
                   </span>
                   <div className="min-w-0">
                     <h3 className="text-xs sm:text-sm font-bold truncate">{preview.doc.title}</h3>
-                    <p className="text-[10px] text-slate-400 font-mono truncate">
-                      {preview.doc.source_label} &bull; Jalon {preview.doc.milestone} &bull; {preview.doc.file_name} &bull; {formatFileSize(preview.doc.file_size_kb)} &bull; {preview.doc.uploaded_by} ({preview.doc.upload_date})
+                    <p className="text-[10.5px] text-slate-400 truncate">
+                      {preview.doc.source_label} &bull; Jalon {preview.doc.milestone} &bull; {preview.doc.uploaded_by} ({preview.doc.upload_date})
                     </p>
                   </div>
                 </div>
@@ -1481,13 +1570,12 @@ function DocumentationInner() {
                 </div>
               </div>
 
-              {/* Viewer Body */}
               <div className="flex-1 bg-slate-100 overflow-auto flex flex-col">
                 {preview.loading ? (
                   <div className="flex-1 flex flex-col items-center justify-center p-8 space-y-3">
                     <Loader2 className="w-8 h-8 text-teal-700 animate-spin" />
                     <p className="text-xs font-bold text-slate-700">
-                      Chargement et décompression du document ({preview.progress}%)...
+                      Préparation du document ({preview.progress}%)...
                     </p>
                     <div className="w-56 h-2 bg-slate-200 rounded-full overflow-hidden">
                       <div
@@ -1502,7 +1590,7 @@ function DocumentationInner() {
                       <AlertCircle className="w-7 h-7" />
                     </div>
                     <p className="text-xs text-slate-700 leading-relaxed font-medium">{preview.error}</p>
-                    {!hasStoredBinary(preview.doc) && !isReadOnly && (
+                    {!hasStoredBinary(preview.doc) && !preview.doc.is_auto_indexed && !isReadOnly && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1525,6 +1613,7 @@ function DocumentationInner() {
                   />
                 ) : preview.doc.file_type === 'IMAGE' && preview.objectUrl ? (
                   <div className="flex-1 flex items-center justify-center p-4 bg-slate-900/95">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={preview.objectUrl}
                       alt={preview.doc.title}
@@ -1582,7 +1671,6 @@ function DocumentationInner() {
                     </div>
                   </div>
                 ) : (
-                  /* Fallback rich card for Word, PowerPoint, Archives, QAT, etc. */
                   <div className="flex-1 flex flex-col items-center justify-center p-8 text-center max-w-md mx-auto space-y-4">
                     <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 shadow-sm text-teal-800 flex items-center justify-center">
                       {renderFileTypeIcon(preview.doc.file_type, 'w-8 h-8')}
@@ -1591,19 +1679,17 @@ function DocumentationInner() {
                       <h4 className="text-sm font-bold text-slate-900">{preview.doc.title}</h4>
                       <p className="text-xs font-mono text-slate-500 mt-1 break-all">{preview.doc.file_name}</p>
                       <p className="text-[11px] text-slate-500 mt-2">
-                        Aperçu direct non pris en charge par le navigateur pour ce format ({preview.doc.file_type}). Cliquez ci-dessous pour ouvrir ou télécharger le fichier original complet.
+                        Aperçu direct non pris en charge par le navigateur pour ce format ({preview.doc.file_type}). Cliquez ci-dessous pour télécharger le fichier original complet.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(preview.doc)}
-                        className="px-5 py-2.5 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold shadow-sm inline-flex items-center space-x-2 cursor-pointer"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>Télécharger le fichier ({formatFileSize(preview.doc.original_size_kb || preview.doc.file_size_kb)})</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(preview.doc)}
+                      className="px-5 py-2.5 bg-teal-800 hover:bg-teal-900 text-white rounded-xl text-xs font-bold shadow-sm inline-flex items-center space-x-2 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Télécharger ({formatFileSize(preview.doc.original_size_kb || preview.doc.file_size_kb)})</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1616,7 +1702,7 @@ function DocumentationInner() {
         {/* ============================================================ */}
         {deleteTarget && (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[60] flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4">
               <div className="flex items-start space-x-3">
                 <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />
@@ -1625,7 +1711,7 @@ function DocumentationInner() {
                   <h3 className="text-sm font-bold text-slate-900">Supprimer cette pièce ?</h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Voulez-vous supprimer définitivement <strong>{deleteTarget.title}</strong>{' '}
-                    (<span className="font-mono">{deleteTarget.file_name}</span>) ? Cette action supprimera également les données archivées sur le serveur.
+                    (<span className="font-mono">{deleteTarget.file_name}</span>) ?
                   </p>
                 </div>
               </div>
@@ -1634,7 +1720,7 @@ function DocumentationInner() {
                   type="button"
                   disabled={isDeleting}
                   onClick={() => setDeleteTarget(null)}
-                  className="px-4 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="px-4 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Annuler
                 </button>
@@ -1642,7 +1728,7 @@ function DocumentationInner() {
                   type="button"
                   disabled={isDeleting}
                   onClick={handleConfirmDelete}
-                  className="px-4 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold inline-flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
+                  className="px-4 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold inline-flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
                 >
                   {isDeleting ? (
                     <>
@@ -1652,7 +1738,7 @@ function DocumentationInner() {
                   ) : (
                     <>
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Supprimer définitivement</span>
+                      <span>Supprimer</span>
                     </>
                   )}
                 </button>
@@ -1667,7 +1753,7 @@ function DocumentationInner() {
 
 export default function DocumentationPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-slate-500 font-sans">Chargement de la Documentation...</div>}>
+    <Suspense fallback={<div className="p-8 text-center text-slate-500 font-sans">Chargement de la Bibliothèque Documentaire...</div>}>
       <DocumentationInner />
     </Suspense>
   );

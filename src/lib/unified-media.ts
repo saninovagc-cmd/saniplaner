@@ -6,6 +6,7 @@ import {
   GalleryPhotoItem,
   MeetingSession,
   MilestoneType,
+  MissionTeam,
   PeriodicReportPeriodicity,
   PeriodicReportRecord,
   Training,
@@ -23,6 +24,13 @@ export type DocumentSourceModule =
   | 'PLANNING'
   | 'BUDGET';
 
+export interface GeneratedMissionReportSpec {
+  kind: 'MISSION_TEAM_REPORT';
+  mission: FieldMission;
+  team?: MissionTeam;
+  users: UserProfile[];
+}
+
 export interface UnifiedDocumentItem extends DocumentItem {
   source_module: DocumentSourceModule;
   source_label: string;
@@ -31,6 +39,10 @@ export interface UnifiedDocumentItem extends DocumentItem {
   source_entity_id?: string;
   work_plan_code?: string;
   is_auto_indexed: boolean;
+  /** Sous-étiquette lisible (ex: "Rapport d'équipe", "TDR", "PV officiel") */
+  doc_badge?: string;
+  /** Document PDF généré dynamiquement à la demande (ex: rapport d'équipe de mission) */
+  generated_pdf?: GeneratedMissionReportSpec;
 }
 
 export type GallerySourceModule =
@@ -388,7 +400,13 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
     }
   }
 
-  // 3. Documents des Missions de Terrain (TDR, Ordres de mission, IOV Documents)
+  // 3. Documents des Missions de Terrain (Rapports d'équipes, TDR, Ordres de mission, IOV Documents)
+  const REPORT_STATUS_LABELS: Record<string, string> = {
+    BROUILLON: 'Brouillon',
+    SOUMIS: 'Soumis',
+    VALIDE: 'Validé',
+  };
+
   for (const mission of missions) {
     if (!mission) continue;
     const ms = normalizeMilestone(mission.milestone, mission.work_plan_code);
@@ -398,6 +416,106 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
     const leadUser = findUser(users, mission.lead_expert_id);
     const authorName = leadUser?.full_name || mission.report_author_name || 'Équipe Terrain';
     const baseDate = normalizeDateStr(mission.departure_date);
+    const cleanCodeSlug = (mission.code || mission.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    // 3a. Rapports d'équipes de la mission (générés en PDF officiel consultable & téléchargeable)
+    const missionTeams = mission.teams || [];
+    if (missionTeams.length > 0) {
+      for (const team of missionTeams) {
+        if (!team) continue;
+        const tr = team.report;
+        const useSingleTeamLegacy = missionTeams.length === 1 && !tr?.mission_report_summary?.trim();
+        const summaryText = (tr?.mission_report_summary || (useSingleTeamLegacy ? mission.mission_report_summary : '') || '').trim();
+        const findingsText = (tr?.key_findings || (useSingleTeamLegacy ? mission.key_findings : '') || '').trim();
+        const methodText = (tr?.methodology || (useSingleTeamLegacy ? mission.methodology : '') || '').trim();
+        const hasTeamReport = Boolean(
+          summaryText ||
+            findingsText ||
+            methodText ||
+            (tr?.report_status && tr.report_status !== 'NON_REMPLI')
+        );
+        if (!hasTeamReport) continue;
+
+        const teamLead = findUser(users, team.lead_expert_id);
+        const teamAuthor = tr?.report_author_name || teamLead?.full_name || authorName;
+        const teamDate = normalizeDateStr(tr?.report_date || tr?.updated_at || mission.report_date || mission.return_date || baseDate);
+        const teamDept = inferDepartment(team.departments?.[0] || mission.department);
+        const statusLabel = REPORT_STATUS_LABELS[tr?.report_status || mission.report_status || ''] || 'Rédigé';
+        const teamSlug = team.name.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'Equipe';
+        const approxChars = summaryText.length + findingsText.length + methodText.length + (tr?.difficulties_encountered?.length || 0);
+        const estKb = Math.max(24, Math.min(250, Math.round(28 + approxChars / 120)));
+
+        result.push({
+          id: `auto-mission-${mission.id}-team-report-${team.id}`,
+          title: `Rapport de mission — ${team.name}`,
+          description: [
+            `Statut : ${statusLabel}`,
+            team.zones_sanitaires?.length ? `Zones : ${team.zones_sanitaires.join(', ')}` : '',
+            summaryText ? summaryText.slice(0, 140) : '',
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          file_name: `Rapport_Mission_${cleanCodeSlug}_${teamSlug}.pdf`,
+          file_type: 'PDF',
+          mime_type: 'application/pdf',
+          file_size_kb: estKb,
+          storage_mode: 'inline',
+          milestone: ms,
+          department: teamDept,
+          uploaded_by: teamAuthor,
+          uploaded_by_id: tr?.report_author_id || team.lead_expert_id || mission.lead_expert_id,
+          upload_date: teamDate,
+          category: 'RAPPORT_MISSION',
+          source_module: 'MISSIONS',
+          source_label: DOCUMENT_SOURCE_META.MISSIONS.label,
+          source_href: '/missions',
+          source_folder: folder,
+          source_entity_id: mission.id,
+          work_plan_code: mission.work_plan_code,
+          is_auto_indexed: true,
+          doc_badge: `Rapport d'équipe (${statusLabel})`,
+          generated_pdf: {
+            kind: 'MISSION_TEAM_REPORT',
+            mission,
+            team,
+            users,
+          },
+        });
+      }
+    } else if (mission.mission_report_summary?.trim() || mission.key_findings?.trim() || mission.methodology?.trim()) {
+      // 3b. Rapport global (missions sans sous-équipes)
+      const statusLabel = REPORT_STATUS_LABELS[mission.report_status || ''] || 'Rédigé';
+      const repDate = normalizeDateStr(mission.report_date || mission.return_date || baseDate);
+      result.push({
+        id: `auto-mission-${mission.id}-report-global`,
+        title: `Rapport de mission — ${codePrefix}${mission.title}`,
+        description: `Statut : ${statusLabel}${mission.mission_report_summary ? ` • ${mission.mission_report_summary.slice(0, 140)}` : ''}`,
+        file_name: `Rapport_Mission_${cleanCodeSlug}.pdf`,
+        file_type: 'PDF',
+        mime_type: 'application/pdf',
+        file_size_kb: 42,
+        storage_mode: 'inline',
+        milestone: ms,
+        department: dept,
+        uploaded_by: mission.report_author_name || authorName,
+        uploaded_by_id: mission.report_author_id || mission.lead_expert_id,
+        upload_date: repDate,
+        category: 'RAPPORT_MISSION',
+        source_module: 'MISSIONS',
+        source_label: DOCUMENT_SOURCE_META.MISSIONS.label,
+        source_href: '/missions',
+        source_folder: folder,
+        source_entity_id: mission.id,
+        work_plan_code: mission.work_plan_code,
+        is_auto_indexed: true,
+        doc_badge: `Rapport (${statusLabel})`,
+        generated_pdf: {
+          kind: 'MISSION_TEAM_REPORT',
+          mission,
+          users,
+        },
+      });
+    }
 
     // TDR
     if (mission.tdr_file?.name && mission.tdr_file.data_url) {
@@ -858,4 +976,233 @@ export function buildUnifiedGalleryAlbums(input: BuildUnifiedGalleryInput): Unif
 
   // Tri chronologique décroissant (albums les plus récents en premier)
   return albums.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
+/**
+ * Génère à la demande le PDF officiel d'un rapport d'équipe (ou rapport global) de mission
+ * pour visualisation directe et téléchargement depuis Documentation & GED.
+ */
+export async function generateMissionReportPdfBlob(spec: GeneratedMissionReportSpec): Promise<Blob> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+
+  const { mission, team, users } = spec;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  const lookupName = (id?: string) =>
+    users.find((u) => u && u.id === id)?.full_name || 'Non assigné';
+
+  const useSingleTeamLegacy =
+    Boolean(team) && (mission.teams?.length || 0) === 1 && !team?.report?.mission_report_summary?.trim();
+
+  const summary = team
+    ? (team.report?.mission_report_summary || (useSingleTeamLegacy ? mission.mission_report_summary : '') || '').trim()
+    : (mission.mission_report_summary || '').trim();
+  const methodology = team
+    ? (team.report?.methodology || (useSingleTeamLegacy ? mission.methodology : '') || '').trim()
+    : (mission.methodology || '').trim();
+  const keyFindings = team
+    ? (team.report?.key_findings || (useSingleTeamLegacy ? mission.key_findings : '') || '').trim()
+    : (mission.key_findings || '').trim();
+  const difficulties = team
+    ? (team.report?.difficulties_encountered || (useSingleTeamLegacy ? mission.difficulties_encountered : '') || '').trim()
+    : (mission.difficulties_encountered || '').trim();
+  const nextSteps = team
+    ? (team.report?.next_steps || (useSingleTeamLegacy ? mission.next_steps : '') || '').trim()
+    : (mission.next_steps || '').trim();
+  const recommendations = team
+    ? (team.report?.recommendations?.length
+        ? team.report.recommendations
+        : useSingleTeamLegacy
+        ? mission.recommendations || []
+        : [])
+    : mission.recommendations || [];
+
+  const statusMap: Record<string, string> = {
+    BROUILLON: 'Brouillon',
+    SOUMIS: 'Soumis',
+    VALIDE: 'Validé',
+    NON_REMPLI: 'En cours',
+  };
+  const reportStatus = statusMap[team?.report?.report_status || mission.report_status || ''] || 'Rédigé';
+  const progressPct = team?.report?.progress_pct ?? mission.progress_pct;
+  const reportAuthor =
+    team?.report?.report_author_name ||
+    (team ? lookupName(team.lead_expert_id) : mission.report_author_name || lookupName(mission.lead_expert_id));
+  const reportDate =
+    team?.report?.report_date ||
+    mission.report_date ||
+    mission.return_date ||
+    mission.departure_date ||
+    new Date().toISOString().substring(0, 10);
+
+  const departments = team?.departments?.length
+    ? team.departments.join(', ')
+    : mission.departments?.join(', ') || mission.department || '—';
+  const zones = team?.zones_sanitaires?.length
+    ? team.zones_sanitaires.join(', ')
+    : mission.zones_sanitaires?.join(', ') || mission.zone_sanitaire || '—';
+  const leadName = team ? lookupName(team.lead_expert_id) : lookupName(mission.lead_expert_id);
+  const companions = (team ? team.companion_expert_ids : mission.companion_expert_ids || [])
+    .map((id) => lookupName(id))
+    .filter((n) => n !== 'Non assigné');
+  const facilities = team?.visited_facilities?.length
+    ? team.visited_facilities
+    : mission.visited_facilities || [];
+
+  // Bandeau d'en-tête officiel
+  doc.setFillColor(15, 76, 72);
+  doc.rect(0, 0, 210, 28, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('SANINOVA PROJECT HUB — PROJET AFGHS / PSI BÉNIN', 14, 10.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(
+    team
+      ? `RAPPORT DE MISSION DE TERRAIN — ${team.name.toUpperCase()}`
+      : 'RAPPORT OFFICIEL DE MISSION DE TERRAIN',
+    14,
+    18
+  );
+  doc.setFontSize(8);
+  doc.setTextColor(204, 251, 241);
+  doc.text(
+    `Code : ${mission.code || mission.id}   •   Jalon : ${mission.milestone || 'TRANSVERSAL'}${
+      mission.work_plan_code ? ` (${mission.work_plan_code})` : ''
+    }   •   Statut : ${reportStatus}${progressPct !== undefined ? ` (${progressPct}%)` : ''}`,
+    14,
+    24
+  );
+
+  // Titre de la mission
+  let y = 36;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  const titleLines = doc.splitTextToSize(mission.title || 'Mission de terrain', 182);
+  doc.text(titleLines, 14, y);
+  y += titleLines.length * 5.5 + 3;
+
+  // Cartouche signalétique
+  const metaRows: [string, string][] = [
+    ['Équipe concernée', team ? team.name : 'Équipe globale de mission'],
+    ['Chef d’équipe / Lead', `${leadName}${companions.length > 0 ? ` • Accompagnateurs : ${companions.join(', ')}` : ''}`],
+    ['Départements & Zones', `${departments} — ${zones}`],
+    ['Période d’exécution', `Du ${mission.departure_date || '—'} au ${mission.return_date || '—'}`],
+    ['Rédacteur & Date du rapport', `${reportAuthor} • ${reportDate}`],
+  ];
+  if (facilities.length > 0) {
+    metaRows.push(['Structures / FOSA visitées', facilities.join(', ')]);
+  }
+
+  autoTable(doc, {
+    startY: y,
+    theme: 'grid',
+    head: [['Rubrique', 'Informations de mission']],
+    body: metaRows,
+    headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontSize: 8.5, fontStyle: 'bold' },
+    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [30, 41, 59] },
+    columnStyles: { 0: { cellWidth: 50, fontStyle: 'bold', fillColor: [248, 250, 252] } },
+    margin: { left: 14, right: 14 },
+  });
+
+  y = ((doc as any).lastAutoTable?.finalY || y + 35) + 8;
+
+  const ensureSpace = (needed = 22) => {
+    if (y + needed > 275) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  const renderSection = (num: number, heading: string, bodyText: string) => {
+    if (!bodyText) return;
+    ensureSpace(22);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 118, 110);
+    doc.text(`${num}. ${heading}`, 14, y);
+    y += 5;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    const lines = doc.splitTextToSize(bodyText, 182);
+    for (const line of lines) {
+      if (y > 278) {
+        doc.addPage();
+        y = 18;
+      }
+      doc.text(line, 14, y);
+      y += 4.5;
+    }
+    y += 4;
+  };
+
+  let secIdx = 1;
+  if (mission.objectives?.trim()) {
+    renderSection(secIdx++, 'OBJECTIFS DE LA MISSION', mission.objectives.trim());
+  }
+  renderSection(
+    secIdx++,
+    'SYNTHÈSE EXÉCUTIVE & DÉROULEMENT',
+    summary || 'Synthèse en cours de finalisation.'
+  );
+  if (methodology) {
+    renderSection(secIdx++, 'MÉTHODOLOGIE ADOPTÉE', methodology);
+  }
+  if (keyFindings) {
+    renderSection(secIdx++, 'CONSTATS CLÉS & ACTIVITÉS RÉALISÉES', keyFindings);
+  }
+  if (difficulties) {
+    renderSection(secIdx++, 'DIFFICULTÉS RENCONTRÉES', difficulties);
+  }
+  if (nextSteps) {
+    renderSection(secIdx++, 'PROCHAINES ÉTAPES & SUITES À DONNER', nextSteps);
+  }
+
+  if (recommendations.length > 0) {
+    ensureSpace(30);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 118, 110);
+    doc.text(`${secIdx++}. PLAN DE SUIVI DES RECOMMANDATIONS`, 14, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['#', 'Recommandation', 'Responsable / Entité', 'Échéance', 'Statut']],
+      body: recommendations.map((r, i) => [
+        String(i + 1),
+        r.text || '—',
+        r.target_entity || '—',
+        r.deadline || '—',
+        r.status || 'OUVERTE',
+      ]),
+      theme: 'striped',
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold' },
+      styles: { fontSize: 8, cellPadding: 2.2 },
+      columnStyles: { 0: { cellWidth: 9 }, 2: { cellWidth: 38 }, 3: { cellWidth: 24 }, 4: { cellWidth: 22 } },
+      margin: { left: 14, right: 14 },
+    });
+  }
+
+  // Pied de page avec pagination
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      `SaniNova Project Hub — Rapport de Mission (${mission.code || mission.id}) • Page ${p}/${totalPages}`,
+      14,
+      290
+    );
+  }
+
+  return doc.output('blob');
 }
