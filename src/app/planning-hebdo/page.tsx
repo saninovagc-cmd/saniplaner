@@ -137,8 +137,8 @@ export default function PlanningHebdoPage() {
   } = useApp();
   const isPartner = isReadOnlyRole(currentUser);
 
-  const [selectedWeek, setSelectedWeek] = useState<number | 'ALL'>('ALL');
-  const [selectedQuarter, setSelectedQuarter] = useState<string>('ALL');
+  const [selectedWeek, setSelectedWeek] = useState<number | 'ALL'>(() => getCurrentFiscalWeekNum());
+  const [selectedQuarter, setSelectedQuarter] = useState<string>(() => getFiscalWeek(getCurrentFiscalWeekNum()).quarter);
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
   const [selectedExpert, setSelectedExpert] = useState<string>('ALL');
   const [selectedDay, setSelectedDay] = useState<string>('ALL');
@@ -818,6 +818,8 @@ export default function PlanningHebdoPage() {
   const handleSelectWeek = (val: number | 'ALL') => {
     if (val === 'ALL') {
       setSelectedWeek('ALL');
+      setSelectedQuarter('ALL');
+      setSelectedMonth('ALL');
       return;
     }
     setSelectedWeek(val);
@@ -857,8 +859,9 @@ export default function PlanningHebdoPage() {
   };
 
   const handleResetFilters = () => {
-    setSelectedWeek('ALL');
-    setSelectedQuarter('ALL');
+    const currentWeek = getCurrentFiscalWeekNum();
+    setSelectedWeek(currentWeek);
+    setSelectedQuarter(getFiscalWeek(currentWeek).quarter);
     setSelectedMonth('ALL');
     setSelectedExpert('ALL');
     setSelectedDay('ALL');
