@@ -702,6 +702,8 @@ export interface WeeklyActivity {
   report_file?: string;
   report_size_kb?: number;
   photos?: WeeklyActivityPhoto[];
+  // Activité hebdomadaire systématique générée automatiquement selon le rôle (ex: personnel administratif)
+  is_auto_recurring?: boolean;
 }
 
 // ----------------------------------------------------

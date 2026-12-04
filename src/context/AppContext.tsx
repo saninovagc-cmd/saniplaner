@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   UserProfile, 
   WorkPlanActivity, 
@@ -85,6 +85,8 @@ import {
   SYNC_CLIENT_ID
 } from '@/lib/supabase-sync';
 import { deleteDocumentStorage } from '@/lib/document-storage';
+import { getCurrentFiscalWeekNum, normalizeWeekNumber } from '@/lib/fiscal-weeks';
+import { buildMissingAdminWeeklyActivities } from '@/lib/admin-weekly-defaults';
 
 // ====================================================================
 // SÉANCES : persistance robuste (anti-disparition)
@@ -280,6 +282,7 @@ interface AppContextType {
   updateWeeklyActivity: (act: WeeklyActivity) => void;
   deleteWeeklyActivity: (id: string) => void;
   saveBatchWeeklyActivities: (acts: WeeklyActivity[]) => void;
+  ensureAdminWeeklyActivitiesForWeeks: (weekNumbers: number[]) => void;
   submitWeeklyPlanning: (expertId: string, weekNumber: number) => void;
   toggleWeeklySubmission: (expertId: string, weekNumber: number) => void;
   timesheets: MonthlyTimesheet[];
@@ -644,6 +647,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const weeklyActivitiesRef = useRef<WeeklyActivity[]>(weeklyActivities);
   const weeklySubmissionsRef = useRef<WeeklySubmission[]>(weeklySubmissions);
+  const usersRef = useRef<UserProfile[]>(users);
+  const dismissedAutoWeeklyIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem('saniplaner_dismissed_auto_weekly_ids');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          dismissedAutoWeeklyIdsRef.current = new Set(parsed.filter((x): x is string => typeof x === 'string'));
+        }
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
 
   useEffect(() => {
     weeklyActivitiesRef.current = weeklyActivities;
@@ -2139,6 +2161,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteWeeklyActivity = (id: string) => {
+    if (id && id.startsWith('auto-admin-w')) {
+      dismissedAutoWeeklyIdsRef.current.add(id);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(
+            'saniplaner_dismissed_auto_weekly_ids',
+            JSON.stringify(Array.from(dismissedAutoWeeklyIdsRef.current))
+          );
+        } catch {}
+      }
+    }
     const nextList = weeklyActivitiesRef.current.filter(a => a.id !== id);
     weeklyActivitiesRef.current = nextList;
     setWeeklyActivities(nextList);
@@ -2167,6 +2200,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     syncWeeklyActivitiesToCloud(acts);
     broadcastSync('PLANNING_HEBDO_UPDATED');
   };
+
+  const ensureAdminWeeklyActivitiesForWeeks = useCallback((weekNumbers: number[]) => {
+    if (!weekNumbers || weekNumbers.length === 0) return;
+    const missing = buildMissingAdminWeeklyActivities(
+      usersRef.current,
+      weeklyActivitiesRef.current,
+      weekNumbers,
+      dismissedAutoWeeklyIdsRef.current
+    );
+    if (missing.length === 0) return;
+
+    const nextList = [...weeklyActivitiesRef.current, ...missing];
+    weeklyActivitiesRef.current = nextList;
+    setWeeklyActivities(nextList);
+    safeLocalSet('saniplaner_weekly_activities', nextList);
+    lastLocalSaveRef.current = Date.now();
+    saveModuleToCloud(CLOUD_MODULE_KEYS.PLANNING_HEBDO, 'planning_hebdo', {
+      activities: nextList,
+      submissions: weeklySubmissionsRef.current,
+    });
+    syncWeeklyActivitiesToCloud(missing);
+    broadcastSync('PLANNING_HEBDO_UPDATED');
+  }, []);
+
+  // Ajoute systématiquement l'activité récurrente Transversal du personnel administratif
+  // pour la semaine en cours et les semaines déjà actives au planning
+  useEffect(() => {
+    const currentWeek = getCurrentFiscalWeekNum();
+    const activeWeeks = new Set<number>([currentWeek]);
+    weeklyActivitiesRef.current.forEach(act => {
+      if (act && act.week_number !== undefined) {
+        const w = normalizeWeekNumber(act.week_number);
+        if (w >= 1 && w <= 53) activeWeeks.add(w);
+      }
+    });
+    ensureAdminWeeklyActivitiesForWeeks(Array.from(activeWeeks));
+  }, [users, lastSyncTime, ensureAdminWeeklyActivitiesForWeeks]);
 
   const submitWeeklyPlanning = (expertId: string, weekNumber: number) => {
     const now = new Date();
@@ -3700,6 +3770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateWeeklyActivity,
       deleteWeeklyActivity,
       saveBatchWeeklyActivities,
+      ensureAdminWeeklyActivitiesForWeeks,
       submitWeeklyPlanning,
       toggleWeeklySubmission,
       timesheets,

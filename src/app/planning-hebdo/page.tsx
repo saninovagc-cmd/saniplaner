@@ -20,6 +20,7 @@ import {
   getMonthLabel,
   FiscalWeek,
 } from '@/lib/fiscal-weeks';
+import { isAutoAdminActivity } from '@/lib/admin-weekly-defaults';
 
 // Helper pour compresser les photos sur canvas avant conversion en Base64
 const compressImageFile = (file: File, maxWidth = 1024, quality = 0.7): Promise<string> => {
@@ -132,6 +133,7 @@ export default function PlanningHebdoPage() {
     updateWeeklyActivity, 
     deleteWeeklyActivity, 
     saveBatchWeeklyActivities,
+    ensureAdminWeeklyActivitiesForWeeks,
     toggleWeeklySubmission,
     users, 
     currentUser,
@@ -140,6 +142,14 @@ export default function PlanningHebdoPage() {
 
   const [selectedWeek, setSelectedWeek] = useState<number | 'ALL'>(() => getCurrentFiscalWeekNum());
   const [selectedQuarter, setSelectedQuarter] = useState<string>(() => getFiscalWeek(getCurrentFiscalWeekNum()).quarter);
+
+  // Garantit que l'activité hebdomadaire systématique (Jalon Transversal) du personnel administratif
+  // est automatiquement présente sur la semaine sélectionnée
+  useEffect(() => {
+    if (typeof selectedWeek === 'number') {
+      ensureAdminWeeklyActivitiesForWeeks([selectedWeek]);
+    }
+  }, [selectedWeek, ensureAdminWeeklyActivitiesForWeeks]);
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
   const [selectedExpert, setSelectedExpert] = useState<string>('ALL');
   const [selectedDay, setSelectedDay] = useState<string>('ALL');
@@ -2119,8 +2129,16 @@ export default function PlanningHebdoPage() {
                                 </div>
                               )}
 
-                              <div className="font-bold text-slate-900 text-xs leading-snug">
-                                {act.title}
+                              <div className="font-bold text-slate-900 text-xs leading-snug flex flex-wrap items-center gap-1.5">
+                                <span>{act.title}</span>
+                                {isAutoAdminActivity(act) && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80"
+                                    title="Activité hebdomadaire systématique selon le rôle administratif (Jalon Transversal)"
+                                  >
+                                    Systématique &bull; Rôle
+                                  </span>
+                                )}
                               </div>
 
                               <div className="text-[11px] text-slate-600">
@@ -2389,8 +2407,16 @@ export default function PlanningHebdoPage() {
                                       </span>
                                     </div>
                                   )}
-                                  <div className="font-bold text-slate-900 group-hover:text-teal-900 transition line-clamp-2" title={act.title}>
-                                    {act.title}
+                                  <div className="font-bold text-slate-900 group-hover:text-teal-900 transition flex flex-wrap items-center gap-1.5" title={act.title}>
+                                    <span className="line-clamp-2">{act.title}</span>
+                                    {isAutoAdminActivity(act) && (
+                                      <span
+                                        className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 shrink-0"
+                                        title="Activité hebdomadaire systématique selon le rôle administratif (Jalon Transversal)"
+                                      >
+                                        Systématique &bull; Rôle
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-[11px] text-slate-500 mt-0.5 flex items-center space-x-1">
                                     <span>Lieu :</span>
