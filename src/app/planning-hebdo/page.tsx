@@ -81,6 +81,7 @@ const STATUS_CONFIG: Record<WeeklyActivityStatus, { label: string; badgeClass: s
 
 interface ActivityFormItem {
   id: string;
+  existingId?: string;
   title: string;
   days: string[];
   milestone: MilestoneType;
@@ -161,6 +162,9 @@ export default function PlanningHebdoPage() {
     createDefaultActivityItem(1),
   ]);
   const [formBatchError, setFormBatchError] = useState<string>('');
+  const [isEditingMyWeek, setIsEditingMyWeek] = useState<boolean>(false);
+  const [weekEditInitialIds, setWeekEditInitialIds] = useState<string[]>([]);
+  const [weekEditSuccessMsg, setWeekEditSuccessMsg] = useState<string>('');
 
   // Delete confirmation modal state
   const [deleteModal, setDeleteModal] = useState<{
@@ -710,7 +714,19 @@ export default function PlanningHebdoPage() {
   }, [users, weeklySubmissions, activeWeekNum, weeklyActivities]);
 
   const submittedCount = teamSubmissions.filter(s => s.isSubmitted).length;
-  const isCurrentUserSubmitted = teamSubmissions.find(s => s.user.id === (currentUser?.id || ''))?.isSubmitted || false;
+  const isCurrentUserSubmitted = useMemo(() => {
+    if (!currentUser?.id) return false;
+    const sub = weeklySubmissions.find(
+      s => s.expert_id === currentUser.id && matchesFiscalWeek(s.week_number, activeWeekNum)
+    );
+    return sub ? sub.is_submitted : false;
+  }, [weeklySubmissions, currentUser?.id, activeWeekNum]);
+  const currentUserWeekActsCount = useMemo(() => {
+    if (!currentUser?.id) return 0;
+    return weeklyActivities.filter(
+      a => a.expert_id === currentUser.id && matchesFiscalWeek(a.week_number, activeWeekNum)
+    ).length;
+  }, [weeklyActivities, currentUser?.id, activeWeekNum]);
 
   // Activity stats dynamiques basées sur la sélection active
   const totalCount = filteredActivities.length;
@@ -875,11 +891,57 @@ export default function PlanningHebdoPage() {
   // ----------------------------------------------------
   const handleOpenCreateActivity = () => {
     setEditingActivity(null);
+    setIsEditingMyWeek(false);
+    setWeekEditInitialIds([]);
     setSelectedDays([]);
     setSelectedCollaboratorIds([]);
     setExternalParticipants([]);
     setExternalInput('');
     setNewActivitiesList([createDefaultActivityItem(1)]);
+    setFormBatchError('');
+    setEditModalOpen(true);
+  };
+
+  const handleOpenEditMyWeek = () => {
+    if (!currentUser?.id) return;
+    const myWeekActs = weeklyActivities.filter(
+      a => a.expert_id === currentUser.id && matchesFiscalWeek(a.week_number, activeWeekNum)
+    );
+    const mappedItems: ActivityFormItem[] = myWeekActs.map((act, idx) => {
+      const initialDays = act.days && act.days.length > 0
+        ? act.days
+        : act.day_of_week === 'Toute la semaine'
+          ? [...WORK_DAYS]
+          : act.day_of_week.split(',').map(s => s.trim()).filter(Boolean);
+      const normalizedStatus: WeeklyActivityStatus =
+        act.status === 'TERMINEE'
+          ? 'REALISE'
+          : act.status === 'REPORTEE'
+            ? 'REPORTE'
+            : act.status;
+      return {
+        id: `edit-week-${act.id}-${idx}`,
+        existingId: act.id,
+        title: act.title || '',
+        days: initialDays.length > 0 ? initialDays : ['Lundi'],
+        milestone: act.milestone || 'B09',
+        work_plan_code: act.work_plan_code || '',
+        location: act.location || '',
+        expected_output: act.expected_output || '',
+        collaborators_ids: act.collaborators_ids ? [...act.collaborators_ids] : [],
+        external_participants: act.external_participants ? [...act.external_participants] : [],
+        externalInput: '',
+        status: normalizedStatus,
+        progress_pct: act.progress_pct ?? 0,
+        execution_notes: act.execution_notes || '',
+        showDetails: false,
+      };
+    });
+
+    setEditingActivity(null);
+    setIsEditingMyWeek(true);
+    setWeekEditInitialIds(myWeekActs.map(a => a.id));
+    setNewActivitiesList(mappedItems.length > 0 ? mappedItems : [createDefaultActivityItem(1)]);
     setFormBatchError('');
     setEditModalOpen(true);
   };
@@ -894,7 +956,7 @@ export default function PlanningHebdoPage() {
 
   const handleRemoveActivityCard = (index: number) => {
     setNewActivitiesList(prev => {
-      if (prev.length <= 1) return prev;
+      if (!isEditingMyWeek && prev.length <= 1) return prev;
       return prev.filter((_, i) => i !== index);
     });
   };
@@ -1088,6 +1150,8 @@ export default function PlanningHebdoPage() {
   };
 
   const handleOpenEditActivity = (act: WeeklyActivity) => {
+    setIsEditingMyWeek(false);
+    setWeekEditInitialIds([]);
     setEditingActivity(act);
     const initialDays = act.days && act.days.length > 0
       ? act.days
@@ -1184,7 +1248,7 @@ export default function PlanningHebdoPage() {
       return;
     }
 
-    // Validation multi-activités
+    // Validation multi-activités (création ou modification complète de ma semaine)
     const emptyIndex = newActivitiesList.findIndex(a => !a.title || !a.title.trim());
     if (emptyIndex !== -1) {
       setFormBatchError(`Veuillez saisir l'intitulé pour l'Activité #${emptyIndex + 1} ou la retirer.`);
@@ -1193,6 +1257,99 @@ export default function PlanningHebdoPage() {
     setFormBatchError('');
 
     const expertId = currentUser?.id || 'usr-dir';
+
+    if (isEditingMyWeek) {
+      const keptExistingIds = new Set(
+        newActivitiesList.map(item => item.existingId).filter((id): id is string => Boolean(id))
+      );
+      const removedIds = weekEditInitialIds.filter(id => !keptExistingIds.has(id));
+
+      const updatedOrCreatedActs: WeeklyActivity[] = newActivitiesList.map((item, idx) => {
+        const orderedDays = WORK_DAYS.filter(d => (item.days && item.days.length > 0 ? item.days : ['Lundi']).includes(d));
+        const dayLabel = formatDaysLabel(orderedDays);
+        const statusVal = (item.status as WeeklyActivityStatus) || 'EN_COURS';
+        const computedProgress = statusVal === 'REALISE'
+          ? 100
+          : (statusVal === 'NON_REALISE' || statusVal === 'ANNULE')
+            ? 0
+            : (item.progress_pct ?? 0);
+
+        if (item.existingId) {
+          const original = weeklyActivities.find(a => a.id === item.existingId);
+          if (original) {
+            return {
+              ...original,
+              day_of_week: dayLabel,
+              days: orderedDays,
+              title: item.title.trim(),
+              milestone: item.milestone || original.milestone || 'B09',
+              work_plan_code: item.work_plan_code || '',
+              location: item.location.trim() || original.location || 'Cotonou / Siège Projet AFGHS',
+              expected_output: item.expected_output.trim(),
+              progress_pct: computedProgress,
+              status: statusVal,
+              execution_notes: item.execution_notes.trim(),
+              collaborators_ids: item.collaborators_ids || [],
+              external_participants: item.external_participants || [],
+            };
+          }
+        }
+
+        return {
+          id: `act-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+          expert_id: expertId,
+          week_number: activeWeekNum,
+          week_label: currentWeekInfo.label,
+          start_date: currentWeekInfo.start,
+          end_date: currentWeekInfo.end,
+          day_of_week: dayLabel,
+          days: orderedDays,
+          title: item.title.trim(),
+          milestone: item.milestone || 'B09',
+          work_plan_code: item.work_plan_code || '',
+          location: item.location.trim() || 'Cotonou / Siège Projet AFGHS',
+          expected_output: item.expected_output.trim() || '',
+          progress_pct: computedProgress,
+          status: statusVal,
+          execution_notes: item.execution_notes.trim() || '',
+          collaborators_ids: item.collaborators_ids || [],
+          external_participants: item.external_participants || [],
+          created_at: new Date().toISOString(),
+        };
+      });
+
+      removedIds.forEach(id => {
+        deleteWeeklyActivity(id);
+        if (viewingActivityId === id) setViewingActivityId(null);
+      });
+
+      if (updatedOrCreatedActs.length > 0) {
+        saveBatchWeeklyActivities(updatedOrCreatedActs);
+      }
+
+      const addedCount = newActivitiesList.filter(i => !i.existingId).length;
+      const summaryParts: string[] = [];
+      if (updatedOrCreatedActs.length > 0) {
+        summaryParts.push(`${updatedOrCreatedActs.length} activité${updatedOrCreatedActs.length > 1 ? 's' : ''} au planning`);
+      }
+      if (addedCount > 0) {
+        summaryParts.push(`${addedCount} ajoutée${addedCount > 1 ? 's' : ''}`);
+      }
+      if (removedIds.length > 0) {
+        summaryParts.push(`${removedIds.length} retirée${removedIds.length > 1 ? 's' : ''}`);
+      }
+
+      setWeekEditSuccessMsg(
+        `Semaine ${String(activeWeekNum).padStart(2, '0')} mise à jour${summaryParts.length > 0 ? ` (${summaryParts.join(' • ')})` : ''}.`
+      );
+      setTimeout(() => setWeekEditSuccessMsg(''), 4500);
+
+      setIsEditingMyWeek(false);
+      setWeekEditInitialIds([]);
+      setEditModalOpen(false);
+      return;
+    }
+
     const seenKeys = new Set<string>();
     weeklyActivities.forEach(a => {
       if (a && matchesFiscalWeek(a.week_number, activeWeekNum)) {
@@ -1299,13 +1456,30 @@ export default function PlanningHebdoPage() {
               </button>
 
               {!isPartner ? (
-                <button
-                  onClick={handleOpenCreateActivity}
-                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
-                >
-                  <span className="text-base leading-none font-bold">+</span>
-                  <span>Renseigner ma semaine</span>
-                </button>
+                <>
+                  {(isCurrentUserSubmitted || currentUserWeekActsCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={handleOpenEditMyWeek}
+                      className="px-4 py-2.5 bg-white text-teal-950 hover:bg-teal-50 rounded-xl text-xs font-bold shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
+                      title={`Modifier, ajouter ou retirer des activités pour la Semaine ${String(activeWeekNum).padStart(2, '0')}`}
+                    >
+                      <span>✎ Modifier ma semaine</span>
+                      {currentUserWeekActsCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-teal-100 text-teal-900">
+                          {currentUserWeekActsCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    onClick={handleOpenCreateActivity}
+                    className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition inline-flex items-center space-x-1.5 cursor-pointer"
+                  >
+                    <span className="text-base leading-none font-bold">+</span>
+                    <span>{(isCurrentUserSubmitted || currentUserWeekActsCount > 0) ? 'Ajouter une activité' : 'Renseigner ma semaine'}</span>
+                  </button>
+                </>
               ) : (
                 <span className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/20">
                   👁️ Consultation Seule
@@ -1510,7 +1684,22 @@ export default function PlanningHebdoPage() {
             </div>
 
             {!isPartner && (
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {(isCurrentUserSubmitted || currentUserWeekActsCount > 0) && (
+                <button
+                  type="button"
+                  onClick={handleOpenEditMyWeek}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold transition border bg-teal-900 hover:bg-teal-950 text-white border-teal-900 shadow-xs inline-flex items-center space-x-1.5 cursor-pointer"
+                  title={`Modifier votre planning de la Semaine ${String(activeWeekNum).padStart(2, '0')} (ajouter, éditer ou retirer des activités)`}
+                >
+                  <span>✎ Modifier ma semaine</span>
+                  {currentUserWeekActsCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 text-white">
+                      {currentUserWeekActsCount}
+                    </span>
+                  )}
+                </button>
+              )}
               <button
                 onClick={() => currentUser?.id && toggleWeeklySubmission(currentUser.id, activeWeekNum)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition border cursor-pointer ${
@@ -1524,6 +1713,19 @@ export default function PlanningHebdoPage() {
             </div>
             )}
           </div>
+
+          {weekEditSuccessMsg && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>✓ {weekEditSuccessMsg}</span>
+              <button
+                type="button"
+                onClick={() => setWeekEditSuccessMsg('')}
+                className="text-emerald-600 hover:text-emerald-900 font-bold text-xs cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+          )}
 
           {/* Quick Team Light Status épuré */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs">
@@ -3292,17 +3494,34 @@ export default function PlanningHebdoPage() {
             <div className={`bg-white rounded-xl shadow-2xl border border-slate-300 w-full ${editingActivity ? 'max-w-lg' : 'max-w-3xl'} max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-150`}>
               <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-900 text-white rounded-t-xl shrink-0">
                 <div>
-                  <h3 className="font-bold text-xs uppercase tracking-wide text-white">
-                    {editingActivity ? 'Modifier l’activité hebdomadaire' : 'Planification Hebdomadaire — Saisie des Activités'}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Semaine {activeWeekNum} &bull; {currentWeekInfo.label} &bull; Projet AFGHS
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-xs uppercase tracking-wide text-white">
+                      {editingActivity
+                        ? 'Modifier l’activité hebdomadaire'
+                        : isEditingMyWeek
+                          ? `Modifier ma semaine — Semaine ${String(activeWeekNum).padStart(2, '0')}`
+                          : 'Planification Hebdomadaire — Saisie des Activités'}
+                    </h3>
+                    {isEditingMyWeek && isCurrentUserSubmitted && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+                        Semaine soumise &bull; Modification autorisée
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {isEditingMyWeek
+                      ? `${currentWeekInfo.label} • Modifiez, ajoutez ou retirez vos activités`
+                      : `Semaine ${activeWeekNum} • ${currentWeekInfo.label} • Projet AFGHS`}
                   </p>
                 </div>
                 <div className="flex items-center space-x-2">
                   <button
-                    onClick={() => setEditModalOpen(false)}
-                    className="text-slate-400 hover:text-white text-sm font-bold p-1 rounded"
+                    onClick={() => {
+                      setEditModalOpen(false);
+                      setIsEditingMyWeek(false);
+                      setWeekEditInitialIds([]);
+                    }}
+                    className="text-slate-400 hover:text-white text-sm font-bold p-1 rounded cursor-pointer"
                   >
                     &times;
                   </button>
@@ -3661,8 +3880,19 @@ export default function PlanningHebdoPage() {
                           Semaine {activeWeekNum} &bull; {currentWeekInfo.start} au {currentWeekInfo.end}
                         </p>
                       </div>
-                      <div className="text-[11px] font-semibold text-teal-800 bg-teal-100/70 border border-teal-300 px-2.5 py-1 rounded self-start sm:self-auto">
-                        {newActivitiesList.length} activité{newActivitiesList.length > 1 ? 's' : ''} au planning
+                      <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                        <div className="text-[11px] font-semibold text-teal-800 bg-teal-100/70 border border-teal-300 px-2.5 py-1 rounded">
+                          {newActivitiesList.length} activité{newActivitiesList.length > 1 ? 's' : ''} au planning
+                        </div>
+                        {isEditingMyWeek && (() => {
+                          const keptCount = newActivitiesList.filter(i => i.existingId).length;
+                          const removedCount = Math.max(0, weekEditInitialIds.length - keptCount);
+                          return removedCount > 0 ? (
+                            <div className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded">
+                              {removedCount} retirée{removedCount > 1 ? 's' : ''}
+                            </div>
+                          ) : null;
+                        })()}
                       </div>
                     </div>
 
@@ -3674,6 +3904,16 @@ export default function PlanningHebdoPage() {
 
                     {/* LISTE DYNAMIQUE DES ACTIVITÉS */}
                     <div className="space-y-4">
+                      {newActivitiesList.length === 0 && isEditingMyWeek && (
+                        <div className="p-6 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/70 text-center space-y-2">
+                          <p className="text-xs font-bold text-slate-700">
+                            Toutes les activités ont été retirées de votre Semaine {String(activeWeekNum).padStart(2, '0')}.
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Cliquez sur « Ajouter une activité » ci-dessous pour en planifier de nouvelles, ou enregistrez pour valider le retrait.
+                          </p>
+                        </div>
+                      )}
                       {newActivitiesList.map((item, index) => {
                         const itemDays = item.days || ['Lundi'];
                         return (
@@ -3687,12 +3927,21 @@ export default function PlanningHebdoPage() {
                                 <span className="w-6 h-6 rounded-full bg-slate-900 text-white font-bold text-xs flex items-center justify-center shadow-xs">
                                   {index + 1}
                                 </span>
-                                <div>
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-xs font-bold text-slate-900 uppercase tracking-wide">
                                     Activité #{index + 1}
                                   </span>
+                                  {isEditingMyWeek && (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      item.existingId
+                                        ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    }`}>
+                                      {item.existingId ? 'Existante' : 'Nouvelle'}
+                                    </span>
+                                  )}
                                   {item.title && (
-                                    <span className="text-[11px] text-slate-500 ml-2 italic max-w-xs truncate inline-block align-bottom">
+                                    <span className="text-[11px] text-slate-500 italic max-w-xs truncate inline-block align-bottom">
                                       &bull; {item.title}
                                     </span>
                                   )}
@@ -3706,12 +3955,12 @@ export default function PlanningHebdoPage() {
                                   {item.milestone}
                                 </span>
 
-                                {newActivitiesList.length > 1 && (
+                                {(isEditingMyWeek || newActivitiesList.length > 1) && (
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveActivityCard(index)}
-                                    className="text-rose-600 hover:text-rose-800 text-[11px] font-bold px-2 py-1 rounded hover:bg-rose-50 transition flex items-center space-x-1"
-                                    title="Supprimer cette activité du formulaire"
+                                    className="text-rose-600 hover:text-rose-800 text-[11px] font-bold px-2 py-1 rounded hover:bg-rose-50 transition flex items-center space-x-1 cursor-pointer"
+                                    title={isEditingMyWeek ? 'Retirer cette activité de ma semaine' : 'Supprimer cette activité du formulaire'}
                                   >
                                     <span>Retirer &times;</span>
                                   </button>
@@ -3776,7 +4025,7 @@ export default function PlanningHebdoPage() {
                             </div>
 
                             {/* Jalon & Statut */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className={`grid grid-cols-1 ${isEditingMyWeek ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
                               <div>
                                 <label className="block font-semibold text-slate-700 mb-1">Jalon du projet *</label>
                                 <select
@@ -3798,17 +4047,53 @@ export default function PlanningHebdoPage() {
                               </div>
 
                               <div>
-                                <label className="block font-semibold text-slate-700 mb-1">Statut initial</label>
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                  {isEditingMyWeek ? 'Statut d’exécution' : 'Statut initial'}
+                                </label>
                                 <select
                                   value={item.status}
-                                  onChange={(e) => handleUpdateActivityCard(index, 'status', e.target.value as any)}
+                                  onChange={(e) => {
+                                    const newSt = e.target.value as WeeklyActivityStatus;
+                                    setNewActivitiesList(prev => {
+                                      const updated = [...prev];
+                                      updated[index] = {
+                                        ...updated[index],
+                                        status: newSt,
+                                        progress_pct: newSt === 'REALISE' ? 100 : (newSt === 'NON_REALISE' || newSt === 'ANNULE' ? 0 : updated[index].progress_pct),
+                                      };
+                                      return updated;
+                                    });
+                                  }}
                                   className="w-full border border-slate-300 rounded p-2 outline-none focus:border-teal-700 font-medium bg-white"
                                 >
                                   <option value="EN_COURS">En cours</option>
                                   <option value="REALISE">Réalisé (100%)</option>
                                   <option value="A_VENIR">Planifié</option>
+                                  {isEditingMyWeek && (
+                                    <>
+                                      <option value="REPORTE">Reporté</option>
+                                      <option value="NON_REALISE">Non Réalisé</option>
+                                      <option value="BLOQUEE">Bloqué</option>
+                                      <option value="ANNULE">Annulé</option>
+                                    </>
+                                  )}
                                 </select>
                               </div>
+
+                              {isEditingMyWeek && (
+                                <div>
+                                  <label className="block font-semibold text-slate-700 mb-1">Avancement (%)</label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={item.progress_pct || 0}
+                                    onChange={(e) => handleUpdateActivityCard(index, 'progress_pct', Number(e.target.value))}
+                                    className="w-full border border-slate-300 rounded p-2 outline-none font-mono focus:border-teal-700 bg-white"
+                                  />
+                                </div>
+                              )}
                             </div>
 
                             {/* Activité liée du Work Plan pour ce Jalon */}
@@ -4023,7 +4308,11 @@ export default function PlanningHebdoPage() {
                         <span className="w-5 h-5 rounded-full bg-teal-700 text-white flex items-center justify-center text-xs font-bold group-hover:scale-110 transition-transform">
                           +
                         </span>
-                        <span>Ajouter une autre activité au formulaire (Activité #{newActivitiesList.length + 1})</span>
+                        <span>
+                          {isEditingMyWeek
+                            ? `Ajouter une activité à ma semaine (Activité #${newActivitiesList.length + 1})`
+                            : `Ajouter une autre activité au formulaire (Activité #${newActivitiesList.length + 1})`}
+                        </span>
                       </button>
                     </div>
 
@@ -4036,16 +4325,24 @@ export default function PlanningHebdoPage() {
                       <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
                         <button
                           type="button"
-                          onClick={() => setEditModalOpen(false)}
-                          className="px-4 py-2 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 font-semibold"
+                          onClick={() => {
+                            setEditModalOpen(false);
+                            setIsEditingMyWeek(false);
+                            setWeekEditInitialIds([]);
+                          }}
+                          className="px-4 py-2 border border-slate-300 rounded text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
                         >
                           Annuler
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded font-bold shadow-xs transition"
+                          className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded font-bold shadow-xs transition cursor-pointer"
                         >
-                          {newActivitiesList.length > 1 ? `Enregistrer les ${newActivitiesList.length} activités` : 'Ajouter l’activité'}
+                          {isEditingMyWeek
+                            ? 'Enregistrer les modifications de la semaine'
+                            : newActivitiesList.length > 1
+                              ? `Enregistrer les ${newActivitiesList.length} activités`
+                              : 'Ajouter l’activité'}
                         </button>
                       </div>
                     </div>
