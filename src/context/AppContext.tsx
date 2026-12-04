@@ -86,7 +86,11 @@ import {
 } from '@/lib/supabase-sync';
 import { deleteDocumentStorage } from '@/lib/document-storage';
 import { getCurrentFiscalWeekNum, normalizeWeekNumber } from '@/lib/fiscal-weeks';
-import { buildMissingAdminWeeklyActivities } from '@/lib/admin-weekly-defaults';
+import {
+  buildMissingAdminWeeklyActivities,
+  buildMissingAdminWeeklySubmissions,
+  getAdminWeeklySubmissionId,
+} from '@/lib/admin-weekly-defaults';
 
 // ====================================================================
 // SÉANCES : persistance robuste (anti-disparition)
@@ -649,6 +653,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const weeklySubmissionsRef = useRef<WeeklySubmission[]>(weeklySubmissions);
   const usersRef = useRef<UserProfile[]>(users);
   const dismissedAutoWeeklyIdsRef = useRef<Set<string>>(new Set());
+  const dismissedAutoSubIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -658,6 +663,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           dismissedAutoWeeklyIdsRef.current = new Set(parsed.filter((x): x is string => typeof x === 'string'));
+        }
+      }
+      const rawSubs = localStorage.getItem('saniplaner_dismissed_auto_weekly_sub_ids');
+      if (rawSubs) {
+        const parsedSubs = JSON.parse(rawSubs);
+        if (Array.isArray(parsedSubs)) {
+          dismissedAutoSubIdsRef.current = new Set(parsedSubs.filter((x): x is string => typeof x === 'string'));
         }
       }
     } catch {}
@@ -2203,28 +2215,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const ensureAdminWeeklyActivitiesForWeeks = useCallback((weekNumbers: number[]) => {
     if (!weekNumbers || weekNumbers.length === 0) return;
-    const missing = buildMissingAdminWeeklyActivities(
+    const missingActs = buildMissingAdminWeeklyActivities(
       usersRef.current,
       weeklyActivitiesRef.current,
       weekNumbers,
       dismissedAutoWeeklyIdsRef.current
     );
-    if (missing.length === 0) return;
+    const missingSubs = buildMissingAdminWeeklySubmissions(
+      usersRef.current,
+      weeklySubmissionsRef.current,
+      weekNumbers,
+      dismissedAutoSubIdsRef.current
+    );
+    if (missingActs.length === 0 && missingSubs.length === 0) return;
 
-    const nextList = [...weeklyActivitiesRef.current, ...missing];
-    weeklyActivitiesRef.current = nextList;
-    setWeeklyActivities(nextList);
-    safeLocalSet('saniplaner_weekly_activities', nextList);
+    let nextActs = weeklyActivitiesRef.current;
+    if (missingActs.length > 0) {
+      nextActs = [...weeklyActivitiesRef.current, ...missingActs];
+      weeklyActivitiesRef.current = nextActs;
+      setWeeklyActivities(nextActs);
+      safeLocalSet('saniplaner_weekly_activities', nextActs);
+    }
+
+    let nextSubs = weeklySubmissionsRef.current;
+    if (missingSubs.length > 0) {
+      const mergedSubs = [...weeklySubmissionsRef.current];
+      missingSubs.forEach(sub => {
+        const idx = mergedSubs.findIndex(
+          s => s && s.expert_id === sub.expert_id && normalizeWeekNumber(s.week_number) === sub.week_number
+        );
+        if (idx >= 0) {
+          mergedSubs[idx] = sub;
+        } else {
+          mergedSubs.push(sub);
+        }
+      });
+      nextSubs = mergedSubs;
+      weeklySubmissionsRef.current = nextSubs;
+      setWeeklySubmissions(nextSubs);
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem('saniplaner_weekly_submissions', JSON.stringify(nextSubs)); } catch {}
+      }
+    }
+
     lastLocalSaveRef.current = Date.now();
     saveModuleToCloud(CLOUD_MODULE_KEYS.PLANNING_HEBDO, 'planning_hebdo', {
-      activities: nextList,
-      submissions: weeklySubmissionsRef.current,
+      activities: nextActs,
+      submissions: nextSubs,
     });
-    syncWeeklyActivitiesToCloud(missing);
+    if (missingActs.length > 0) {
+      syncWeeklyActivitiesToCloud(missingActs);
+    }
+    if (missingSubs.length > 0) {
+      missingSubs.forEach(sub => syncWeeklySubmissionToCloud(sub));
+    }
     broadcastSync('PLANNING_HEBDO_UPDATED');
   }, []);
 
-  // Ajoute systématiquement l'activité récurrente Transversal du personnel administratif
+  // Ajoute et soumet systématiquement l'activité récurrente Transversal du personnel administratif
   // pour la semaine en cours et les semaines déjà actives au planning
   useEffect(() => {
     const currentWeek = getCurrentFiscalWeekNum();
@@ -2239,6 +2287,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [users, lastSyncTime, ensureAdminWeeklyActivitiesForWeeks]);
 
   const submitWeeklyPlanning = (expertId: string, weekNumber: number) => {
+    const subId = getAdminWeeklySubmissionId(weekNumber, expertId);
+    if (dismissedAutoSubIdsRef.current.delete(subId) && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(
+          'saniplaner_dismissed_auto_weekly_sub_ids',
+          JSON.stringify(Array.from(dismissedAutoSubIdsRef.current))
+        );
+      } catch {}
+    }
     const now = new Date();
     const dateStr = `${now.toISOString().substring(0, 10)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     let submissionToSync: WeeklySubmission | null = null;
@@ -2281,13 +2338,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleWeeklySubmission = (expertId: string, weekNumber: number) => {
     const now = new Date();
     const dateStr = `${now.toISOString().substring(0, 10)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const autoSubId = getAdminWeeklySubmissionId(weekNumber, expertId);
     let submissionToSync: WeeklySubmission | null = null;
     setWeeklySubmissions(prev => {
-      const idx = prev.findIndex(s => s.expert_id === expertId && s.week_number === weekNumber);
+      const idx = prev.findIndex(s => s.expert_id === expertId && normalizeWeekNumber(s.week_number) === normalizeWeekNumber(weekNumber));
       let next: WeeklySubmission[];
       if (idx >= 0) {
         next = [...prev];
         const newStatus = !next[idx].is_submitted;
+        if (newStatus) {
+          dismissedAutoSubIdsRef.current.delete(autoSubId);
+        } else {
+          dismissedAutoSubIdsRef.current.add(autoSubId);
+        }
         next[idx] = {
           ...next[idx],
           is_submitted: newStatus,
@@ -2295,6 +2358,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
         submissionToSync = next[idx];
       } else {
+        dismissedAutoSubIdsRef.current.delete(autoSubId);
         const newSub: WeeklySubmission = {
           id: `sub-w${weekNumber}-${expertId}`,
           expert_id: expertId,
@@ -2304,6 +2368,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
         submissionToSync = newSub;
         next = [...prev, newSub];
+      }
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(
+            'saniplaner_dismissed_auto_weekly_sub_ids',
+            JSON.stringify(Array.from(dismissedAutoSubIdsRef.current))
+          );
+        } catch {}
       }
       weeklySubmissionsRef.current = next;
       if (typeof window !== 'undefined') {

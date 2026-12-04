@@ -1,4 +1,4 @@
-import { UserProfile, WeeklyActivity, isOperationalStaff } from '@/types';
+import { UserProfile, WeeklyActivity, WeeklySubmission, isOperationalStaff } from '@/types';
 import { getFiscalWeek, matchesFiscalWeek } from '@/lib/fiscal-weeks';
 
 export interface AdminWeeklyActivityTemplate {
@@ -131,4 +131,57 @@ export function buildMissingAdminWeeklyActivities(
   }
 
   return created;
+}
+
+/**
+ * Génère l'identifiant standard de soumission hebdomadaire pour un agent et une semaine donnés.
+ */
+export function getAdminWeeklySubmissionId(weekNumber: number, userId: string): string {
+  return `sub-w${weekNumber}-${userId}`;
+}
+
+/**
+ * Construit les soumissions hebdomadaires systématiques (`is_submitted: true`)
+ * pour le personnel administratif sur les semaines demandées, afin qu'ils ne restent pas « En attente ».
+ * Respecte les éventuelles annulations manuelles explicites via `dismissedSubIds`.
+ */
+export function buildMissingAdminWeeklySubmissions(
+  users: UserProfile[],
+  existingSubmissions: WeeklySubmission[],
+  weekNumbers: number[],
+  dismissedSubIds: Set<string> = new Set()
+): WeeklySubmission[] {
+  const adminUsers = users.filter(isAdministrativeSupportRole);
+  if (adminUsers.length === 0 || weekNumbers.length === 0) return [];
+
+  const uniqueWeeks = Array.from(
+    new Set(weekNumbers.filter(w => Number.isFinite(w) && w >= 1 && w <= 53))
+  );
+  const toUpsert: WeeklySubmission[] = [];
+
+  for (const weekNum of uniqueWeeks) {
+    const weekInfo = getFiscalWeek(weekNum);
+    for (const user of adminUsers) {
+      const subId = getAdminWeeklySubmissionId(weekInfo.num, user.id);
+      if (dismissedSubIds.has(subId)) continue;
+
+      const existing = existingSubmissions.find(
+        s => s && s.expert_id === user.id && matchesFiscalWeek(s.week_number, weekInfo.num)
+      );
+      if (existing && existing.is_submitted) continue;
+
+      toUpsert.push({
+        id: existing?.id || subId,
+        expert_id: user.id,
+        week_number: weekInfo.num,
+        is_submitted: true,
+        submission_date: existing?.submission_date || `${weekInfo.start} 08:00`,
+        comments:
+          existing?.comments ||
+          'Soumission hebdomadaire systématique (personnel administratif — Jalon Transversal)',
+      });
+    }
+  }
+
+  return toUpsert;
 }
