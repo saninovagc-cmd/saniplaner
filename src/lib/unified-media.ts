@@ -1,5 +1,6 @@
 import {
   BudgetExpenditure,
+  ChatMessage,
   DocumentItem,
   FieldMission,
   GalleryItem,
@@ -7,6 +8,7 @@ import {
   MeetingSession,
   MilestoneType,
   MissionTeam,
+  MonthlyActivityReport,
   PeriodicReportPeriodicity,
   PeriodicReportRecord,
   Training,
@@ -15,14 +17,17 @@ import {
   WorkPlanActivity,
 } from '@/types';
 import { detectDocumentFileType } from './document-storage';
+import { generateMonthlyActivityReportPdfBlob } from './monthly-report-export';
 
 export type DocumentSourceModule =
   | 'GED'
   | 'SEANCES'
   | 'MISSIONS'
   | 'RAPPORTS'
+  | 'RAPPORTS_EQUIPE'
   | 'PLANNING'
-  | 'BUDGET';
+  | 'BUDGET'
+  | 'CHAT';
 
 export interface GeneratedMissionReportSpec {
   kind: 'MISSION_TEAM_REPORT';
@@ -30,6 +35,16 @@ export interface GeneratedMissionReportSpec {
   team?: MissionTeam;
   users: UserProfile[];
 }
+
+export interface GeneratedMonthlyReportSpec {
+  kind: 'MONTHLY_ACTIVITY_REPORT';
+  report: MonthlyActivityReport;
+  expert?: UserProfile;
+}
+
+export type GeneratedDocumentPdfSpec =
+  | GeneratedMissionReportSpec
+  | GeneratedMonthlyReportSpec;
 
 export interface UnifiedDocumentItem extends DocumentItem {
   source_module: DocumentSourceModule;
@@ -41,8 +56,8 @@ export interface UnifiedDocumentItem extends DocumentItem {
   is_auto_indexed: boolean;
   /** Sous-étiquette lisible (ex: "Rapport d'équipe", "TDR", "PV officiel") */
   doc_badge?: string;
-  /** Document PDF généré dynamiquement à la demande (ex: rapport d'équipe de mission) */
-  generated_pdf?: GeneratedMissionReportSpec;
+  /** Document PDF généré dynamiquement à la demande (ex: rapport d'équipe de mission ou rapport mensuel) */
+  generated_pdf?: GeneratedDocumentPdfSpec;
 }
 
 export type GallerySourceModule =
@@ -94,6 +109,12 @@ export const DOCUMENT_SOURCE_META: Record<
     href: '/rapports',
     badge: 'bg-sky-50 text-sky-800 border-sky-200',
   },
+  RAPPORTS_EQUIPE: {
+    label: "Rapports d'Équipe",
+    shortLabel: "Rapports Équipe",
+    href: '/timesheets',
+    badge: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+  },
   PLANNING: {
     label: 'Planning Hebdomadaire',
     shortLabel: 'Planning Hebdo',
@@ -105,6 +126,12 @@ export const DOCUMENT_SOURCE_META: Record<
     shortLabel: 'Budget',
     href: '/budget',
     badge: 'bg-purple-50 text-purple-800 border-purple-200',
+  },
+  CHAT: {
+    label: "Pièces jointes Chat",
+    shortLabel: "Chat Équipe",
+    href: '/chat',
+    badge: 'bg-rose-50 text-rose-800 border-rose-200',
   },
 };
 
@@ -202,14 +229,18 @@ export interface BuildUnifiedDocumentsInput {
   meetings: MeetingSession[];
   missions: FieldMission[];
   periodicReports: PeriodicReportRecord[];
+  monthlyReports?: MonthlyActivityReport[];
   weeklyActivities: WeeklyActivity[];
   budgetExpenditures: BudgetExpenditure[];
+  chatMessages?: ChatMessage[];
+  currentUserId?: string;
   users: UserProfile[];
 }
 
 /**
  * Agrège en temps réel TOUS les documents déposés sur la plateforme
- * (GED directe, Séances, Missions, Rapports Périodiques, Planning Hebdo, Budget)
+ * (GED directe, Séances, Missions & Rapports d'équipes, Rapports Périodiques,
+ * Rapports Mensuels d'équipe, Planning Hebdo, Budget, Chat d'équipe)
  * avec classement automatique par dossier, jalon, catégorie et métadonnées.
  */
 export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): UnifiedDocumentItem[] {
@@ -218,8 +249,11 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
     meetings = [],
     missions = [],
     periodicReports = [],
+    monthlyReports = [],
     weeklyActivities = [],
     budgetExpenditures = [],
+    chatMessages = [],
+    currentUserId,
     users = [],
   } = input;
 
@@ -248,7 +282,7 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
     const date = normalizeDateStr(m.session_date || m.created_at);
     const author = m.organizer_name || 'Équipe SaniNova';
 
-    if (m.agenda_attachment_name && hasFileSource(m.agenda_attachment_url, m.agenda_attachment_chunk_ids)) {
+    if (m.agenda_attachment_name && (hasFileSource(m.agenda_attachment_url, m.agenda_attachment_chunk_ids) || m.agenda_attachment_size_kb)) {
       result.push({
         id: `auto-seance-${m.id}-agenda`,
         title: `Ordre du jour — ${m.title}`,
@@ -275,10 +309,11 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: m.id,
         work_plan_code: m.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: 'Ordre du jour',
       });
     }
 
-    if (m.report_attachment_name && hasFileSource(m.report_attachment_url, m.report_attachment_chunk_ids)) {
+    if (m.report_attachment_name && (hasFileSource(m.report_attachment_url, m.report_attachment_chunk_ids) || m.report_attachment_size_kb)) {
       result.push({
         id: `auto-seance-${m.id}-report`,
         title: `Rapport de séance — ${m.title}`,
@@ -305,10 +340,11 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: m.id,
         work_plan_code: m.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: 'Rapport de séance',
       });
     }
 
-    if (m.pv_attachment_name && hasFileSource(m.pv_attachment_url, m.pv_attachment_chunk_ids)) {
+    if (m.pv_attachment_name && (hasFileSource(m.pv_attachment_url, m.pv_attachment_chunk_ids) || m.pv_attachment_size_kb)) {
       result.push({
         id: `auto-seance-${m.id}-pv`,
         title: `PV officiel signé — ${m.title}`,
@@ -335,10 +371,11 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: m.id,
         work_plan_code: m.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: 'PV officiel',
       });
     }
 
-    if (m.attendance_sheet_name && hasFileSource(m.attendance_sheet_url, m.attendance_sheet_chunk_ids)) {
+    if (m.attendance_sheet_name && (hasFileSource(m.attendance_sheet_url, m.attendance_sheet_chunk_ids) || m.attendance_sheet_size_kb)) {
       result.push({
         id: `auto-seance-${m.id}-attendance`,
         title: `Liste d'émargement — ${m.title}`,
@@ -365,11 +402,12 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: m.id,
         work_plan_code: m.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: "Liste d'émargement",
       });
     }
 
     for (const att of m.extra_attachments || []) {
-      if (!att || !hasFileSource(att.file_url, att.chunk_ids)) continue;
+      if (!att || (!hasFileSource(att.file_url, att.chunk_ids) && !att.file_name)) continue;
       result.push({
         id: `auto-seance-${m.id}-extra-${att.id}`,
         title: att.label ? `${att.label} — ${m.title}` : `${att.file_name.replace(/\.[^/.]+$/, '')} — ${m.title}`,
@@ -396,6 +434,7 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: m.id,
         work_plan_code: m.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: 'Pièce jointe',
       });
     }
   }
@@ -420,6 +459,7 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
 
     // 3a. Rapports d'équipes de la mission (générés en PDF officiel consultable & téléchargeable)
     const missionTeams = mission.teams || [];
+    let emittedTeamReports = 0;
     if (missionTeams.length > 0) {
       for (const team of missionTeams) {
         if (!team) continue;
@@ -428,21 +468,28 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         const summaryText = (tr?.mission_report_summary || (useSingleTeamLegacy ? mission.mission_report_summary : '') || '').trim();
         const findingsText = (tr?.key_findings || (useSingleTeamLegacy ? mission.key_findings : '') || '').trim();
         const methodText = (tr?.methodology || (useSingleTeamLegacy ? mission.methodology : '') || '').trim();
+        const difficultiesText = (tr?.difficulties_encountered || (useSingleTeamLegacy ? mission.difficulties_encountered : '') || '').trim();
+        const nextStepsText = (tr?.next_steps || (useSingleTeamLegacy ? mission.next_steps : '') || '').trim();
+        const hasRecs = Boolean((tr?.recommendations?.length || 0) > 0 || (useSingleTeamLegacy && (mission.recommendations?.length || 0) > 0));
         const hasTeamReport = Boolean(
           summaryText ||
             findingsText ||
             methodText ||
+            difficultiesText ||
+            nextStepsText ||
+            hasRecs ||
             (tr?.report_status && tr.report_status !== 'NON_REMPLI')
         );
         if (!hasTeamReport) continue;
 
+        emittedTeamReports += 1;
         const teamLead = findUser(users, team.lead_expert_id);
         const teamAuthor = tr?.report_author_name || teamLead?.full_name || authorName;
         const teamDate = normalizeDateStr(tr?.report_date || tr?.updated_at || mission.report_date || mission.return_date || baseDate);
         const teamDept = inferDepartment(team.departments?.[0] || mission.department);
         const statusLabel = REPORT_STATUS_LABELS[tr?.report_status || mission.report_status || ''] || 'Rédigé';
         const teamSlug = team.name.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'Equipe';
-        const approxChars = summaryText.length + findingsText.length + methodText.length + (tr?.difficulties_encountered?.length || 0);
+        const approxChars = summaryText.length + findingsText.length + methodText.length + difficultiesText.length + nextStepsText.length;
         const estKb = Math.max(24, Math.min(250, Math.round(28 + approxChars / 120)));
 
         result.push({
@@ -482,8 +529,18 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
           },
         });
       }
-    } else if (mission.mission_report_summary?.trim() || mission.key_findings?.trim() || mission.methodology?.trim()) {
-      // 3b. Rapport global (missions sans sous-équipes)
+    }
+
+    // 3b. Rapport global (missions sans sous-équipes ou rapport global legacy non encore ventilé par équipe)
+    if (
+      emittedTeamReports === 0 &&
+      (mission.mission_report_summary?.trim() ||
+        mission.key_findings?.trim() ||
+        mission.methodology?.trim() ||
+        mission.difficulties_encountered?.trim() ||
+        mission.next_steps?.trim() ||
+        (mission.report_status && mission.report_status !== 'NON_REMPLI'))
+    ) {
       const statusLabel = REPORT_STATUS_LABELS[mission.report_status || ''] || 'Rédigé';
       const repDate = normalizeDateStr(mission.report_date || mission.return_date || baseDate);
       result.push({
@@ -517,17 +574,23 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
       });
     }
 
-    // TDR
-    if (mission.tdr_file?.name && mission.tdr_file.data_url) {
+    // TDR (résout le binaire depuis tdr_file ou fallback iov-tdr, sans doublon)
+    const tdrIovFallback = (mission.iov_items || []).find(
+      (i) => i && (i.id === 'iov-tdr' || i.id.startsWith('iov-tdr-') || i.category === 'TDR') && i.data_url
+    );
+    const resolvedTdrDataUrl = mission.tdr_file?.data_url || tdrIovFallback?.data_url;
+    let emittedTdr = false;
+    if (mission.tdr_file?.name) {
+      emittedTdr = true;
       result.push({
         id: `auto-mission-${mission.id}-tdr`,
         title: `TDR — ${codePrefix}${mission.title}`,
         description: `Termes de Référence de la mission (${mission.department}${mission.zone_sanitaire ? ` / ${mission.zone_sanitaire}` : ''}).`,
         file_name: mission.tdr_file.name,
         file_type: detectDocumentFileType(mission.tdr_file.name),
-        file_size_kb: estimateSizeKbFromDataUrl(mission.tdr_file.data_url, mission.tdr_file.size_kb || 0),
+        file_size_kb: estimateSizeKbFromDataUrl(resolvedTdrDataUrl, mission.tdr_file.size_kb || 0),
         storage_mode: 'inline',
-        file_url: mission.tdr_file.data_url,
+        file_url: resolvedTdrDataUrl,
         milestone: ms,
         department: dept,
         uploaded_by: authorName,
@@ -541,20 +604,33 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: mission.id,
         work_plan_code: mission.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: 'TDR',
       });
     }
 
-    // Ordres de mission (globaux + par équipe, dédupliqués)
-    const seenOrders = new Set<string>();
-    const allOrders = [
-      ...(mission.person_orders || []),
+    // Ordres de mission (globaux + par équipe, priorité à ceux qui portent data_url, dédupliqués)
+    const allOrdersRaw = [
       ...(mission.teams || []).flatMap((t) => t?.person_orders || []),
+      ...(mission.person_orders || []),
     ];
-    for (const po of allOrders) {
-      if (!po || !po.file_name || !po.data_url) continue;
-      const sig = `${po.person_name.toLowerCase()}|${po.file_name.toLowerCase()}`;
-      if (seenOrders.has(sig)) continue;
-      seenOrders.add(sig);
+    const orderMap = new Map<string, (typeof allOrdersRaw)[number]>();
+    for (const po of allOrdersRaw) {
+      if (!po || !po.file_name) continue;
+      const sig = `${(po.person_name || '').toLowerCase()}|${po.file_name.toLowerCase()}`;
+      const prev = orderMap.get(sig);
+      if (!prev || (!prev.data_url && po.data_url)) {
+        orderMap.set(sig, po);
+      }
+    }
+    const emittedOrderIds = new Set<string>();
+    const emittedOrderNames = new Set<string>();
+    for (const po of Array.from(orderMap.values())) {
+      const iovOmFallback = (mission.iov_items || []).find(
+        (i) => i && (i.id === `iov-om-${po.id}` || (i.category === 'ORDRE_MISSION' && i.file_name === po.file_name)) && i.data_url
+      );
+      const resolvedOmUrl = po.data_url || iovOmFallback?.data_url;
+      emittedOrderIds.add(po.id);
+      emittedOrderNames.add(po.file_name.toLowerCase());
 
       result.push({
         id: `auto-mission-${mission.id}-om-${po.id}`,
@@ -562,9 +638,9 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         description: po.reference ? `Réf. ${po.reference} — Mission ${mission.department}` : `Ordre de mission de ${po.person_name}`,
         file_name: po.file_name,
         file_type: detectDocumentFileType(po.file_name),
-        file_size_kb: estimateSizeKbFromDataUrl(po.data_url, po.file_size_kb || 0),
+        file_size_kb: estimateSizeKbFromDataUrl(resolvedOmUrl, po.file_size_kb || 0),
         storage_mode: 'inline',
-        file_url: po.data_url,
+        file_url: resolvedOmUrl,
         milestone: ms,
         department: dept,
         uploaded_by: po.person_name || authorName,
@@ -578,26 +654,56 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: mission.id,
         work_plan_code: mission.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: 'Ordre de mission',
       });
     }
 
-    // Pièces justificatives IOV (type === 'DOCUMENT')
+    // Pièces jointes de rapports d'équipes & documents IOV (tout document hors PHOTO)
+    const IOV_BADGE_LABELS: Record<string, string> = {
+      RAPPORT_SIGNE: 'Rapport signé',
+      PRESENCE: 'Liste de présence',
+      FICHE_SUPERVISION: 'Fiche supervision',
+      ORDRE_MISSION: 'Ordre de mission',
+      TDR: 'TDR',
+      AUTRE: 'Pièce jointe',
+    };
     for (const iov of mission.iov_items || []) {
-      if (!iov || iov.type !== 'DOCUMENT' || !iov.data_url) continue;
+      if (!iov || iov.type === 'PHOTO') continue;
+      if (!iov.file_name && !iov.title && !iov.data_url) continue;
+
+      // Éviter le doublon avec les copies canoniques TDR / Ordres de mission déjà indexées ci-dessus
+      const idStr = String(iov.id || '');
+      if (emittedTdr && (idStr === 'iov-tdr' || idStr.startsWith('iov-tdr-') || iov.category === 'TDR')) {
+        continue;
+      }
+      if (
+        idStr.startsWith('iov-om-') &&
+        (emittedOrderIds.has(idStr.slice('iov-om-'.length)) ||
+          (iov.file_name && emittedOrderNames.has(iov.file_name.toLowerCase())))
+      ) {
+        continue;
+      }
+
       const mappedCat: DocumentItem['category'] =
         iov.category === 'PRESENCE'
           ? 'LISTE_PRESENCE'
           : iov.category === 'RAPPORT_SIGNE' || iov.category === 'TDR'
           ? 'RAPPORT_MISSION'
           : 'PREUVE_VERIFICATION';
+      const baseBadge = IOV_BADGE_LABELS[iov.category || 'AUTRE'] || 'Pièce jointe';
+      const badgeLabel = iov.team_name ? `${baseBadge} • ${iov.team_name}` : baseBadge;
+      const chunkIds = (iov as { chunk_ids?: string[] }).chunk_ids;
+      const fileName = iov.file_name || `${iov.title || 'Piece_jointe'}.pdf`;
+
       result.push({
         id: `auto-mission-${mission.id}-iov-${iov.id}`,
-        title: `${iov.title || iov.file_name} — ${codePrefix}${mission.title}`,
-        description: [iov.team_name, iov.description].filter(Boolean).join(' • ') || `Pièce justificative IOV (${iov.category})`,
-        file_name: iov.file_name,
-        file_type: detectDocumentFileType(iov.file_name),
+        title: `${iov.title || fileName}${iov.team_name ? ` (${iov.team_name})` : ''}`,
+        description: [iov.team_name, iov.description, `${codePrefix}${mission.title}`].filter(Boolean).join(' • '),
+        file_name: fileName,
+        file_type: detectDocumentFileType(fileName),
         file_size_kb: estimateSizeKbFromDataUrl(iov.data_url, iov.file_size_kb || 0),
-        storage_mode: 'inline',
+        storage_mode: chunkIds?.length ? 'chunks' : 'inline',
+        chunk_ids: chunkIds,
         file_url: iov.data_url,
         milestone: ms,
         department: dept,
@@ -612,6 +718,7 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_entity_id: mission.id,
         work_plan_code: mission.work_plan_code,
         is_auto_indexed: true,
+        doc_badge: badgeLabel,
       });
     }
   }
@@ -649,11 +756,12 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_folder: folder,
         source_entity_id: rep.id,
         is_auto_indexed: true,
+        doc_badge: `Rapport ${perLabel.toLowerCase()}`,
       });
     }
 
     for (const att of rep.attachments || []) {
-      if (!att || !hasFileSource(att.file_url, att.chunk_ids)) continue;
+      if (!att || (!hasFileSource(att.file_url, att.chunk_ids) && !att.file_name)) continue;
       result.push({
         id: `auto-rapport-${rep.id}-att-${att.id}`,
         title: `${att.label || att.file_name.replace(/\.[^/.]+$/, '')} — ${rep.period_label}`,
@@ -679,13 +787,85 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         source_folder: folder,
         source_entity_id: rep.id,
         is_auto_indexed: true,
+        doc_badge: 'Pièce jointe',
       });
     }
   }
 
+  // 4b. Rapports Mensuels Individuels d'Équipe (Module Timesheet & Rapport)
+  const MONTHLY_STATUS_LABELS: Record<string, string> = {
+    BROUILLON: 'Brouillon',
+    SOUMIS: 'Soumis',
+    VALIDE: 'Validé',
+    REJETE: 'À réviser',
+  };
+  for (const mrep of monthlyReports) {
+    if (!mrep) continue;
+    const hasContent = Boolean(
+      (mrep.highlights && mrep.highlights.trim()) ||
+        (mrep.activities && mrep.activities.some((a) => a && (a.activity?.trim() || a.result_output?.trim()))) ||
+        (mrep.b09_a7_rows && mrep.b09_a7_rows.length > 0) ||
+        (mrep.b13_deliverable_rows && mrep.b13_deliverable_rows.length > 0) ||
+        (mrep.difficulties && mrep.difficulties.some((d) => d && d.difficulty?.trim())) ||
+        mrep.status === 'SOUMIS' ||
+        mrep.status === 'VALIDE'
+    );
+    if (!hasContent) continue;
+
+    const expert = findUser(users, mrep.expert_id);
+    const authorName = expert?.full_name || mrep.expert_name || 'Agent SaniNova';
+    const safeName = authorName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const safePeriod = `${mrep.period_year}-${String(mrep.period_month).padStart(2, '0')}`;
+    const periodLabel = mrep.month_name || safePeriod;
+    const statusLabel = MONTHLY_STATUS_LABELS[mrep.status] || mrep.status;
+
+    const hasB09 =
+      (mrep.b09_a7_rows?.length || 0) > 0 ||
+      (mrep.activities || []).some((a) => (a.code_pta || '').toUpperCase().startsWith('B09'));
+    const hasB13 =
+      (mrep.b13_deliverable_rows?.length || 0) > 0 ||
+      (mrep.activities || []).some((a) => (a.code_pta || '').toUpperCase().startsWith('B13'));
+    const inferredMs: MilestoneType = hasB09 && !hasB13 ? 'B09' : hasB13 && !hasB09 ? 'B13' : 'TRANSVERSAL';
+
+    result.push({
+      id: `auto-monthly-report-${mrep.id}`,
+      title: `Rapport mensuel — ${authorName}`,
+      description: [
+        `Statut : ${statusLabel}`,
+        mrep.activities?.length ? `${mrep.activities.length} activité(s)` : '',
+        mrep.highlights ? mrep.highlights.trim().slice(0, 130) : '',
+      ]
+        .filter(Boolean)
+        .join(' • '),
+      file_name: `Rapport_Mensuel_${safePeriod}_${safeName}.pdf`,
+      file_type: 'PDF',
+      mime_type: 'application/pdf',
+      file_size_kb: 48,
+      storage_mode: 'inline',
+      milestone: inferredMs,
+      department: inferDepartment(mrep.zone_or_department || expert?.base_location),
+      uploaded_by: authorName,
+      uploaded_by_id: mrep.expert_id,
+      upload_date: normalizeDateStr(mrep.validation_date || mrep.submission_date || mrep.updated_at || mrep.created_at),
+      category: 'RAPPORT_MISSION',
+      source_module: 'RAPPORTS_EQUIPE',
+      source_label: DOCUMENT_SOURCE_META.RAPPORTS_EQUIPE.label,
+      source_href: '/timesheets',
+      source_folder: `Rapports d'Équipe • ${periodLabel}`,
+      source_entity_id: mrep.id,
+      is_auto_indexed: true,
+      doc_badge: `Rapport mensuel (${statusLabel})`,
+      generated_pdf: {
+        kind: 'MONTHLY_ACTIVITY_REPORT',
+        report: mrep,
+        expert,
+      },
+    });
+  }
+
   // 5. Livrables / Rapports d'activités du Planning Hebdomadaire
   for (const act of weeklyActivities) {
-    if (!act || !act.report_file) continue;
+    if (!act || (!act.report_file && !act.report_name)) continue;
     const ms = normalizeMilestone(act.milestone, act.work_plan_code);
     const expert = findUser(users, act.expert_id);
     const author = act.expert_name || expert?.full_name || 'Agent SaniNova';
@@ -712,12 +892,13 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
       source_entity_id: act.id,
       work_plan_code: act.work_plan_code,
       is_auto_indexed: true,
+      doc_badge: 'Livrable hebdo',
     });
   }
 
   // 6. Justificatifs comptables & reçus du Budget & Finances
   for (const exp of budgetExpenditures) {
-    if (!exp || !exp.receipt_file_url) continue;
+    if (!exp || (!exp.receipt_file_url && !exp.receipt_file_name)) continue;
     const fileName = exp.receipt_file_name || `Justificatif_${exp.expense_code}.pdf`;
     result.push({
       id: `auto-budget-${exp.id}`,
@@ -741,6 +922,55 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
       source_entity_id: exp.id,
       work_plan_code: exp.activity_code,
       is_auto_indexed: true,
+      doc_badge: 'Justificatif comptable',
+    });
+  }
+
+  // 7. Pièces jointes partagées dans le Chat d'Équipe
+  for (const msg of chatMessages) {
+    if (!msg || !msg.attachments || msg.attachments.length === 0) continue;
+    const isVisible =
+      msg.recipient_id === 'ALL' ||
+      !currentUserId ||
+      msg.sender_id === currentUserId ||
+      msg.recipient_id === currentUserId;
+    if (!isVisible) continue;
+
+    const msgDate = normalizeDateStr(msg.created_at);
+    const channelFolder =
+      msg.recipient_id === 'ALL'
+        ? 'Chat Équipe • Canal Général'
+        : `Chat Équipe • Échanges directs (${msg.sender_name || 'Équipe'})`;
+
+    msg.attachments.forEach((att, idx) => {
+      if (!att || (!att.url && !att.name)) return;
+      const fileName = att.name || `Piece_jointe_chat_${idx + 1}`;
+      result.push({
+        id: `auto-chat-${msg.id}-${idx}`,
+        title: fileName.replace(/\.[^/.]+$/, ''),
+        description: msg.content?.trim()
+          ? `Partagé par ${msg.sender_name || 'Équipe'} : « ${msg.content.trim().slice(0, 120)} »`
+          : `Pièce jointe partagée dans le Chat d'équipe par ${msg.sender_name || 'Équipe'}.`,
+        file_name: fileName,
+        file_type: detectDocumentFileType(fileName, att.type),
+        mime_type: att.type,
+        file_size_kb: estimateSizeKbFromDataUrl(att.url, att.size_kb || 0),
+        storage_mode: 'inline',
+        file_url: att.url,
+        milestone: 'TRANSVERSAL',
+        department: 'National',
+        uploaded_by: msg.sender_name || 'Équipe SaniNova',
+        uploaded_by_id: msg.sender_id,
+        upload_date: msgDate,
+        category: 'AUTRE',
+        source_module: 'CHAT',
+        source_label: DOCUMENT_SOURCE_META.CHAT.label,
+        source_href: '/chat',
+        source_folder: channelFolder,
+        source_entity_id: msg.id,
+        is_auto_indexed: true,
+        doc_badge: 'Pièce jointe Chat',
+      });
     });
   }
 
@@ -1205,4 +1435,15 @@ export async function generateMissionReportPdfBlob(spec: GeneratedMissionReportS
   }
 
   return doc.output('blob');
+}
+
+/**
+ * Génère à la demande le PDF officiel pour tout document synthétique indexé dans GED
+ * (Rapport d'équipe de mission ou Rapport mensuel individuel d'équipe).
+ */
+export async function generateUnifiedPdfBlob(spec: GeneratedDocumentPdfSpec): Promise<Blob> {
+  if (spec.kind === 'MONTHLY_ACTIVITY_REPORT') {
+    return generateMonthlyActivityReportPdfBlob(spec.report, spec.expert);
+  }
+  return generateMissionReportPdfBlob(spec);
 }

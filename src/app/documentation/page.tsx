@@ -16,7 +16,7 @@ import {
   buildUnifiedDocuments,
   DOCUMENT_SOURCE_META,
   DocumentSourceModule,
-  generateMissionReportPdfBlob,
+  generateUnifiedPdfBlob,
   UnifiedDocumentItem,
 } from '@/lib/unified-media';
 import {
@@ -74,14 +74,25 @@ const FILE_TYPE_META: Record<DocumentFileType, { label: string; iconBg: string; 
 
 const SOURCE_ACCENTS: Record<DocumentSourceModule, { dot: string; folderBg: string; pill: string }> = {
   MISSIONS: { dot: 'bg-emerald-500', folderBg: 'bg-emerald-50 text-emerald-700 border-emerald-100', pill: 'bg-emerald-50 text-emerald-800' },
+  RAPPORTS_EQUIPE: { dot: 'bg-cyan-500', folderBg: 'bg-cyan-50 text-cyan-700 border-cyan-100', pill: 'bg-cyan-50 text-cyan-800' },
   SEANCES: { dot: 'bg-indigo-500', folderBg: 'bg-indigo-50 text-indigo-700 border-indigo-100', pill: 'bg-indigo-50 text-indigo-800' },
   RAPPORTS: { dot: 'bg-sky-500', folderBg: 'bg-sky-50 text-sky-700 border-sky-100', pill: 'bg-sky-50 text-sky-800' },
   PLANNING: { dot: 'bg-amber-500', folderBg: 'bg-amber-50 text-amber-700 border-amber-100', pill: 'bg-amber-50 text-amber-800' },
   BUDGET: { dot: 'bg-purple-500', folderBg: 'bg-purple-50 text-purple-700 border-purple-100', pill: 'bg-purple-50 text-purple-800' },
+  CHAT: { dot: 'bg-rose-500', folderBg: 'bg-rose-50 text-rose-700 border-rose-100', pill: 'bg-rose-50 text-rose-800' },
   GED: { dot: 'bg-teal-600', folderBg: 'bg-teal-50 text-teal-700 border-teal-100', pill: 'bg-teal-50 text-teal-800' },
 };
 
-const ORDERED_MODULES: DocumentSourceModule[] = ['MISSIONS', 'SEANCES', 'RAPPORTS', 'PLANNING', 'BUDGET', 'GED'];
+const ORDERED_MODULES: DocumentSourceModule[] = [
+  'MISSIONS',
+  'RAPPORTS_EQUIPE',
+  'SEANCES',
+  'RAPPORTS',
+  'PLANNING',
+  'BUDGET',
+  'CHAT',
+  'GED',
+];
 
 function renderFileTypeIcon(type: DocumentFileType, className = 'w-4 h-4') {
   switch (type) {
@@ -119,7 +130,7 @@ async function resolveDocumentBlob(
 ): Promise<Blob | null> {
   if (doc.generated_pdf) {
     onProgress?.(40);
-    const blob = await generateMissionReportPdfBlob(doc.generated_pdf);
+    const blob = await generateUnifiedPdfBlob(doc.generated_pdf);
     onProgress?.(100);
     return blob;
   }
@@ -152,7 +163,7 @@ interface FolderGroup {
 }
 
 function stripFolderPrefix(name: string): string {
-  return name.replace(/^(Mission|Séance|Rapport [^•]+|Planning Hebdo|Budget & Finances|GED Directe)\s*•\s*/i, '').trim() || name;
+  return name.replace(/^(Mission|Séance|Rapports d'Équipe|Rapport [^•]+|Planning Hebdo|Budget & Finances|Chat Équipe|GED Directe)\s*•\s*/i, '').trim() || name;
 }
 
 function DocumentationInner() {
@@ -164,8 +175,10 @@ function DocumentationInner() {
     meetings,
     missions,
     periodicReports,
+    monthlyReports,
     weeklyActivities,
     expenditures,
+    chatMessages,
     users,
     currentUser,
   } = useApp();
@@ -215,7 +228,7 @@ function DocumentationInner() {
   const [deleteTarget, setDeleteTarget] = useState<UnifiedDocumentItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Agrégation temps réel de TOUS les documents + rapports d'équipes de missions
+  // Agrégation temps réel de TOUS les documents, rapports d'équipes et pièces jointes
   const allUnifiedDocs = useMemo(
     () =>
       buildUnifiedDocuments({
@@ -223,11 +236,14 @@ function DocumentationInner() {
         meetings,
         missions,
         periodicReports,
+        monthlyReports,
         weeklyActivities,
         budgetExpenditures: expenditures,
+        chatMessages,
+        currentUserId: currentUser?.id,
         users,
       }),
-    [documents, meetings, missions, periodicReports, weeklyActivities, expenditures, users]
+    [documents, meetings, missions, periodicReports, monthlyReports, weeklyActivities, expenditures, chatMessages, currentUser?.id, users]
   );
 
   const sourceCounts = useMemo(() => {
@@ -236,8 +252,10 @@ function DocumentationInner() {
       SEANCES: 0,
       MISSIONS: 0,
       RAPPORTS: 0,
+      RAPPORTS_EQUIPE: 0,
       PLANNING: 0,
       BUDGET: 0,
+      CHAT: 0,
     };
     for (const d of allUnifiedDocs) {
       counts[d.source_module] = (counts[d.source_module] || 0) + 1;
@@ -506,7 +524,9 @@ function DocumentationInner() {
     if (!hasStoredBinary(doc)) {
       showNotice(
         'error',
-        "Ce document ancien ne contient pas encore de fichier joint. Utilisez « Joindre » pour y associer la pièce."
+        doc.is_auto_indexed
+          ? "Ce fichier est en cours de synchronisation depuis son module d'origine. Réessayez dans quelques instants ou consultez-le depuis le module source."
+          : "Ce document ancien ne contient pas encore de fichier joint. Utilisez « Joindre » pour y associer la pièce."
       );
       return;
     }
@@ -545,7 +565,9 @@ function DocumentationInner() {
         doc,
         loading: false,
         progress: 100,
-        error: "Cette fiche ne contient pas encore de fichier joint. Cliquez sur « Joindre le fichier » pour y déposer la pièce.",
+        error: doc.is_auto_indexed
+          ? "Le contenu de cette pièce jointe est en cours de synchronisation depuis son module d'origine. Patientez quelques instants puis rouvrez l'aperçu."
+          : "Cette fiche ne contient pas encore de fichier joint. Cliquez sur « Joindre le fichier » pour y déposer la pièce.",
         objectUrl: null,
         textContent: null,
         excelSheets: null,

@@ -215,7 +215,7 @@ const REPORT_STATUS_LABELS: Record<MonthlyActivityReport['status'], string> = {
 /**
  * Exporte un Rapport Mensuel Individuel au format PDF conforme au modèle Word Saninova_AFGHS_v2.
  */
-export async function exportMonthlyActivityReportToPdf(
+async function buildMonthlyActivityReportPdf(
   report: MonthlyActivityReport,
   expert?: UserProfile
 ) {
@@ -554,7 +554,26 @@ export async function exportMonthlyActivityReportToPdf(
 
   const safeName = fullName.replace(/[^a-zA-Z0-9_-]+/g, '_');
   const safePeriod = `${report.period_year}-${String(report.period_month).padStart(2, '0')}`;
-  doc.save(`Rapport_Mensuel_${safePeriod}_${safeName}.pdf`);
+  return {
+    doc,
+    fileName: `Rapport_Mensuel_${safePeriod}_${safeName}.pdf`,
+  };
+}
+
+export async function exportMonthlyActivityReportToPdf(
+  report: MonthlyActivityReport,
+  expert?: UserProfile
+) {
+  const { doc, fileName } = await buildMonthlyActivityReportPdf(report, expert);
+  doc.save(fileName);
+}
+
+export async function generateMonthlyActivityReportPdfBlob(
+  report: MonthlyActivityReport,
+  expert?: UserProfile
+): Promise<Blob> {
+  const { doc } = await buildMonthlyActivityReportPdf(report, expert);
+  return doc.output('blob');
 }
 
 /**

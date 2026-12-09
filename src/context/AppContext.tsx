@@ -772,7 +772,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            return filterOutMockMissions(parsed);
+            return hydrateMissionPayloads(filterOutMockMissions(parsed));
           }
         } catch { /* ignore */ }
       }
