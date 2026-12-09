@@ -698,3 +698,22 @@ export function formatFiscalWeekShort(w: FiscalWeek): string {
   }
   return `S${String(w.num).padStart(2, '0')}`;
 }
+
+/**
+ * Retourne la période (mois/année) de Complétude & Promptitude (Jalon B09) à afficher par défaut.
+ * Règle métier : à partir du 05 du mois calendrier en cours, on affiche le mois M-1
+ * (ex. à partir du 05 Décembre 2026 → Novembre 2026 ; avant le 05 Décembre → Octobre 2026).
+ * Borné dans l'année fiscale FY2026-2027 (Octobre 2026 – Septembre 2027).
+ */
+export function getDefaultB09ReportingPeriod(referenceDate?: Date): { month: number; year: number } {
+  const now = referenceDate ? new Date(referenceDate) : new Date();
+  const monthsBack = now.getDate() >= 5 ? 1 : 2;
+  const target = new Date(now.getFullYear(), now.getMonth() - monthsBack, 1);
+  const y = target.getFullYear();
+  const m = target.getMonth() + 1;
+
+  const ym = y * 100 + m;
+  if (ym < 202610) return { month: 10, year: 2026 };
+  if (ym > 202709) return { month: 9, year: 2027 };
+  return { month: m, year: y };
+}

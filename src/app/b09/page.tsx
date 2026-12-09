@@ -11,6 +11,7 @@ import {
   isReadOnlyRole,
 } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
+import { getDefaultB09ReportingPeriod } from '@/lib/fiscal-weeks';
 import ModuleGuard from '@/components/ModuleGuard';
 
 // Définition des 12 mois de l'Année Fiscale FY26-27 (Échéances contractuelles au 20 à 23h59)
@@ -68,10 +69,15 @@ export default function B09Page() {
   const [activeTab, setActiveTab] = useState<'matrice' | 'relances' | 'activites' | 'dossiers' | 'analyse'>('matrice');
   const [showRules, setShowRules] = useState<boolean>(false);
 
+  // Période par défaut (à partir du 05 du mois courant → affiche M-1, ex: dès le 05 Décembre → Novembre)
+  const defaultB09Period = useMemo(() => getDefaultB09ReportingPeriod(), []);
+  const defaultMonthStr = String(defaultB09Period.month);
+  const defaultYearStr = String(defaultB09Period.year);
+
   // Filtres temporels et géographiques : Mois, Année, Département, Zone Sanitaire
   const [selectedQuarter, setSelectedQuarter] = useState<string>('ALL');
-  const [selectedMonth, setSelectedMonth] = useState<string>('10'); // Octobre par défaut
-  const [selectedYear, setSelectedYear] = useState<string>('2026'); // 2026 par défaut
+  const [selectedMonth, setSelectedMonth] = useState<string>(defaultMonthStr);
+  const [selectedYear, setSelectedYear] = useState<string>(defaultYearStr);
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [selectedZone, setSelectedZone] = useState<string>('ALL');
   const [selectedRsco, setSelectedRsco] = useState<string>('ALL');
@@ -90,8 +96,8 @@ export default function B09Page() {
   const [newMetricForm, setNewMetricForm] = useState<Partial<B09MonthlyMetric>>({
     department: 'Atacora',
     zone_name: 'Natitingou-Boukoumbé-Toucountouna (NBT)',
-    period_month: 11,
-    period_year: 2026,
+    period_month: defaultB09Period.month,
+    period_year: defaultB09Period.year,
     expected_reports: 38,
     submitted_on_time: 0,
     submitted_late: 0,
@@ -137,10 +143,10 @@ export default function B09Page() {
 
   // Extraction mois / année pour le calcul de l'échéance du 20 à 23h59
   const [activeMonth, activeYear] = useMemo(() => {
-    const m = selectedMonth === 'ALL' ? 10 : Number(selectedMonth);
-    const y = selectedYear === 'ALL' ? 2026 : Number(selectedYear);
+    const m = selectedMonth === 'ALL' ? defaultB09Period.month : Number(selectedMonth);
+    const y = selectedYear === 'ALL' ? defaultB09Period.year : Number(selectedYear);
     return [m, y];
-  }, [selectedMonth, selectedYear]);
+  }, [selectedMonth, selectedYear, defaultB09Period]);
 
   // Liste des zones disponibles selon le département sélectionné
   const availableB09Zones = useMemo(() => {
@@ -369,7 +375,7 @@ export default function B09Page() {
     e.preventDefault();
     if (!newReminderForm.fosa_name || !newReminderForm.zone_name) return;
 
-    const [m, y] = (selectedMonthKey !== 'ALL' ? selectedMonthKey : '11-2026').split('-').map(Number);
+    const [m, y] = (selectedMonthKey !== 'ALL' ? selectedMonthKey : `${defaultMonthStr}-${defaultYearStr}`).split('-').map(Number);
     const selectedZoneConfig = OFFICIAL_9_ZONES.find(z => z.zone === newReminderForm.zone_name);
 
     const reminder: B09ReminderRecord = {
@@ -746,11 +752,11 @@ export default function B09Page() {
                     </svg>
                     <span>Filtres de Promptitude Jalon B09 eSIGL</span>
                   </div>
-                  {(selectedMonth !== '10' || selectedYear !== '2026' || selectedDept !== 'ALL' || selectedZone !== 'ALL' || selectedRsco !== 'ALL' || searchZone !== '') && (
+                  {(selectedMonth !== defaultMonthStr || selectedYear !== defaultYearStr || selectedDept !== 'ALL' || selectedZone !== 'ALL' || selectedRsco !== 'ALL' || searchZone !== '') && (
                     <button
                       onClick={() => {
-                        setSelectedMonth('10');
-                        setSelectedYear('2026');
+                        setSelectedMonth(defaultMonthStr);
+                        setSelectedYear(defaultYearStr);
                         setSelectedDept('ALL');
                         setSelectedZone('ALL');
                         setSelectedRsco('ALL');

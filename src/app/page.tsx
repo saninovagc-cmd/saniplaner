@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
-import { getCurrentFiscalWeekNum } from '@/lib/fiscal-weeks';
+import { getCurrentFiscalWeekNum, getDefaultB09ReportingPeriod } from '@/lib/fiscal-weeks';
 import ModuleGuard from '@/components/ModuleGuard';
 import { ALL_MODULES, isBoardMember, isOperationalStaff } from '@/types';
 
@@ -112,9 +112,21 @@ export default function DashboardPage() {
   // ====================================================================
   // 4. STATS B09 (Promptitude & Complétude eSIGL - 356 FOSA)
   // ====================================================================
-  // Filtre de référence globale sur Octobre 2026 (base contractuelle initiale)
+  // Période active par défaut : à partir du 05 du mois calendrier → mois M-1 (ex: dès le 05 Déc → Novembre)
+  const defaultB09Period = useMemo(() => getDefaultB09ReportingPeriod(), []);
+  const defaultB09MonthStr = String(defaultB09Period.month);
+  const defaultB09YearStr = String(defaultB09Period.year);
+
+  const activeB09PeriodMetrics = (b09Metrics || []).filter(
+    m => m?.period_month === defaultB09Period.month && m?.period_year === defaultB09Period.year
+  );
   const octMetrics = (b09Metrics || []).filter(m => m?.period_month === 10 && m?.period_year === 2026);
-  const targetB09Metrics = octMetrics.length > 0 ? octMetrics : (b09Metrics || []).slice(0, 9);
+  const targetB09Metrics =
+    activeB09PeriodMetrics.length > 0
+      ? activeB09PeriodMetrics
+      : octMetrics.length > 0
+        ? octMetrics
+        : (b09Metrics || []).slice(0, 9);
 
   const totalB09Expected = targetB09Metrics.reduce((s, m) => s + (m?.expected_reports || 0), 0);
   const totalB09OnTime = targetB09Metrics.reduce((s, m) => s + (m?.submitted_on_time || 0), 0);
@@ -124,8 +136,8 @@ export default function DashboardPage() {
   const b09TargetMet = b09GlobalRate >= 70;
 
   // Filtres interactifs du Jalon B09 sur le Dashboard (Mois, Année, Département, Zone)
-  const [b09FilterMonth, setB09FilterMonth] = useState<string>('10'); // Octobre par défaut
-  const [b09FilterYear, setB09FilterYear] = useState<string>('2026'); // 2026 par défaut
+  const [b09FilterMonth, setB09FilterMonth] = useState<string>(defaultB09MonthStr);
+  const [b09FilterYear, setB09FilterYear] = useState<string>(defaultB09YearStr);
   const [b09FilterDept, setB09FilterDept] = useState<string>('ALL'); // Tous par défaut
   const [b09FilterZone, setB09FilterZone] = useState<string>('ALL'); // Toutes par défaut
 
@@ -658,11 +670,11 @@ export default function DashboardPage() {
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                   Couverture & Promptitude eSIGL par Zone Sanitaire (Jalon B09)
                 </h3>
-                {(b09FilterMonth !== '10' || b09FilterYear !== '2026' || b09FilterDept !== 'ALL' || b09FilterZone !== 'ALL') && (
+                {(b09FilterMonth !== defaultB09MonthStr || b09FilterYear !== defaultB09YearStr || b09FilterDept !== 'ALL' || b09FilterZone !== 'ALL') && (
                   <button
                     onClick={() => {
-                      setB09FilterMonth('10');
-                      setB09FilterYear('2026');
+                      setB09FilterMonth(defaultB09MonthStr);
+                      setB09FilterYear(defaultB09YearStr);
                       setB09FilterDept('ALL');
                       setB09FilterZone('ALL');
                     }}
