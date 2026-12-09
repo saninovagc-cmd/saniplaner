@@ -1014,12 +1014,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         const missionMap = new Map<string, FieldMission>();
-        cloudMissions.forEach(m => { if (m && m.id && !deletedIds.has(m.id)) missionMap.set(m.id, m); });
-        // Fusionner les missions locales sans écraser les PDF cloud ni perdre les rapports d'équipe
-        localMissions.forEach(m => {
+        // Le cloud fait foi pour les médias (photos, PDF, rapports d'équipes) ;
+        // localStorage ne sert qu'à préserver d'éventuelles saisies locales plus récentes non encore synchronisées
+        localMissions.forEach(m => { if (m && m.id && !deletedIds.has(m.id)) missionMap.set(m.id, m); });
+        cloudMissions.forEach(m => {
           if (m && m.id && !deletedIds.has(m.id)) {
-            const existing = missionMap.get(m.id);
-            missionMap.set(m.id, existing ? mergeMissionRecords(existing, m) : m);
+            const localExisting = missionMap.get(m.id);
+            missionMap.set(m.id, localExisting ? mergeMissionRecords(localExisting, m) : m);
           }
         });
         // Si une écriture est survenue pendant le téléchargement cloud, ne pas écraser l'état en cours

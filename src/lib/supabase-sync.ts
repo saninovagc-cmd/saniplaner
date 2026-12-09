@@ -714,8 +714,51 @@ export function mergeMissionRecords(existing: any, incoming: any): any {
   const exTeams: any[] = Array.isArray(existing.teams) ? existing.teams : [];
   const inTeams: any[] = Array.isArray(incoming.teams) ? incoming.teams : [];
 
+  // Index de secours des data_url non vides depuis `existing` pour ne jamais écraser
+  // un fichier/photo réel par une chaîne vide issue d'un cache localStorage allégé
+  const exIovDataById = new Map<string, string>();
+  (existing.iov_items || []).forEach((item: any) => {
+    if (item?.id && item?.data_url) exIovDataById.set(item.id, item.data_url);
+  });
+  const exOrderDataById = new Map<string, string>();
+  const exOrderDataByName = new Map<string, string>();
+  const indexOrder = (po: any) => {
+    if (po?.data_url) {
+      if (po.id) exOrderDataById.set(po.id, po.data_url);
+      if (po.file_name) exOrderDataByName.set(po.file_name, po.data_url);
+    }
+  };
+  (existing.person_orders || []).forEach(indexOrder);
+  exTeams.forEach(t => (t?.person_orders || []).forEach(indexOrder));
+
+  const restoreOrderData = (orders: any) =>
+    Array.isArray(orders)
+      ? orders.map((po: any) => {
+          if (!po || po.data_url) return po;
+          const fallback = (po.id && exOrderDataById.get(po.id)) || (po.file_name && exOrderDataByName.get(po.file_name));
+          return fallback ? { ...po, data_url: fallback } : po;
+        })
+      : orders;
+
+  const restoredTdrFile =
+    incoming.tdr_file && !incoming.tdr_file.data_url && existing.tdr_file?.data_url
+      ? { ...incoming.tdr_file, data_url: existing.tdr_file.data_url }
+      : incoming.tdr_file || existing.tdr_file;
+
+  const restoreIovList = (items: any[]) =>
+    items.map((item: any) => {
+      if (!item || item.data_url) return item;
+      const fallback = item.id ? exIovDataById.get(item.id) : undefined;
+      return fallback ? { ...item, data_url: fallback } : item;
+    });
+
   if (inTeams.length === 0 && exTeams.length === 0) {
-    return incoming;
+    return {
+      ...incoming,
+      tdr_file: restoredTdrFile,
+      person_orders: restoreOrderData(incoming.person_orders),
+      iov_items: Array.isArray(incoming.iov_items) ? restoreIovList(incoming.iov_items) : incoming.iov_items,
+    };
   }
 
   const reportTime = (rep: any): number => {
@@ -727,7 +770,7 @@ export function mergeMissionRecords(existing: any, incoming: any): any {
   };
 
   const hasContent = (rep: any): boolean =>
-    Boolean(rep && (rep.report_status && rep.report_status !== 'NON_REMPLI' || (rep.mission_report_summary || '').trim().length > 0));
+    Boolean(rep && ((rep.report_status && rep.report_status !== 'NON_REMPLI') || (rep.mission_report_summary || '').trim().length > 0));
 
   const preservedExistingTeamIds = new Set<string>();
   const exTeamById = new Map<string, any>();
@@ -735,7 +778,8 @@ export function mergeMissionRecords(existing: any, incoming: any): any {
 
   const mergedTeams = (inTeams.length > 0 ? inTeams : exTeams).map(inT => {
     const exT = exTeamById.get(inT.id);
-    if (!exT) return inT;
+    const mergedPersonOrders = restoreOrderData(inT.person_orders);
+    if (!exT) return { ...inT, person_orders: mergedPersonOrders };
 
     const exRep = exT.report;
     const inRep = inT.report;
@@ -756,14 +800,21 @@ export function mergeMissionRecords(existing: any, incoming: any): any {
 
     return {
       ...inT,
+      person_orders: mergedPersonOrders,
       report: chosenReport,
     };
   });
 
-  // Fusion des iov_items : préserver les documents/photos des équipes dont le rapport a été conservé depuis le cloud
+  // Fusion des iov_items : préserver les documents/photos des équipes dont le rapport a été conservé
+  // et restaurer tout data_url non vide s'il avait été allégé côté localStorage
   const mergedIovMap = new Map<string, any>();
   (incoming.iov_items || []).forEach((item: any) => {
-    if (item?.id) mergedIovMap.set(item.id, item);
+    if (!item?.id) return;
+    if (!item.data_url && exIovDataById.has(item.id)) {
+      mergedIovMap.set(item.id, { ...item, data_url: exIovDataById.get(item.id) });
+    } else {
+      mergedIovMap.set(item.id, item);
+    }
   });
   (existing.iov_items || []).forEach((item: any) => {
     if (!item?.id || mergedIovMap.has(item.id)) return;
@@ -790,6 +841,8 @@ export function mergeMissionRecords(existing: any, incoming: any): any {
 
   return {
     ...incoming,
+    tdr_file: restoredTdrFile,
+    person_orders: restoreOrderData(incoming.person_orders),
     teams: mergedTeams,
     iov_items: mergedIovs,
     photos_count: photosCount,

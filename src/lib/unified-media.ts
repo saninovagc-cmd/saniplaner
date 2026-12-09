@@ -1031,45 +1031,173 @@ export function buildUnifiedGalleryAlbums(input: BuildUnifiedGalleryInput): Unif
     });
   }
 
-  // 2. Photos des Missions de Terrain (IOV type === 'PHOTO')
+  // 2. Photos des Missions de Terrain (IOV PHOTO + images jointes dans les rapports d'équipes)
+  const isImageIov = (iov: any): boolean => {
+    if (!iov) return false;
+    if (iov.type === 'PHOTO') return true;
+    const url = String(iov.data_url || '').toLowerCase();
+    if (url.startsWith('data:image/')) return true;
+    const name = String(iov.file_name || '').toLowerCase();
+    return /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif|svg)$/.test(name);
+  };
+
   for (const mission of missions) {
     if (!mission) continue;
     const photoIovs = (mission.iov_items || []).filter(
-      (iov) => iov && iov.type === 'PHOTO' && Boolean(iov.data_url)
+      (iov) =>
+        isImageIov(iov) &&
+        hasFileSource(iov.data_url, (iov as { chunk_ids?: string[] }).chunk_ids)
     );
     if (photoIovs.length === 0) continue;
 
     const ms = normalizeMilestone(mission.milestone, mission.work_plan_code);
     const actMeta = resolveActivityTitle(mission.work_plan_code, mission.work_plan_title || `Mission terrain (${ms})`);
     const leadUser = findUser(users, mission.lead_expert_id);
-    const loc = [mission.department, mission.zone_sanitaire].filter(Boolean).join(' — ') || 'Zone d’intervention';
+    const missionTeams = mission.teams || [];
+    const codePrefix = mission.code ? `[${mission.code}] ` : '';
 
-    albums.push({
-      id: `auto-gal-mission-${mission.id}`,
-      title: `${mission.code ? `[${mission.code}] ` : ''}${mission.title}`,
-      milestone: ms,
-      activity_id: actMeta.id,
-      activity_code: actMeta.code,
-      activity_title: actMeta.title,
-      location: loc,
-      date: normalizeDateStr(mission.departure_date),
-      author_id: mission.lead_expert_id || 'usr-dir',
-      author_name: leadUser?.full_name || mission.report_author_name || 'Équipe Terrain',
-      author_role: leadUser?.title || 'Chef de mission',
-      photos: photoIovs.map((iov, idx) => ({
-        id: `auto-gal-mp-${mission.id}-${iov.id || idx}`,
-        url: iov.data_url!,
+    const toGalleryPhotos = (items: typeof photoIovs, scopeKey: string): UnifiedGalleryPhoto[] =>
+      items.map((iov, idx) => ({
+        id: `auto-gal-mp-${mission.id}-${scopeKey}-${iov.id || idx}`,
+        url: iov.data_url || '',
         caption: [iov.team_name, iov.title || iov.description || iov.file_name].filter(Boolean).join(' — '),
         file_name: iov.file_name,
         size_kb: estimateSizeKbFromDataUrl(iov.data_url, iov.file_size_kb || 0),
         uploaded_at: normalizeDateStr(iov.uploaded_at || mission.departure_date),
-      })),
-      created_at: normalizeDateStr(mission.departure_date),
-      source_module: 'MISSIONS',
-      source_label: GALLERY_SOURCE_META.MISSIONS.label,
-      source_href: '/missions',
-      is_auto_synced: true,
-    });
+        chunk_ids: (iov as { chunk_ids?: string[] }).chunk_ids,
+      }));
+
+    if (missionTeams.length > 1) {
+      // Ventiler les photos par équipe afin que chaque équipe (et son chef d'équipe) dispose de son dossier dédié dans la Galerie
+      const groupedByTeam = new Map<string, typeof photoIovs>();
+      const unassignedPhotos: typeof photoIovs = [];
+
+      for (const iov of photoIovs) {
+        let matchedTeam = iov.team_id
+          ? missionTeams.find((t) => t && t.id === iov.team_id)
+          : undefined;
+        if (!matchedTeam && iov.team_name) {
+          const targetName = iov.team_name.trim().toLowerCase();
+          matchedTeam = missionTeams.find((t) => t && t.name.trim().toLowerCase() === targetName);
+        }
+        if (!matchedTeam && iov.uploaded_by) {
+          const uploaderLower = iov.uploaded_by.trim().toLowerCase();
+          matchedTeam = missionTeams.find((t) => {
+            if (!t) return false;
+            const tLead = findUser(users, t.lead_expert_id);
+            if (tLead && tLead.full_name.trim().toLowerCase() === uploaderLower) return true;
+            if (t.report?.report_author_name && t.report.report_author_name.trim().toLowerCase() === uploaderLower) return true;
+            return (t.companion_expert_ids || []).some((cid) => {
+              const cu = findUser(users, cid);
+              return cu && cu.full_name.trim().toLowerCase() === uploaderLower;
+            });
+          });
+        }
+
+        if (matchedTeam) {
+          const list = groupedByTeam.get(matchedTeam.id) || [];
+          list.push(iov);
+          groupedByTeam.set(matchedTeam.id, list);
+        } else {
+          unassignedPhotos.push(iov);
+        }
+      }
+
+      for (const team of missionTeams) {
+        if (!team) continue;
+        const teamPhotos = groupedByTeam.get(team.id);
+        if (!teamPhotos || teamPhotos.length === 0) continue;
+
+        const teamLead = findUser(users, team.report?.report_author_id || team.lead_expert_id);
+        const teamLoc =
+          [team.departments?.join(', '), team.zones_sanitaires?.join(', ')].filter(Boolean).join(' — ') ||
+          [mission.department, mission.zone_sanitaire].filter(Boolean).join(' — ') ||
+          'Zone d’intervention';
+        const teamDate = normalizeDateStr(
+          team.report?.report_date || teamPhotos[0]?.uploaded_at || mission.departure_date
+        );
+
+        albums.push({
+          id: `auto-gal-mission-${mission.id}-team-${team.id}`,
+          title: `${codePrefix}${mission.title} — ${team.name}`,
+          milestone: ms,
+          activity_id: actMeta.id,
+          activity_code: actMeta.code,
+          activity_title: actMeta.title,
+          location: teamLoc,
+          date: teamDate,
+          author_id: team.report?.report_author_id || team.lead_expert_id || mission.lead_expert_id || 'usr-dir',
+          author_name:
+            team.report?.report_author_name ||
+            teamLead?.full_name ||
+            teamPhotos[0]?.uploaded_by ||
+            leadUser?.full_name ||
+            'Équipe Terrain',
+          author_role: teamLead?.title || `Chef d’équipe — ${team.name}`,
+          photos: toGalleryPhotos(teamPhotos, team.id),
+          created_at: teamDate,
+          source_module: 'MISSIONS',
+          source_label: GALLERY_SOURCE_META.MISSIONS.label,
+          source_href: '/missions',
+          is_auto_synced: true,
+        });
+      }
+
+      if (unassignedPhotos.length > 0) {
+        const loc = [mission.department, mission.zone_sanitaire].filter(Boolean).join(' — ') || 'Zone d’intervention';
+        albums.push({
+          id: `auto-gal-mission-${mission.id}`,
+          title: `${codePrefix}${mission.title}`,
+          milestone: ms,
+          activity_id: actMeta.id,
+          activity_code: actMeta.code,
+          activity_title: actMeta.title,
+          location: loc,
+          date: normalizeDateStr(mission.departure_date),
+          author_id: mission.lead_expert_id || 'usr-dir',
+          author_name: leadUser?.full_name || mission.report_author_name || 'Équipe Terrain',
+          author_role: leadUser?.title || 'Chef de mission',
+          photos: toGalleryPhotos(unassignedPhotos, 'global'),
+          created_at: normalizeDateStr(mission.departure_date),
+          source_module: 'MISSIONS',
+          source_label: GALLERY_SOURCE_META.MISSIONS.label,
+          source_href: '/missions',
+          is_auto_synced: true,
+        });
+      }
+    } else {
+      const singleTeam = missionTeams[0];
+      const singleLead = findUser(users, singleTeam?.report?.report_author_id || singleTeam?.lead_expert_id || mission.lead_expert_id);
+      const loc =
+        [singleTeam?.departments?.join(', ') || mission.department, singleTeam?.zones_sanitaires?.join(', ') || mission.zone_sanitaire]
+          .filter(Boolean)
+          .join(' — ') || 'Zone d’intervention';
+
+      albums.push({
+        id: `auto-gal-mission-${mission.id}`,
+        title: `${codePrefix}${mission.title}${singleTeam?.name ? ` — ${singleTeam.name}` : ''}`,
+        milestone: ms,
+        activity_id: actMeta.id,
+        activity_code: actMeta.code,
+        activity_title: actMeta.title,
+        location: loc,
+        date: normalizeDateStr(singleTeam?.report?.report_date || mission.departure_date),
+        author_id: singleTeam?.report?.report_author_id || singleTeam?.lead_expert_id || mission.lead_expert_id || 'usr-dir',
+        author_name:
+          singleTeam?.report?.report_author_name ||
+          singleLead?.full_name ||
+          photoIovs[0]?.uploaded_by ||
+          mission.report_author_name ||
+          'Équipe Terrain',
+        author_role: singleLead?.title || 'Chef de mission',
+        photos: toGalleryPhotos(photoIovs, 'all'),
+        created_at: normalizeDateStr(mission.departure_date),
+        source_module: 'MISSIONS',
+        source_label: GALLERY_SOURCE_META.MISSIONS.label,
+        source_href: '/missions',
+        is_auto_synced: true,
+      });
+    }
   }
 
   // 3. Photos des Séances & Réunions (photos[] + pièces jointes de type IMAGE via "+ Ajouter")
