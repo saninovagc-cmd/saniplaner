@@ -5,7 +5,9 @@ import { useSearchParams } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { WorkPlanActivity, WorkPlanSubActivity, MilestoneType, ActivityStatus, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
+import { REVISED_SCHEDULE_MONTH_KEYS } from '@/lib/schedule-revision';
 import ModuleGuard from '@/components/ModuleGuard';
+import { InterventionZoneSelector } from '@/components/InterventionZoneSelector';
 import WorkPlanSubActivitiesView from '@/components/work-plan/WorkPlanSubActivitiesView';
 
 function WorkPlanInner() {
@@ -731,30 +733,8 @@ function WorkPlanInner() {
                   const isTransversal = act.milestone === 'TRANSVERSAL';
                   const isB09 = act.milestone === 'B09';
 
-                  // Official schedule months mapping from Section 4
-                  const activeMonthsMap: Record<string, string[]> = {
-                    'B09/B13.1': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar'],
-                    'B09.1': ['dec', 'jun'],
-                    'B09.2': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'],
-                    'B09.3': ['oct', 'nov'],
-                    'B09.4': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'],
-                    'B09.5': ['jan', 'jul'],
-                    'B09.6': ['nov', 'feb', 'may', 'aug'],
-                    'B09.7': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'],
-                    'B13.1': ['nov', 'dec', 'may', 'jun'],
-                    'B13.2': ['feb', 'aug'],
-                    'B13.3': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'],
-                    'B13.4': ['dec', 'mar', 'jun', 'sep'],
-                    'B13.5': ['jan'],
-                    'B13.6': ['may', 'aug'],
-                    'B13.7': ['nov', 'may'],
-                    'B13.8': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'],
-                    'B13.9': ['jun', 'jul', 'aug', 'sep'],
-                    'B13.10': ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'],
-                    'B13.11': ['jan', 'feb', 'mar'],
-                  };
-
-                  const activeMonths = activeMonthsMap[act.code] || [];
+                  // Calendrier officiel révisé (« Planning de réalisation des activités »)
+                  const activeMonths = REVISED_SCHEDULE_MONTH_KEYS[act.code] || [];
                   const hasVerif = act.code === 'B09.7' || act.code === 'B13.10';
 
                   const monthKeys = ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'];
@@ -1020,13 +1000,12 @@ function WorkPlanInner() {
                 </div>
                 )}
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Zone Géographique</label>
-                  <input
-                    type="text"
+                <div className="sm:col-span-2">
+                  <InterventionZoneSelector
+                    compact
+                    label="Zone Géographique d’intervention"
                     value={formData.geographic_zone || ''}
-                    onChange={(e) => setFormData({ ...formData, geographic_zone: e.target.value })}
-                    className="w-full border border-slate-200 rounded p-2 outline-none focus:border-teal-700"
+                    onChange={(val) => setFormData({ ...formData, geographic_zone: val })}
                   />
                 </div>
               </div>

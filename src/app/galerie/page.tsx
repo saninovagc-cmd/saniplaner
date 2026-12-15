@@ -644,20 +644,16 @@ export default function GaleriePage() {
                 Galerie Photos de Terrain &amp; Activités
               </h1>
               <p className="text-teal-100/80 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-                Centralisation automatique de toutes les photos chargées dans Missions, Séances, Formations, Planning Hebdo et Albums Galerie — classées par dossier, jalon et activité.
+                Centralisation automatique de toutes les photos chargées dans Missions, Séances, Formations et Planning Hebdo — classées par dossier, jalon et activité.
               </p>
             </div>
 
             <div className="flex items-center flex-wrap gap-2.5">
               {!isPartner ? (
-                <button
-                  type="button"
-                  onClick={handleOpenCreateModal}
-                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center space-x-2 active:scale-95"
-                >
-                  <span className="text-base font-black">+</span>
-                  <span>Charger des Photos</span>
-                </button>
+                <span className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 text-teal-100 border border-white/15 inline-flex items-center space-x-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Migration automatique depuis les modules</span>
+                </span>
               ) : (
                 <span className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-500/20 text-blue-200 border border-blue-400/40">
                   {currentUser?.role === 'conseil_admin' ? "👁️ Conseil d'Administration (Lecture seule)" : '👁️ Mode Consultation Seule (PSI / ABMS)'}
@@ -877,7 +873,7 @@ export default function GaleriePage() {
                 </div>
                 <h3 className="text-base font-bold text-slate-800">Aucun album photo trouvé</h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Aucun album photo ne correspond aux critères de filtre sélectionnés. Essayez de réinitialiser vos filtres ou de charger de nouvelles photos depuis le bouton ci-dessus.
+                  Aucun album photo ne correspond aux critères de filtre sélectionnés. Les photos déposées dans Missions, Séances, Formations et Planning Hebdo migrent automatiquement dans cette galerie.
                 </p>
                 {(selectedSource !== 'ALL' || selectedMilestone !== 'ALL' || selectedActivity !== 'ALL' || selectedDept !== 'ALL' || selectedAuthor !== 'ALL' || searchQuery.trim() !== '') && (
                   <button
@@ -967,8 +963,8 @@ export default function GaleriePage() {
                         )}
                       </div>
 
-                      {/* MINIATURES SECONDAIRES DE L'ALBUM (photos #2+ uniquement, + bouton Ajout) */}
-                      {(item.photos.length > 1 || (!isPartner && canAddMore)) && (
+                      {/* MINIATURES SECONDAIRES DE L'ALBUM (photos #2+ uniquement) */}
+                      {item.photos.length > 1 && (
                       <div className="p-3 bg-slate-50/80 border-b border-slate-100 flex items-center space-x-2 overflow-x-auto">
                         {item.photos.slice(1).map((p, idx) => (
                           <button
@@ -988,22 +984,6 @@ export default function GaleriePage() {
                             </span>
                           </button>
                         ))}
-
-                        {/* Bouton ajouter une photo à la suite si album Galerie < 7 */}
-                        {!isPartner && canAddMore && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const rawItem = galleryItems.find((g) => g.id === item.id);
-                              if (rawItem) handleOpenQuickAddPhoto(rawItem);
-                            }}
-                            className="w-12 h-12 rounded-lg border-2 border-dashed border-teal-300 hover:border-teal-600 bg-teal-50 hover:bg-teal-100 text-teal-800 flex flex-col items-center justify-center shrink-0 transition"
-                            title="Ajouter une photo supplémentaire à cette mission (Max 7)"
-                          >
-                            <span className="text-sm font-black">+</span>
-                            <span className="text-[8px] font-bold">Ajout</span>
-                          </button>
-                        )}
                       </div>
                       )}
 

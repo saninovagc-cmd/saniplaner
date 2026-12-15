@@ -15,6 +15,7 @@ import {
   isOperationalStaff,
 } from '@/types';
 import { FISCAL_MONTHS, FISCAL_QUARTERS } from '@/lib/fiscal-weeks';
+import { InterventionZoneSelector } from '@/components/InterventionZoneSelector';
 import { canUserApproveTimesheet, getTimesheetApprover } from '@/lib/timesheet-export';
 import {
   PTA_SUGGESTED_CODES,
@@ -1304,18 +1305,22 @@ export default function MonthlyActivityReportSection({
                   </span>
                   <span className="text-slate-700">{formExpert?.title || 'Consultant AFGHS'}</span>
                 </div>
-                <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-600 block mb-1">
-                    Département / Zone couverte
-                  </label>
-                  <input
-                    type="text"
-                    disabled={isViewOnly}
-                    value={formZone}
-                    onChange={(e) => setFormZone(e.target.value)}
-                    placeholder="Ex. : Atlantique, Atacora, National..."
-                    className="w-full px-2.5 py-1 border border-slate-300 rounded bg-slate-50 outline-none focus:border-teal-700 text-xs"
-                  />
+                <div className="sm:col-span-3">
+                  {isViewOnly ? (
+                    <>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        Département / Zone couverte
+                      </span>
+                      <span className="text-slate-700 font-medium">{formZone || 'National'}</span>
+                    </>
+                  ) : (
+                    <InterventionZoneSelector
+                      compact
+                      label="Département / Zone sanitaire couverte"
+                      value={formZone}
+                      onChange={setFormZone}
+                    />
+                  )}
                 </div>
               </div>
 

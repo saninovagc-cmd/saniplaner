@@ -25,6 +25,7 @@ import {
 } from '@/lib/document-storage';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
+import { InterventionZoneSelector } from '@/components/InterventionZoneSelector';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -2662,23 +2663,17 @@ export default function SeancesPage() {
                     </div>
                   </div>
 
-                  {/* SI EN PRÉSENTIEL : SAISIR LE NOM DU LIEU */}
+                  {/* SI EN PRÉSENTIEL : CHOISIR DÉPARTEMENT / ZONE SANITAIRE / AUTRE */}
                   {formData.format !== 'EN_LIGNE' && (
-                    <div className="bg-emerald-50/60 p-3.5 rounded-xl border border-emerald-300 space-y-1.5 animate-fadeIn">
-                      <label className="block font-bold text-emerald-950 text-xs">
-                        Nom du Lieu / Salle de réunion (Présentiel) *
-                      </label>
-                      <input
-                        type="text"
+                    <div className="animate-fadeIn">
+                      <InterventionZoneSelector
+                        compact
                         required={formData.format === 'PRESENTIEL'}
-                        placeholder=""
+                        label="Lieu / Zone d’intervention (Présentiel)"
                         value={formData.location || ''}
-                        onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                        className="w-full text-xs border border-emerald-300 rounded p-2 outline-none focus:border-emerald-700 font-medium bg-white shadow-2xs"
+                        onChange={(val) => setFormData({ ...formData, location: val })}
+                        placeholder="Ex: Cotonou — Salle de réunion, Ministère de la Santé, Bohicon..."
                       />
-                      <span className="text-[11px] text-emerald-800 block">
-                        Renseignez l’adresse, le nom de la salle, du ministère, de la direction ou la ville d’accueil.
-                      </span>
                     </div>
                   )}
 

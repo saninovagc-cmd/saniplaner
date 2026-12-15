@@ -18,6 +18,7 @@ import {
 } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
+import { StructuredMissionZoneSelector } from '@/components/InterventionZoneSelector';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -1838,30 +1839,27 @@ export default function FormationsPage() {
                           />
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Département :</label>
-                            <select
-                              value={formData.department || 'Atacora'}
-                              onChange={(e) => setFormData(prev => ({ ...prev, department: e.target.value }))}
-                              className="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white"
-                            >
-                              {departmentOptions.map(dept => (
-                                <option key={dept} value={dept}>{dept}</option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Zone Sanitaire :</label>
-                            <input
-                              type="text"
-                              value={formData.zone_sanitaire || ''}
-                              onChange={(e) => setFormData(prev => ({ ...prev, zone_sanitaire: e.target.value }))}
-                              placeholder=""
-                              className="w-full text-xs border border-slate-300 rounded-lg p-2"
-                            />
-                          </div>
+                        <div className="space-y-3">
+                          <StructuredMissionZoneSelector
+                            title="Département & Zone Sanitaire d'intervention"
+                            departments={
+                              formData.department
+                                ? formData.department.split(',').map(s => s.trim()).filter(Boolean)
+                                : []
+                            }
+                            zones={
+                              formData.zone_sanitaire
+                                ? formData.zone_sanitaire.split(',').map(s => s.trim()).filter(Boolean)
+                                : []
+                            }
+                            onChange={(nextDepts, nextZones) =>
+                              setFormData(prev => ({
+                                ...prev,
+                                department: nextDepts.join(', ') || 'Atacora',
+                                zone_sanitaire: nextZones.join(', '),
+                              }))
+                            }
+                          />
 
                           <div>
                             <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1870,10 +1868,10 @@ export default function FormationsPage() {
                             <input
                               type="text"
                               required={formData.format === 'PRESENTIEL'}
-                              placeholder=""
+                              placeholder="Ex: Salle de conférence DDS, Hôtel..."
                               value={formData.location || ''}
                               onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
-                              className="w-full text-xs border border-slate-300 rounded-lg p-2"
+                              className="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white"
                             />
                           </div>
                         </div>

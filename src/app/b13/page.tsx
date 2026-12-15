@@ -253,18 +253,22 @@ export default function B13Page() {
       ? Math.round(b13Items.reduce((acc, curr) => acc + (curr.progress_pct || 0), 0) / totalItems)
       : 0;
 
-    // Échéance la plus proche
+    // Échéance la plus proche (en excluant les items déjà validés/transmis et en comparant à fin de journée)
     const now = new Date();
-    const sortedUpcoming = [...b13Items]
-      .filter(i => i.status !== 'VALIDE')
-      .sort((a, b) => new Date(a.execution_date).getTime() - new Date(b.execution_date).getTime());
-    const nextItem = sortedUpcoming[0] || null;
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const pendingItems = [...b13Items]
+      .filter(i => i.status !== 'VALIDE' && i.status !== 'TRANSMIS' && Boolean(i.execution_date))
+      .sort((a, b) => new Date(`${a.execution_date}T23:59:59`).getTime() - new Date(`${b.execution_date}T23:59:59`).getTime());
+    const upcomingNotPast = pendingItems.find(
+      i => new Date(`${i.execution_date}T23:59:59`).getTime() >= todayMidnight
+    );
+    const nextItem = upcomingNotPast || pendingItems[0] || null;
 
-    let daysToNext = null;
+    let daysToNext: number | null = null;
     if (nextItem) {
-      const d = new Date(nextItem.execution_date);
-      const diffMs = d.getTime() - now.getTime();
-      daysToNext = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      const [yy, mm, dd] = nextItem.execution_date.split('-').map(Number);
+      const targetMidnight = new Date(yy, (mm || 1) - 1, dd || 1).getTime();
+      daysToNext = Math.round((targetMidnight - todayMidnight) / (1000 * 60 * 60 * 24));
     }
 
     return {
@@ -833,10 +837,16 @@ export default function B13Page() {
               <div>
                 <div className="flex items-baseline gap-2">
                   <span className={`text-2xl font-black ${
-                    stats.daysToNext !== null && stats.daysToNext < 15 ? 'text-rose-600' :
-                    stats.daysToNext !== null && stats.daysToNext < 30 ? 'text-amber-600' : 'text-teal-800'
+                    stats.daysToNext !== null && stats.daysToNext < 0 ? 'text-rose-600' :
+                    stats.daysToNext !== null && stats.daysToNext < 15 ? 'text-amber-600' : 'text-teal-800'
                   }`}>
-                    {stats.daysToNext !== null ? (stats.daysToNext > 0 ? `J-${stats.daysToNext}` : 'Échu') : '—'}
+                    {stats.daysToNext !== null
+                      ? stats.daysToNext > 0
+                        ? `J-${stats.daysToNext}`
+                        : stats.daysToNext === 0
+                        ? "Aujourd'hui"
+                        : 'Échu'
+                      : '—'}
                   </span>
                   <span className="text-xs font-bold text-slate-700 font-mono">
                     {stats.nextItem.execution_date}

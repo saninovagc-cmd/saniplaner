@@ -24,6 +24,7 @@ export const PTA_SUGGESTED_CODES = [
   'B13.8',
   'B13.9',
   'B13.10',
+  'B13.11',
   'COORD',
 ];
 
@@ -102,7 +103,7 @@ export const DEFAULT_OPERATIONAL_INDICATORS: ReadonlyArray<
     code: 'B13.7',
     group: 'B13',
     label: 'POA des zones sanitaires élaborés / actualisés',
-    target: '9 POA (nov. 2026, mai 2027)',
+    target: '9 POA (déc. 2026, mai 2027)',
   },
   {
     code: 'B13.8',

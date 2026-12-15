@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { WeeklyActivity, WeeklyActivityStatus, MilestoneType, WeeklyActivityPhoto, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
+import { InterventionZoneSelector } from '@/components/InterventionZoneSelector';
 import {
   FISCAL_YEAR,
   FISCAL_WEEKS_LIST,
@@ -3702,16 +3703,12 @@ export default function PlanningHebdoPage() {
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Lieu d’exécution</label>
-                      <input
-                        type="text"
-                        value={activityForm.location || ''}
-                        onChange={(e) => setActivityForm({ ...activityForm, location: e.target.value })}
-                        placeholder=""
-                        className="w-full border border-slate-300 rounded p-2 outline-none focus:border-teal-700"
-                      />
-                    </div>
+                    <InterventionZoneSelector
+                      compact
+                      label="Lieu d’exécution / Zone d’intervention"
+                      value={activityForm.location || ''}
+                      onChange={(val) => setActivityForm({ ...activityForm, location: val })}
+                    />
 
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">Résultat attendu / Livrable</label>
@@ -4169,17 +4166,13 @@ export default function PlanningHebdoPage() {
                             </div>
 
                             {/* Lieu & Résultat attendu */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block font-semibold text-slate-700 mb-1">Lieu d’exécution</label>
-                                <input
-                                  type="text"
-                                  value={item.location}
-                                  onChange={(e) => handleUpdateActivityCard(index, 'location', e.target.value)}
-                                  placeholder=""
-                                  className="w-full border border-slate-300 rounded p-2 outline-none focus:border-teal-700 bg-white"
-                                />
-                              </div>
+                            <div className="space-y-3">
+                              <InterventionZoneSelector
+                                compact
+                                label="Lieu d’exécution / Zone d’intervention"
+                                value={item.location}
+                                onChange={(val) => handleUpdateActivityCard(index, 'location', val)}
+                              />
 
                               <div>
                                 <label className="block font-semibold text-slate-700 mb-1">Résultat attendu / Livrable</label>

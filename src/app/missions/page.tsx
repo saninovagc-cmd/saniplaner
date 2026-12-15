@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { FieldMission, MissionStatus, MissionIOVItem, MissionRecommendation, MissionTDRFile, MissionPersonOrder, MissionTeam, MissionTeamReport, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import ModuleGuard from '@/components/ModuleGuard';
+import { StructuredMissionZoneSelector } from '@/components/InterventionZoneSelector';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -3983,110 +3984,18 @@ export default function MissionsPage() {
                             )}
                           </div>
 
-                          {/* 3. Départements & Zones Sanitaires de cette équipe */}
-                          <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2.5">
-                            <div className="flex justify-between items-center pb-1 border-b border-slate-100">
-                              <label className="block font-bold text-slate-800 text-xs">
-                                Départements attribués à cette équipe * (Cochez pour déplier les zones)
-                              </label>
-                              <span className="text-[10px] font-semibold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                                {team.departments?.length || 0} département(s)
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap gap-1.5">
-                              {ALL_DEPARTMENTS.map(dept => {
-                                const isChecked = (team.departments || []).includes(dept);
-                                return (
-                                  <label
-                                    key={dept}
-                                    className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded border text-xs cursor-pointer select-none transition ${
-                                      isChecked
-                                        ? 'bg-teal-800 text-white border-teal-800 font-bold shadow-xs'
-                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 font-medium'
-                                    }`}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={isChecked}
-                                      onChange={() => handleToggleTeamDepartment(team.id, dept)}
-                                      className="rounded h-3 w-3 text-teal-600 focus:ring-0"
-                                    />
-                                    <span>{dept}</span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-
-                            {/* Cascading Zones for this team */}
-                            <div className="pt-2 space-y-2 border-t border-slate-100">
-                              <div className="flex justify-between items-center">
-                                <span className="font-bold text-slate-700 text-[11px] uppercase tracking-wider">
-                                  Zones Sanitaires de l’équipe ({team.zones_sanitaires?.length || 0} sélectionnée{team.zones_sanitaires?.length > 1 ? 's' : ''})
-                                </span>
-                              </div>
-
-                              {(team.departments || []).map(dept => {
-                                const deptZones = DEPARTMENT_ZONES_CONFIG[dept] || [];
-                                const checkedCount = deptZones.filter(z => (team.zones_sanitaires || []).includes(z)).length;
-
-                                return (
-                                  <div key={dept} className="p-2 bg-slate-50 rounded border border-slate-200 space-y-1.5">
-                                    <div className="flex justify-between items-center pb-1 border-b border-slate-200">
-                                      <span className="font-bold text-slate-800 text-[11px] flex items-center space-x-1">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-teal-600 inline-block"></span>
-                                        <span>{dept}</span>
-                                        <span className="text-[10px] text-slate-500 font-normal">
-                                          ({checkedCount}/{deptZones.length})
-                                        </span>
-                                      </span>
-                                      <div className="flex items-center space-x-1.5 text-[10px]">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleSelectAllTeamZonesForDept(team.id, dept)}
-                                          className="text-teal-800 hover:underline font-semibold"
-                                        >
-                                          Tout cocher
-                                        </button>
-                                        <span className="text-slate-300">|</span>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeselectAllTeamZonesForDept(team.id, dept)}
-                                          className="text-slate-500 hover:underline"
-                                        >
-                                          Tout décocher
-                                        </button>
-                                      </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                                      {deptZones.map(zone => {
-                                        const isZoneChecked = (team.zones_sanitaires || []).includes(zone);
-                                        return (
-                                          <label
-                                            key={zone}
-                                            className={`flex items-center space-x-1.5 p-1 rounded cursor-pointer transition select-none text-[11px] border ${
-                                              isZoneChecked
-                                                ? 'bg-teal-50 border-teal-200 text-teal-900 font-semibold'
-                                                : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
-                                            }`}
-                                          >
-                                            <input
-                                              type="checkbox"
-                                              checked={isZoneChecked}
-                                              onChange={() => handleToggleTeamZone(team.id, zone)}
-                                              className="rounded text-teal-800 focus:ring-0 h-3 w-3"
-                                            />
-                                            <span className="truncate">{zone}</span>
-                                          </label>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
+                          {/* 3. Départements, Zones Sanitaires & Autre de cette équipe */}
+                          <StructuredMissionZoneSelector
+                            title="Départements, Zones Sanitaires & Lieux de cette équipe *"
+                            departments={team.departments || []}
+                            zones={team.zones_sanitaires || []}
+                            onChange={(nextDepts, nextZones) =>
+                              handleUpdateTeam(team.id, {
+                                departments: nextDepts,
+                                zones_sanitaires: nextZones,
+                              })
+                            }
+                          />
 
                           {/* 4. Structures à visiter par cette équipe */}
                           <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-1.5">

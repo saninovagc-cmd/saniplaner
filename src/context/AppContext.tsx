@@ -91,6 +91,10 @@ import {
   buildMissingAdminWeeklySubmissions,
   getAdminWeeklySubmissionId,
 } from '@/lib/admin-weekly-defaults';
+import {
+  reconcileRevisedWorkPlanActivities,
+  reconcileRevisedB13Items,
+} from '@/lib/schedule-revision';
 
 // ====================================================================
 // SÉANCES : persistance robuste (anti-disparition)
@@ -565,7 +569,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (stored) {
         try {
           const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return enrichActivitiesWithSubActivities(parsed);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const enriched = enrichActivitiesWithSubActivities(parsed);
+            return reconcileRevisedWorkPlanActivities(enriched).list;
+          }
         } catch {}
       }
     }
@@ -732,7 +739,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (stored) {
         try {
           const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return reconcileRevisedB13Items(parsed).list;
+          }
         } catch { /* ignore */ }
       }
     }
@@ -1445,10 +1454,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.B13) && cloudStore[CLOUD_MODULE_KEYS.B13] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.B13])) {
-            const list = cloudStore[CLOUD_MODULE_KEYS.B13];
+            const { list, changed } = reconcileRevisedB13Items(cloudStore[CLOUD_MODULE_KEYS.B13]);
             b13ItemsRef.current = list;
             setB13Items(list);
             try { localStorage.setItem('saniplaner_b13_items', JSON.stringify(list)); } catch {}
+            if (changed) {
+              saveModuleToCloud(CLOUD_MODULE_KEYS.B13, 'b13', list);
+            }
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.B09) && cloudStore[CLOUD_MODULE_KEYS.B09]) {
@@ -1651,9 +1663,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.WORK_PLAN) && cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN])) {
-            const list = enrichActivitiesWithSubActivities(cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN]);
+            const enriched = enrichActivitiesWithSubActivities(cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN]);
+            const { list, changed } = reconcileRevisedWorkPlanActivities(enriched);
             setActivities(list);
             try { localStorage.setItem('saniplaner_activities', JSON.stringify(list)); } catch {}
+            if (changed) {
+              saveModuleToCloud(CLOUD_MODULE_KEYS.WORK_PLAN, 'work_plan', list);
+            }
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.DELIVERABLES) && cloudStore[CLOUD_MODULE_KEYS.DELIVERABLES] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.DELIVERABLES])) {

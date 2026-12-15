@@ -412,12 +412,12 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "id": "sub-act-b09-01-1",
       "activity_id": "act-b09-01",
       "code": "B09.1.1",
-      "title": "Session 1 : Formation initiale des 11 IT départementaux sur le support N1 (Décembre 2026)",
+      "title": "Session 1 : Formation initiale des 11 IT départementaux sur le support N1 (Janvier 2027)",
       "description": "Organisation d’un atelier pratique de 3 jours à Cotonou/Bohicon pour les 11 informaticiens des DDS : gestion des utilisateurs, réinitialisation de mots de passe, diagnostic d’erreurs de synchronisation et escalade.",
       "deliverable_or_output": "Rapport d’atelier de formation S1, liste d’émargement signée et guide d’administration N1 distribué.",
       "weight_pct": 50,
       "calendar_months": [
-        "Dec-26"
+        "Jan-27"
       ],
       "frequency": "PONCTUEL",
       "total_occurrences": 1,
@@ -639,12 +639,12 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "id": "sub-act-b09-06-1",
       "activity_id": "act-b09-06",
       "code": "B09.6.1",
-      "title": "Supervision formative intégrée Trimestre 1 dans les zones sanitaires cibles (Novembre 2026)",
+      "title": "Supervision formative intégrée Trimestre 1 dans les zones sanitaires cibles (Janvier 2027)",
       "description": "Visites de coaching sur site menées conjointement avec les équipes-cadres de zone auprès des formations sanitaires en difficulté de rapportage ou ayant des agents nouvellement affectés.",
       "deliverable_or_output": "Rapports de mission de supervision T1, grilles d’évaluation complétées et plans de remédiation.",
       "weight_pct": 25,
       "calendar_months": [
-        "Nov-26"
+        "Jan-27"
       ],
       "frequency": "TRIMESTRIEL",
       "total_occurrences": 1,
@@ -657,12 +657,12 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "id": "sub-act-b09-06-2",
       "activity_id": "act-b09-06",
       "code": "B09.6.2",
-      "title": "Supervision formative intégrée Trimestre 2 (Février 2027)",
+      "title": "Supervision formative intégrée Trimestre 2 (Mars 2027)",
       "description": "Deuxième passage trimestriel de supervision formative dans les 9 zones sanitaires.",
       "deliverable_or_output": "Rapports de supervision T2 et fiches de suivi des progrès.",
       "weight_pct": 25,
       "calendar_months": [
-        "Fev-27"
+        "Mar-27"
       ],
       "frequency": "TRIMESTRIEL",
       "total_occurrences": 1,
@@ -768,7 +768,6 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "deliverable_or_output": "Rapports officiels de validation S1 (Phase Sud et Phase Nord) et bases de données apurées.",
       "weight_pct": 50,
       "calendar_months": [
-        "Nov-26",
         "Dec-26"
       ],
       "frequency": "SEMESTRIEL",
@@ -782,12 +781,11 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "id": "sub-act-b13-01-2",
       "activity_id": "act-b13-01",
       "code": "B13.1.2",
-      "title": "Atelier semestriel S2 de validation des données ILP (Phase Sud et Phase Nord) (Mai-Juin 2027)",
+      "title": "Atelier semestriel S2 de validation des données ILP (Phase Sud et Phase Nord) (Juin 2027)",
       "description": "Organisation et co-facilitation des ateliers de validation contradictoire du second semestre.",
       "deliverable_or_output": "Rapports officiels de validation S2 et bases de données apurées.",
       "weight_pct": 50,
       "calendar_months": [
-        "Mai-27",
         "Juin-27"
       ],
       "frequency": "SEMESTRIEL",
@@ -1005,12 +1003,12 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "id": "sub-act-b13-06-1",
       "activity_id": "act-b13-06",
       "code": "B13.6.1",
-      "title": "Session 1 : Gestion rationnelle des stocks, inventaires tournants et calcul des CMM (Mai 2027)",
+      "title": "Session 1 : Gestion rationnelle des stocks, inventaires tournants et calcul des CMM (Janvier 2027)",
       "description": "Atelier pratique de 3 jours pour les 9 gestionnaires de dépôts répartiteurs de zone : tenue rigoureuse des fiches de stock, calcul des consommations moyennes mensuelles et seuils de réapprovisionnement.",
       "deliverable_or_output": "Rapport de formation S1, liste d’émargement et fiches types d’inventaire tournant déployées.",
       "weight_pct": 50,
       "calendar_months": [
-        "Mai-27"
+        "Jan-27"
       ],
       "frequency": "SEMESTRIEL",
       "total_occurrences": 1,
@@ -1023,12 +1021,12 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "id": "sub-act-b13-06-2",
       "activity_id": "act-b13-06",
       "code": "B13.6.2",
-      "title": "Session 2 : Évaluation sur site des pratiques et perfectionnement des GDRZS (Août 2027)",
+      "title": "Session 2 : Évaluation sur site des pratiques et perfectionnement des GDRZS (Mai 2027)",
       "description": "Deuxième session pratique axée sur le traitement des écarts d’inventaire, le conditionnement des périmés et l’intégration logistique avec la SoBAPS régionale.",
       "deliverable_or_output": "Rapport de formation S2 et grille d’évaluation des compétences logistiques des 9 GDRZS.",
       "weight_pct": 50,
       "calendar_months": [
-        "Aout-27"
+        "Mai-27"
       ],
       "frequency": "SEMESTRIEL",
       "total_occurrences": 1,
@@ -1048,7 +1046,7 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "deliverable_or_output": "Recueil des 9 Plans Optimisés d’Approvisionnement (POA) S1 signés et validés par les autorités sanitaires.",
       "weight_pct": 50,
       "calendar_months": [
-        "Nov-26"
+        "Dec-26"
       ],
       "frequency": "SEMESTRIEL",
       "total_occurrences": 1,
@@ -1236,8 +1234,8 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "deliverable_or_output": "Rapports des 4 ateliers Phase Sud, listes d’émargement signées et évaluations pré/post-tests.",
       "weight_pct": 50,
       "calendar_months": [
-        "Jan-27",
-        "Fev-27"
+        "Fev-27",
+        "Mar-27"
       ],
       "frequency": "PONCTUEL",
       "total_occurrences": 4,
@@ -1255,8 +1253,8 @@ export const MOCK_WORK_PLAN_SUB_ACTIVITIES: Record<string, WorkPlanSubActivity[]
       "deliverable_or_output": "Rapports des 4 ateliers Phase Nord, listes d’émargement signées et évaluations pré/post-tests.",
       "weight_pct": 50,
       "calendar_months": [
-        "Fev-27",
-        "Mar-27"
+        "Avr-27",
+        "Mai-27"
       ],
       "frequency": "PONCTUEL",
       "total_occurrences": 4,
@@ -1410,7 +1408,7 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
     "domain": "eLMIS – Support et administration du eSIGL",
     "title": "Renforcer les capacités des 11 IT départementaux sur l’administration et le support du eSIGL",
     "description": "Former les 11 informaticiens des directions départementales de la santé pour assurer le support de proximité de niveau 1 (comptes, paramétrages, incidents courants) et l’escalade N-1.",
-    "methodology": "Deux sessions pratiques (décembre 2026 et juin 2027) basées sur des cas réels d’incidents, diffusion d’un guide d’administration et coaching à distance continu.",
+    "methodology": "Deux sessions pratiques (janvier 2027 et juin 2027) basées sur des cas réels d’incidents, diffusion d’un guide d’administration et coaching à distance continu.",
     "lead_expert_id": "usr-sis-1",
     "collaborators_ids": [
       "usr-sis-2",
@@ -1421,32 +1419,33 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
       "DDS (11 départements)"
     ],
     "geographic_zone": "National (Cotonou) – 11 IT départementaux",
-    "start_date": "2026-12-01",
+    "start_date": "2027-01-01",
     "end_date": "2027-06-30",
     "deadline": "2027-06-30",
     "expected_result": "11 IT certifiés opérationnels sur le support N1 et registre des tickets résolus au niveau départemental.",
     "status": "A_VENIR",
     "progress_pct": 0,
     "priority": "HAUTE",
-    "observations": "Session 1 programmée en Déc. 2026 ; Session 2 en Juin 2027.",
+    "observations": "Session 1 programmée en Janv. 2027 ; Session 2 en Juin 2027.",
     "budget_a_fcfa": 5354744,
     "budget_b_fcfa": 10944000,
     "budget_total_fcfa": 16298744,
     "loe_days": 62,
     "active_months": [
-      "Dec-26"
+      "Jan-27",
+      "Juin-27"
     ],
     "sub_activities": [
       {
         "id": "sub-act-b09-01-1",
         "activity_id": "act-b09-01",
         "code": "B09.1.1",
-        "title": "Session 1 : Formation initiale des 11 IT départementaux sur le support N1 (Décembre 2026)",
+        "title": "Session 1 : Formation initiale des 11 IT départementaux sur le support N1 (Janvier 2027)",
         "description": "Organisation d’un atelier pratique de 3 jours à Cotonou/Bohicon pour les 11 informaticiens des DDS : gestion des utilisateurs, réinitialisation de mots de passe, diagnostic d’erreurs de synchronisation et escalade.",
         "deliverable_or_output": "Rapport d’atelier de formation S1, liste d’émargement signée et guide d’administration N1 distribué.",
         "weight_pct": 50,
         "calendar_months": [
-          "Dec-26"
+          "Jan-27"
         ],
         "frequency": "PONCTUEL",
         "total_occurrences": 1,
@@ -1856,21 +1855,21 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
       "GDRZS"
     ],
     "geographic_zone": "4 départements : Atacora, Donga, Mono, Plateau (9 ZS)",
-    "start_date": "2026-11-01",
+    "start_date": "2027-01-01",
     "end_date": "2027-08-31",
     "deadline": "2027-08-31",
-    "expected_result": "4 cycles de supervision formative réalisés (novembre, février, mai, août) et plans d’action zonaux exécutés à plus de 80%.",
-    "status": "EN_COURS",
-    "progress_pct": 10,
+    "expected_result": "4 cycles de supervision formative réalisés (janvier, mars, mai, août) et plans d’action zonaux exécutés à plus de 80%.",
+    "status": "A_VENIR",
+    "progress_pct": 0,
     "priority": "HAUTE",
-    "observations": "Missions du cycle 1 (Novembre 2026) en cours de déploiement sur le terrain.",
+    "observations": "Missions du cycle 1 programmées en Janvier 2027, suivies de Mars, Mai et Août 2027.",
     "budget_a_fcfa": 4514768,
     "budget_b_fcfa": 72160000,
     "budget_total_fcfa": 76674768,
     "loe_days": 74,
     "active_months": [
-      "Nov-26",
-      "Fev-27",
+      "Jan-27",
+      "Mar-27",
       "Mai-27",
       "Aout-27"
     ],
@@ -1879,30 +1878,30 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "id": "sub-act-b09-06-1",
         "activity_id": "act-b09-06",
         "code": "B09.6.1",
-        "title": "Supervision formative intégrée Trimestre 1 dans les zones sanitaires cibles (Novembre 2026)",
+        "title": "Supervision formative intégrée Trimestre 1 dans les zones sanitaires cibles (Janvier 2027)",
         "description": "Visites de coaching sur site menées conjointement avec les équipes-cadres de zone auprès des formations sanitaires en difficulté de rapportage ou ayant des agents nouvellement affectés.",
         "deliverable_or_output": "Rapports de mission de supervision T1, grilles d’évaluation complétées et plans de remédiation.",
         "weight_pct": 25,
         "calendar_months": [
-          "Nov-26"
+          "Jan-27"
         ],
         "frequency": "TRIMESTRIEL",
         "total_occurrences": 1,
         "completed_occurrences": 0,
-        "progress_pct": 40,
-        "status": "EN_COURS",
+        "progress_pct": 0,
+        "status": "A_VENIR",
         "lead_expert_id": "usr-rsco-2"
       },
       {
         "id": "sub-act-b09-06-2",
         "activity_id": "act-b09-06",
         "code": "B09.6.2",
-        "title": "Supervision formative intégrée Trimestre 2 (Février 2027)",
+        "title": "Supervision formative intégrée Trimestre 2 (Mars 2027)",
         "description": "Deuxième passage trimestriel de supervision formative dans les 9 zones sanitaires.",
         "deliverable_or_output": "Rapports de supervision T2 et fiches de suivi des progrès.",
         "weight_pct": 25,
         "calendar_months": [
-          "Fev-27"
+          "Mar-27"
         ],
         "frequency": "TRIMESTRIEL",
         "total_occurrences": 1,
@@ -2068,22 +2067,20 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
       "DDS"
     ],
     "geographic_zone": "Niveau national en 2 phases (Sud et Nord)",
-    "start_date": "2026-11-01",
+    "start_date": "2026-12-01",
     "end_date": "2027-06-30",
     "deadline": "2027-06-30",
     "expected_result": "Bases de données logistiques ILP validées pour le Semestre 1 (déc. 2026) et le Semestre 2 (juin 2027). Suivi comme indicateur opérationnel.",
     "status": "EN_COURS",
     "progress_pct": 18,
     "priority": "HAUTE",
-    "observations": "Préparation technique et apurement des extractions eSIGL en cours pour les ateliers de Nov-Déc 2026.",
+    "observations": "Préparation technique et apurement des extractions eSIGL en cours pour les ateliers de Décembre 2026.",
     "budget_a_fcfa": 14489392,
     "budget_b_fcfa": 9440000,
     "budget_total_fcfa": 23929392,
     "loe_days": 199,
     "active_months": [
-      "Nov-26",
       "Dec-26",
-      "Mai-27",
       "Juin-27"
     ],
     "sub_activities": [
@@ -2096,7 +2093,6 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "deliverable_or_output": "Rapports officiels de validation S1 (Phase Sud et Phase Nord) et bases de données apurées.",
         "weight_pct": 50,
         "calendar_months": [
-          "Nov-26",
           "Dec-26"
         ],
         "frequency": "SEMESTRIEL",
@@ -2110,12 +2106,11 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "id": "sub-act-b13-01-2",
         "activity_id": "act-b13-01",
         "code": "B13.1.2",
-        "title": "Atelier semestriel S2 de validation des données ILP (Phase Sud et Phase Nord) (Mai-Juin 2027)",
+        "title": "Atelier semestriel S2 de validation des données ILP (Phase Sud et Phase Nord) (Juin 2027)",
         "description": "Organisation et co-facilitation des ateliers de validation contradictoire du second semestre.",
         "deliverable_or_output": "Rapports officiels de validation S2 et bases de données apurées.",
         "weight_pct": 50,
         "calendar_months": [
-          "Mai-27",
           "Juin-27"
         ],
         "frequency": "SEMESTRIEL",
@@ -2489,7 +2484,7 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
     "domain": "Gestion des stocks des ILP (DRZS)",
     "title": "Renforcement des capacités des GDRZS sur la gestion des stocks des ILP",
     "description": "Perfectionnement technique des gestionnaires de dépôts répartiteurs de zone sanitaire : tenue rigoureuse des fiches de stock, inventaires tournants, calcul des CMM et commandes rationnelles.",
-    "methodology": "Deux sessions pratiques (mai et août 2027) appliquées aux données réelles des zones sanitaires, avec suivi sur site assuré par les RSCO.",
+    "methodology": "Deux sessions pratiques (janvier et mai 2027) appliquées aux données réelles des zones sanitaires, avec suivi sur site assuré par les RSCO.",
     "lead_expert_id": "usr-cs",
     "collaborators_ids": [
       "usr-rsco-1",
@@ -2502,33 +2497,33 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
       "DDS des 4 départements"
     ],
     "geographic_zone": "4 départements : Atacora, Donga, Mono, Plateau (9 ZS)",
-    "start_date": "2027-05-01",
-    "end_date": "2027-08-31",
-    "deadline": "2027-08-31",
-    "expected_result": "Rapports de formation validés en juin 2027 et septembre 2027, zéro rupture d’inventaire dans les 9 DRZS.",
+    "start_date": "2027-01-01",
+    "end_date": "2027-05-31",
+    "deadline": "2027-05-31",
+    "expected_result": "Rapports de formation validés en février 2027 et juin 2027, zéro rupture d’inventaire dans les 9 DRZS.",
     "status": "A_VENIR",
     "progress_pct": 0,
     "priority": "MOYENNE",
-    "observations": "Session 1 en Mai 2027 ; Session 2 en Août 2027.",
+    "observations": "Session 1 en Janvier 2027 ; Session 2 en Mai 2027.",
     "budget_a_fcfa": 2946992,
     "budget_b_fcfa": 13288000,
     "budget_total_fcfa": 16234992,
     "loe_days": 54,
     "active_months": [
-      "Mai-27",
-      "Aout-27"
+      "Jan-27",
+      "Mai-27"
     ],
     "sub_activities": [
       {
         "id": "sub-act-b13-06-1",
         "activity_id": "act-b13-06",
         "code": "B13.6.1",
-        "title": "Session 1 : Gestion rationnelle des stocks, inventaires tournants et calcul des CMM (Mai 2027)",
+        "title": "Session 1 : Gestion rationnelle des stocks, inventaires tournants et calcul des CMM (Janvier 2027)",
         "description": "Atelier pratique de 3 jours pour les 9 gestionnaires de dépôts répartiteurs de zone : tenue rigoureuse des fiches de stock, calcul des consommations moyennes mensuelles et seuils de réapprovisionnement.",
         "deliverable_or_output": "Rapport de formation S1, liste d’émargement et fiches types d’inventaire tournant déployées.",
         "weight_pct": 50,
         "calendar_months": [
-          "Mai-27"
+          "Jan-27"
         ],
         "frequency": "SEMESTRIEL",
         "total_occurrences": 1,
@@ -2541,12 +2536,12 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "id": "sub-act-b13-06-2",
         "activity_id": "act-b13-06",
         "code": "B13.6.2",
-        "title": "Session 2 : Évaluation sur site des pratiques et perfectionnement des GDRZS (Août 2027)",
+        "title": "Session 2 : Évaluation sur site des pratiques et perfectionnement des GDRZS (Mai 2027)",
         "description": "Deuxième session pratique axée sur le traitement des écarts d’inventaire, le conditionnement des périmés et l’intégration logistique avec la SoBAPS régionale.",
         "deliverable_or_output": "Rapport de formation S2 et grille d’évaluation des compétences logistiques des 9 GDRZS.",
         "weight_pct": 50,
         "calendar_months": [
-          "Aout-27"
+          "Mai-27"
         ],
         "frequency": "SEMESTRIEL",
         "total_occurrences": 1,
@@ -2563,7 +2558,7 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
     "milestone": "B13",
     "domain": "Plannings Optimisés d’Approvisionnement des zones sanitaires (RSCO)",
     "title": "Élaboration et actualisation des POA des 9 zones sanitaires [Unité B13 officielle]",
-    "description": "Élaboration concertée en novembre 2026 puis actualisation en mai 2027 des Plannings Optimisés d’Approvisionnement (POA) pour chacune des 9 zones sanitaires cibles. Chaque série complète des 9 POA validés et signés constitue une unité officielle B13.",
+    "description": "Élaboration concertée en décembre 2026 puis actualisation en mai 2027 des Plannings Optimisés d’Approvisionnement (POA) pour chacune des 9 zones sanitaires cibles. Chaque série complète des 9 POA validés et signés constitue une unité officielle B13.",
     "methodology": "Ateliers zonaux dirigés par les RSCO avec les MCZS, GDRZS et représentants régionaux SoBAPS ; calibrage des besoins réels et signatures formelles des plans.",
     "lead_expert_id": "usr-rsco-1",
     "collaborators_ids": [
@@ -2577,10 +2572,10 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
       "Annexes régionales SoBAPS"
     ],
     "geographic_zone": "4 départements : Atacora, Donga, Mono, Plateau (9 ZS cibles)",
-    "start_date": "2026-11-01",
+    "start_date": "2026-12-01",
     "end_date": "2027-05-31",
     "deadline": "2027-05-31",
-    "expected_result": "9 POA élaborés et transmis au plus tard le 30 Avril 2026 (S1 Unité 1), puis 9 POA actualisés au plus tard le 31 Octobre 2027 (S2 Unité 1).",
+    "expected_result": "9 POA élaborés et transmis au plus tard le 30 Avril 2027 (S1 Unité 1), puis 9 POA actualisés au plus tard le 31 Octobre 2027 (S2 Unité 1).",
     "status": "EN_COURS",
     "progress_pct": 20,
     "priority": "CRITIQUE",
@@ -2590,7 +2585,7 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
     "budget_total_fcfa": 14652176,
     "loe_days": 208,
     "active_months": [
-      "Nov-26",
+      "Dec-26",
       "Mai-27"
     ],
     "sub_activities": [
@@ -2603,7 +2598,7 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "deliverable_or_output": "Recueil des 9 Plans Optimisés d’Approvisionnement (POA) S1 signés et validés par les autorités sanitaires.",
         "weight_pct": 50,
         "calendar_months": [
-          "Nov-26"
+          "Dec-26"
         ],
         "frequency": "SEMESTRIEL",
         "total_occurrences": 1,
@@ -2934,22 +2929,23 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
       "PSSP"
     ],
     "geographic_zone": "4 départements : Atacora, Donga, Mono, Plateau (9 ZS – 8 sessions : 2 par département)",
-    "start_date": "2027-01-05",
-    "end_date": "2027-03-31",
-    "deadline": "2027-04-15",
+    "start_date": "2027-02-01",
+    "end_date": "2027-05-31",
+    "deadline": "2027-05-31",
     "expected_result": "Plus de 160 acteurs de santé formés et nette hausse du taux de complétude des données ILP dans le eSIGL.",
     "status": "A_VENIR",
     "progress_pct": 0,
     "priority": "HAUTE",
-    "observations": "Déroulement prévu de janvier à mars 2027 (2 sessions par département). Rapports consolidés en avril 2027.",
+    "observations": "Déroulement prévu de février à mai 2027 (2 sessions par département). Rapports consolidés en juin 2027.",
     "budget_a_fcfa": 15975384,
     "budget_b_fcfa": 71080000,
     "budget_total_fcfa": 87055384,
     "loe_days": 230,
     "active_months": [
-      "Jan-27",
       "Fev-27",
-      "Mar-27"
+      "Mar-27",
+      "Avr-27",
+      "Mai-27"
     ],
     "sub_activities": [
       {
@@ -2961,8 +2957,8 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "deliverable_or_output": "Rapports des 4 ateliers Phase Sud, listes d’émargement signées et évaluations pré/post-tests.",
         "weight_pct": 50,
         "calendar_months": [
-          "Jan-27",
-          "Fev-27"
+          "Fev-27",
+          "Mar-27"
         ],
         "frequency": "PONCTUEL",
         "total_occurrences": 4,
@@ -2980,8 +2976,8 @@ export const MOCK_WORK_PLAN: WorkPlanActivity[] = [
         "deliverable_or_output": "Rapports des 4 ateliers Phase Nord, listes d’émargement signées et évaluations pré/post-tests.",
         "weight_pct": 50,
         "calendar_months": [
-          "Fev-27",
-          "Mar-27"
+          "Avr-27",
+          "Mai-27"
         ],
         "frequency": "PONCTUEL",
         "total_occurrences": 4,
@@ -3895,10 +3891,10 @@ export const MOCK_B13_ITEMS: B13Item[] = [
     semester: 'S1_2026_2027',
     is_predefined_deliverable: true,
     lead_expert_id: 'usr-rsco-1',
-    execution_date: '2026-11-30',
+    execution_date: '2026-12-31',
     status: 'PLANIFIE',
     progress_pct: 0,
-    notes: 'Unité officielle B13 S1. Couvre les 9 zones des 4 départements. Date limite contractuelle S1.',
+    notes: 'Unité officielle B13 S1. Couvre les 9 zones des 4 départements. Réalisation planifiée en Décembre 2026.',
   },
   {
     id: 'b13-unit-s1-2',
@@ -3945,10 +3941,10 @@ export const MOCK_B13_ITEMS: B13Item[] = [
     semester: 'S1_2026_2027',
     is_predefined_deliverable: false,
     lead_expert_id: 'usr-cs',
-    execution_date: '2026-12-15',
+    execution_date: '2026-12-31',
     status: 'PLANIFIE',
     progress_pct: 0,
-    notes: 'Indicateur opérationnel : 2 ateliers de validation (Sud et Nord) avec PNLP, DPSP, SoBAPS, DDS.',
+    notes: 'Indicateur opérationnel : 2 ateliers de validation (Sud et Nord) avec PNLP, DPSP, SoBAPS, DDS (Décembre 2026 & Juin 2027).',
   },
   {
     id: 'b13-op-02',
@@ -3957,7 +3953,7 @@ export const MOCK_B13_ITEMS: B13Item[] = [
     semester: 'S1_2026_2027',
     is_predefined_deliverable: false,
     lead_expert_id: 'usr-cs',
-    execution_date: '2026-11-30',
+    execution_date: '2026-12-31',
     status: 'PLANIFIE',
     progress_pct: 0,
     notes: 'Indicateur opérationnel : 12 drafts mensuels et 4 versions trimestrielles soumis sans rupture.',
@@ -3969,10 +3965,10 @@ export const MOCK_B13_ITEMS: B13Item[] = [
     semester: 'S1_2026_2027',
     is_predefined_deliverable: false,
     lead_expert_id: 'usr-cs',
-    execution_date: '2026-12-20',
+    execution_date: '2026-12-31',
     status: 'PLANIFIE',
     progress_pct: 0,
-    notes: 'Indicateur opérationnel : appui technique, cadrage et compte rendu de réunion.',
+    notes: 'Indicateur opérationnel : appui technique, cadrage et compte rendu de réunion (Déc 2026, Mar, Juin, Sep 2027).',
   },
   {
     id: 'b13-op-04',
