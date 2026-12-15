@@ -342,14 +342,19 @@ export default function DashboardPage() {
   const b13Stats = useMemo(() => {
     const all = (b13Items || []).filter(Boolean);
     const predefined = all.filter((i) => i.is_predefined_deliverable);
+    const operational = all.filter((i) => !i.is_predefined_deliverable);
     const base = predefined.length > 0 ? predefined : all;
     const s1 = base.filter((i) => i.semester === 'S1_2026_2027');
     const s2 = base.filter((i) => i.semester === 'S2_2026_2027');
     const completed = base.filter((i) => i.status === 'VALIDE' || i.status === 'TRANSMIS').length;
     const inProgress = base.filter((i) => i.status === 'EN_COURS').length;
+    const opCompleted = operational.filter(
+      (i) => i.status === 'VALIDE' || i.status === 'TRANSMIS' || (i.progress_pct || 0) >= 100
+    ).length;
+    // Aligné exactement avec le module /b13 : moyenne globale de tous les items B13 (unités + opérationnel)
     const avgProgress =
-      base.length > 0
-        ? Math.round(base.reduce((s, i) => s + (i.progress_pct || 0), 0) / base.length)
+      all.length > 0
+        ? Math.round(all.reduce((s, i) => s + (i.progress_pct || 0), 0) / all.length)
         : 0;
 
     const pendingDated = base
@@ -374,6 +379,8 @@ export default function DashboardPage() {
       s2Count: s2.length,
       completed,
       inProgress,
+      opTotal: operational.length,
+      opCompleted,
       avgProgress,
       nextItem,
       nextDaysDelta,
@@ -1084,7 +1091,14 @@ export default function DashboardPage() {
 
             <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
               <span className="truncate pr-2">
-                {b13Stats.nextItem ? (
+                {b13Stats.opTotal > 0 ? (
+                  <>
+                    Op. : <strong className="text-emerald-700">{b13Stats.opCompleted}/{b13Stats.opTotal}</strong>
+                    {b13Stats.nextItem ? (
+                      <> · Éch. <strong className="text-slate-800">{formatDateFr(b13Stats.nextItem.execution_date)}</strong></>
+                    ) : null}
+                  </>
+                ) : b13Stats.nextItem ? (
                   <>
                     Suiv. : <strong className="text-slate-800">{formatDateFr(b13Stats.nextItem.execution_date)}</strong> ({b13Stats.s1Count} S1 · {b13Stats.s2Count} S2)
                   </>

@@ -95,6 +95,7 @@ import {
   reconcileRevisedWorkPlanActivities,
   reconcileRevisedB13Items,
 } from '@/lib/schedule-revision';
+import { reconcileWorkPlanWithB13AndMeetings } from '@/lib/workplan-b13-sync';
 
 // ====================================================================
 // SÉANCES : persistance robuste (anti-disparition)
@@ -1719,11 +1720,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (shouldApply(CLOUD_MODULE_KEYS.WORK_PLAN) && cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN])) {
             const rawCloudWorkPlan = cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN];
             const enriched = enrichActivitiesWithSubActivities(rawCloudWorkPlan);
-            const { list, changed } = reconcileRevisedWorkPlanActivities(enriched);
+            const { list: revisedList, changed: revisedChanged } = reconcileRevisedWorkPlanActivities(enriched);
+            const { list, changed: b13Synced } = reconcileWorkPlanWithB13AndMeetings(
+              revisedList,
+              b13ItemsRef.current,
+              meetingsRef.current
+            );
             const progressNormalized = JSON.stringify(list) !== JSON.stringify(rawCloudWorkPlan);
             setActivities(list);
             try { localStorage.setItem('saniplaner_activities', JSON.stringify(list)); } catch {}
-            if (changed || progressNormalized) {
+            if (revisedChanged || b13Synced || progressNormalized) {
               saveModuleToCloud(CLOUD_MODULE_KEYS.WORK_PLAN, 'work_plan', list);
             }
           }
@@ -3002,12 +3008,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     broadcastSync('B09_UPDATED');
   };
 
+  const syncWorkPlanFromB13AndMeetings = useCallback(
+    (nextB13?: B13Item[], nextMeetings?: MeetingSession[]) => {
+      const targetB13 = nextB13 || b13ItemsRef.current;
+      const targetMeetings = nextMeetings || meetingsRef.current;
+      setActivities((prev) => {
+        const { list, changed } = reconcileWorkPlanWithB13AndMeetings(
+          prev,
+          targetB13,
+          targetMeetings
+        );
+        if (!changed) return prev;
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem('saniplaner_activities', JSON.stringify(list));
+          } catch {}
+        }
+        saveModuleToCloud(CLOUD_MODULE_KEYS.WORK_PLAN, 'work_plan', list);
+        return list;
+      });
+    },
+    []
+  );
+
+  // Réconciliation automatique temps réel dès que B13 ou Séances changent
+  useEffect(() => {
+    if (b13Items.length > 0 || meetings.length > 0) {
+      syncWorkPlanFromB13AndMeetings(b13Items, meetings);
+    }
+  }, [b13Items, meetings, syncWorkPlanFromB13AndMeetings]);
+
   const updateB13Item = (updated: B13Item) => {
     const nextList = b13ItemsRef.current.map(i => i.id === updated.id ? updated : i);
     b13ItemsRef.current = nextList;
     setB13Items(nextList);
     safeLocalSet('saniplaner_b13_items', nextList);
     saveModuleToCloud(CLOUD_MODULE_KEYS.B13, 'b13', nextList);
+    syncWorkPlanFromB13AndMeetings(nextList, meetingsRef.current);
     broadcastSync('B13_ITEM_UPDATED', updated);
     addAuditLog('MISE_A_JOUR_B13', 'B13_QUANTIFICATION', `${updated.title} (${updated.progress_pct}% - ${updated.status})`);
   };
@@ -3018,6 +3055,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setB13Items(nextList);
     safeLocalSet('saniplaner_b13_items', nextList);
     saveModuleToCloud(CLOUD_MODULE_KEYS.B13, 'b13', nextList);
+    syncWorkPlanFromB13AndMeetings(nextList, meetingsRef.current);
     broadcastSync('B13_ITEM_ADDED', item);
     addAuditLog('AJOUT_ACTIVITE_B13', 'B13_QUANTIFICATION', item.title);
   };
