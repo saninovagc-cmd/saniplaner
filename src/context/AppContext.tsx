@@ -429,6 +429,62 @@ if (typeof window !== 'undefined') {
   }
 }
 
+// Normalise une sous-activité : garantit la cohérence entre statut « TERMINEE », pourcentage et occurrences
+export function normalizeWorkPlanSubActivity(sub: WorkPlanSubActivity): WorkPlanSubActivity {
+  const totalOcc = Math.max(1, Number(sub.total_occurrences) || 1);
+  let pct = Math.max(0, Math.min(100, Number(sub.progress_pct) || 0));
+  let status = sub.status;
+  let completedOcc = Math.max(0, Math.min(totalOcc, Number(sub.completed_occurrences) || 0));
+
+  if (status === 'TERMINEE' && pct < 100) {
+    pct = 100;
+    completedOcc = totalOcc;
+  } else if (pct >= 100) {
+    pct = 100;
+    status = 'TERMINEE';
+    completedOcc = totalOcc;
+  } else if (pct > 0 && status === 'A_VENIR') {
+    status = 'EN_COURS';
+    completedOcc = Math.round((pct / 100) * totalOcc);
+  } else if (pct === 0 && status === 'A_VENIR') {
+    completedOcc = 0;
+  } else if (sub.total_occurrences) {
+    completedOcc = Math.round((pct / 100) * totalOcc);
+  }
+
+  return {
+    ...sub,
+    progress_pct: pct,
+    completed_occurrences: completedOcc,
+    status,
+  };
+}
+
+// Calcule l'avancement pondéré d'une activité à partir de ses sous-activités normalisées
+export function computeWorkPlanActivityProgress(
+  subs: WorkPlanSubActivity[],
+  isUnplannedBucket = false
+): number {
+  if (!subs || subs.length === 0) return 0;
+  const totalWeight = subs.reduce((s, sub) => s + (Number(sub.weight_pct) || 0), 0);
+  if (totalWeight <= 0) {
+    return Math.min(
+      100,
+      Math.round(subs.reduce((s, sub) => s + (Number(sub.progress_pct) || 0), 0) / subs.length)
+    );
+  }
+  const denominator = isUnplannedBucket ? totalWeight : Math.max(100, totalWeight);
+  return Math.min(
+    100,
+    Math.round(
+      subs.reduce(
+        (s, sub) => s + ((Number(sub.progress_pct) || 0) * (Number(sub.weight_pct) || 0)) / denominator,
+        0
+      )
+    )
+  );
+}
+
 // Enrichit dynamiquement les activités avec leurs sous-activités contractuelles et recalcule la progression pondérée
 export function enrichActivitiesWithSubActivities(acts: WorkPlanActivity[]): WorkPlanActivity[] {
   if (!Array.isArray(acts) || acts.length === 0) return MOCK_WORK_PLAN;
@@ -441,9 +497,9 @@ export function enrichActivitiesWithSubActivities(acts: WorkPlanActivity[]): Wor
   const enriched: WorkPlanActivity[] = acts.map(a => {
     // Cas spécifique TRANS-02 : Espace dédié aux imprévus, pas de sous-activités prédéfinies
     if (a.id === 'act-trans-coord-02') {
-      const realSubs = (a.sub_activities || []).filter(
-        s => s.id !== 'sub-act-trans-02-1' && s.id !== 'sub-act-trans-02-2'
-      );
+      const realSubs = (a.sub_activities || [])
+        .filter(s => s.id !== 'sub-act-trans-02-1' && s.id !== 'sub-act-trans-02-2')
+        .map(normalizeWorkPlanSubActivity);
       if (realSubs.length === 0) {
         return {
           ...a,
@@ -453,10 +509,7 @@ export function enrichActivitiesWithSubActivities(acts: WorkPlanActivity[]): Wor
           active_months: []
         };
       }
-      const totalWeight = realSubs.reduce((s, sub) => s + sub.weight_pct, 0);
-      const computedProg = totalWeight > 0 
-        ? Math.min(100, Math.round(realSubs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / totalWeight, 0)))
-        : 0;
+      const computedProg = computeWorkPlanActivityProgress(realSubs, true);
       return {
         ...a,
         sub_activities: realSubs,
@@ -468,8 +521,8 @@ export function enrichActivitiesWithSubActivities(acts: WorkPlanActivity[]): Wor
     const mockAct = mockMap.get(a.id);
     if (!a.sub_activities || a.sub_activities.length === 0) {
       if (mockAct && mockAct.sub_activities && mockAct.sub_activities.length > 0) {
-        const subs = mockAct.sub_activities;
-        const computedProg = Math.round(subs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / 100, 0));
+        const subs = mockAct.sub_activities.map(normalizeWorkPlanSubActivity);
+        const computedProg = computeWorkPlanActivityProgress(subs, false);
         return {
           ...a,
           sub_activities: subs,
@@ -478,12 +531,13 @@ export function enrichActivitiesWithSubActivities(acts: WorkPlanActivity[]): Wor
         };
       }
     } else {
-      const subs = a.sub_activities;
-      const computedProg = Math.round(subs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / 100, 0));
+      const subs = a.sub_activities.map(normalizeWorkPlanSubActivity);
+      const computedProg = computeWorkPlanActivityProgress(subs, false);
       return {
         ...a,
+        sub_activities: subs,
         progress_pct: computedProg,
-        status: (computedProg >= 100 ? 'TERMINEE' : (computedProg > 0 ? 'EN_COURS' : a.status)) as ActivityStatus
+        status: (computedProg >= 100 ? 'TERMINEE' : (computedProg > 0 ? 'EN_COURS' : (a.status === 'TERMINEE' ? 'A_VENIR' : a.status))) as ActivityStatus
       };
     }
     return a;
@@ -1663,11 +1717,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
 
           if (shouldApply(CLOUD_MODULE_KEYS.WORK_PLAN) && cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN] && Array.isArray(cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN])) {
-            const enriched = enrichActivitiesWithSubActivities(cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN]);
+            const rawCloudWorkPlan = cloudStore[CLOUD_MODULE_KEYS.WORK_PLAN];
+            const enriched = enrichActivitiesWithSubActivities(rawCloudWorkPlan);
             const { list, changed } = reconcileRevisedWorkPlanActivities(enriched);
+            const progressNormalized = JSON.stringify(list) !== JSON.stringify(rawCloudWorkPlan);
             setActivities(list);
             try { localStorage.setItem('saniplaner_activities', JSON.stringify(list)); } catch {}
-            if (changed) {
+            if (changed || progressNormalized) {
               saveModuleToCloud(CLOUD_MODULE_KEYS.WORK_PLAN, 'work_plan', list);
             }
           }
@@ -2033,9 +2089,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateActivity = (updated: WorkPlanActivity) => {
     let finalAct = updated;
     if (updated.sub_activities && updated.sub_activities.length > 0) {
-      const computedProg = Math.min(100, Math.round(updated.sub_activities.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / 100, 0)));
+      const normalizedSubs = updated.sub_activities.map(normalizeWorkPlanSubActivity);
+      const computedProg = computeWorkPlanActivityProgress(
+        normalizedSubs,
+        updated.id === 'act-trans-coord-02'
+      );
       finalAct = {
         ...updated,
+        sub_activities: normalizedSubs,
         progress_pct: computedProg,
         status: computedProg >= 100 ? 'TERMINEE' : (computedProg > 0 ? 'EN_COURS' : updated.status)
       };
@@ -2056,18 +2117,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActivities(prev => {
       const parent = prev.find(a => a.id === activityId);
       if (!parent || !parent.sub_activities) return prev;
-      const syncedSub: WorkPlanSubActivity = {
-        ...updatedSub,
-        completed_occurrences: updatedSub.total_occurrences 
-          ? Math.round((updatedSub.progress_pct / 100) * updatedSub.total_occurrences) 
-          : updatedSub.completed_occurrences,
-        status: (updatedSub.progress_pct >= 100 ? 'TERMINEE' : (updatedSub.progress_pct > 0 ? 'EN_COURS' : 'A_VENIR')) as any
-      };
-      const nextSubs = parent.sub_activities.map(s => s.id === updatedSub.id ? syncedSub : s);
-      const totalWeight = nextSubs.reduce((s, sub) => s + sub.weight_pct, 0);
-      const computedProg = totalWeight > 0 
-        ? Math.min(100, Math.round(nextSubs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / totalWeight, 0)))
-        : 0;
+      const syncedSub = normalizeWorkPlanSubActivity(updatedSub);
+      const nextSubs = parent.sub_activities.map(s =>
+        s.id === updatedSub.id ? syncedSub : normalizeWorkPlanSubActivity(s)
+      );
+      const computedProg = computeWorkPlanActivityProgress(
+        nextSubs,
+        parent.id === 'act-trans-coord-02'
+      );
       const updatedMonths = Array.from(new Set([...(parent.active_months || []), ...(syncedSub.calendar_months || [])]));
       const updatedParent: WorkPlanActivity = {
         ...parent,
@@ -2091,13 +2148,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActivities(prev => {
       const parent = prev.find(a => a.id === activityId);
       if (!parent) return prev;
-      const existingSubs = parent.sub_activities || [];
-      const nextSubs = [...existingSubs, newSub];
-      const totalWeight = nextSubs.reduce((s, sub) => s + sub.weight_pct, 0);
-      const computedProg = totalWeight > 0 
-        ? Math.min(100, Math.round(nextSubs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / totalWeight, 0)))
-        : 0;
-      const updatedMonths = Array.from(new Set([...(parent.active_months || []), ...(newSub.calendar_months || [])]));
+      const normalizedNewSub = normalizeWorkPlanSubActivity(newSub);
+      const existingSubs = (parent.sub_activities || []).map(normalizeWorkPlanSubActivity);
+      const nextSubs = [...existingSubs, normalizedNewSub];
+      const computedProg = computeWorkPlanActivityProgress(
+        nextSubs,
+        parent.id === 'act-trans-coord-02'
+      );
+      const updatedMonths = Array.from(new Set([...(parent.active_months || []), ...(normalizedNewSub.calendar_months || [])]));
       const updatedParent: WorkPlanActivity = {
         ...parent,
         active_months: updatedMonths,
@@ -2120,11 +2178,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActivities(prev => {
       const parent = prev.find(a => a.id === activityId);
       if (!parent || !parent.sub_activities) return prev;
-      const nextSubs = parent.sub_activities.filter(s => s.id !== subId);
-      const totalWeight = nextSubs.reduce((s, sub) => s + sub.weight_pct, 0);
-      const computedProg = totalWeight > 0 
-        ? Math.min(100, Math.round(nextSubs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / totalWeight, 0)))
-        : 0;
+      const nextSubs = parent.sub_activities
+        .filter(s => s.id !== subId)
+        .map(normalizeWorkPlanSubActivity);
+      const computedProg = computeWorkPlanActivityProgress(
+        nextSubs,
+        parent.id === 'act-trans-coord-02'
+      );
       const updatedMonths = Array.from(new Set(nextSubs.flatMap(s => s.calendar_months || [])));
       const updatedParent: WorkPlanActivity = {
         ...parent,

@@ -202,6 +202,19 @@ export default function WorkPlanSubActivitiesView({
     e.preventDefault();
     if (!addingToAct || !newSubForm.title || !newSubForm.code) return;
 
+    const totalOcc = Math.max(1, Number(newSubForm.total_occurrences) || 1);
+    let pct = Math.max(0, Math.min(100, Number(newSubForm.progress_pct) || 0));
+    let status = newSubForm.status || 'EN_COURS';
+    if (status === 'TERMINEE' && pct < 100) {
+      pct = 100;
+    } else if (pct >= 100) {
+      pct = 100;
+      status = 'TERMINEE';
+    } else if (status === 'A_VENIR' && pct > 0) {
+      status = 'EN_COURS';
+    }
+    const completedOcc = status === 'TERMINEE' ? totalOcc : Math.round((pct / 100) * totalOcc);
+
     const newSub: WorkPlanSubActivity = {
       id: `sub-${Date.now()}`,
       activity_id: addingToAct.id,
@@ -209,13 +222,13 @@ export default function WorkPlanSubActivitiesView({
       title: newSubForm.title,
       description: newSubForm.description || '',
       deliverable_or_output: newSubForm.deliverable_or_output || '',
-      weight_pct: Number(newSubForm.weight_pct) || 20,
+      weight_pct: Number(newSubForm.weight_pct) || 25,
       calendar_months: (newSubForm.calendar_months && newSubForm.calendar_months.length > 0) ? newSubForm.calendar_months : ['Nov-26'],
       frequency: newSubForm.frequency || 'CONTINU',
-      total_occurrences: Number(newSubForm.total_occurrences) || 1,
-      completed_occurrences: Number(newSubForm.completed_occurrences) || 0,
-      progress_pct: Number(newSubForm.progress_pct) || 0,
-      status: newSubForm.status || 'EN_COURS',
+      total_occurrences: totalOcc,
+      completed_occurrences: completedOcc,
+      progress_pct: pct,
+      status,
       lead_expert_id: newSubForm.lead_expert_id || addingToAct.lead_expert_id,
       execution_notes: newSubForm.execution_notes || '',
     };
@@ -498,7 +511,12 @@ export default function WorkPlanSubActivitiesView({
                       ) : (
                         subs.map((sub) => {
                         const subLead = users.find(u => u.id === sub.lead_expert_id);
-                        const weightedContribution = ((sub.progress_pct * sub.weight_pct) / 100).toFixed(1);
+                        const totalActWeight = subs.reduce((s, x) => s + (Number(x.weight_pct) || 0), 0);
+                        const denom = act.id === 'act-trans-coord-02'
+                          ? Math.max(1, totalActWeight)
+                          : Math.max(100, totalActWeight);
+                        const effectiveSubPct = sub.status === 'TERMINEE' && sub.progress_pct < 100 ? 100 : (sub.progress_pct || 0);
+                        const weightedContribution = ((effectiveSubPct * (Number(sub.weight_pct) || 0)) / denom).toFixed(1);
                         const isCurrentMonthActive = sub.calendar_months.includes('Nov-26');
 
                         return (
@@ -1017,7 +1035,7 @@ export default function WorkPlanSubActivitiesView({
                 Elle s’intégrera automatiquement au calendrier d’exécution et au calcul de la pondération.
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1">
                     Code
@@ -1030,7 +1048,7 @@ export default function WorkPlanSubActivitiesView({
                     className="w-full p-2 border border-slate-300 rounded text-xs font-mono font-bold"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1">
                     Intitulé de la sous-activité
                   </label>
@@ -1077,7 +1095,7 @@ export default function WorkPlanSubActivitiesView({
                 <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1">
                   Mois d’exécution dans le calendrier :
                 </label>
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 pt-1">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
                   {FISCAL_MONTHS.map(fm => {
                     const isChecked = (newSubForm.calendar_months || []).includes(fm.key);
                     return (
@@ -1102,7 +1120,7 @@ export default function WorkPlanSubActivitiesView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1">
                     Poids (%)
@@ -1145,7 +1163,29 @@ export default function WorkPlanSubActivitiesView({
                   </label>
                   <select
                     value={newSubForm.status}
-                    onChange={(e) => setNewSubForm({ ...newSubForm, status: e.target.value as any })}
+                    onChange={(e) => {
+                      const nextStatus = e.target.value as WorkPlanSubActivity['status'];
+                      const curPct = Number(newSubForm.progress_pct) || 0;
+                      const nextPct =
+                        nextStatus === 'TERMINEE'
+                          ? 100
+                          : nextStatus === 'A_VENIR'
+                            ? 0
+                            : curPct === 100
+                              ? 50
+                              : curPct;
+                      setNewSubForm({
+                        ...newSubForm,
+                        status: nextStatus,
+                        progress_pct: nextPct,
+                        completed_occurrences:
+                          nextStatus === 'TERMINEE'
+                            ? Math.max(1, Number(newSubForm.total_occurrences) || 1)
+                            : nextStatus === 'A_VENIR'
+                              ? 0
+                              : newSubForm.completed_occurrences,
+                      });
+                    }}
                     className="w-full p-2 border border-slate-300 rounded text-xs font-bold"
                   >
                     <option value="EN_COURS">En cours</option>

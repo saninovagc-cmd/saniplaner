@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useApp } from '@/context/AppContext';
+import { useApp, computeWorkPlanActivityProgress, normalizeWorkPlanSubActivity } from '@/context/AppContext';
 import { WorkPlanActivity, WorkPlanSubActivity, MilestoneType, ActivityStatus, isReadOnlyRole, isOperationalStaff } from '@/types';
 import { exportToExcel, exportTableToPdf } from '@/lib/export-utils';
 import { REVISED_SCHEDULE_MONTH_KEYS } from '@/lib/schedule-revision';
@@ -146,10 +146,9 @@ function WorkPlanInner() {
     if (!formData.title || !formData.code) return;
 
     if (editingActivity) {
-      const subs = formData.sub_activities || editingActivity.sub_activities || [];
-      const totalWeight = subs.reduce((w, x) => w + x.weight_pct, 0);
-      const computedProg = subs.length > 0 && totalWeight > 0
-        ? Math.min(100, Math.round(subs.reduce((s, sub) => s + (sub.progress_pct * sub.weight_pct) / totalWeight, 0)))
+      const subs = (formData.sub_activities || editingActivity.sub_activities || []).map(normalizeWorkPlanSubActivity);
+      const computedProg = subs.length > 0
+        ? computeWorkPlanActivityProgress(subs, editingActivity.id === 'act-trans-coord-02')
         : (formData.progress_pct ?? editingActivity.progress_pct);
 
       updateActivity({
