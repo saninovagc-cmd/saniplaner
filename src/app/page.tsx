@@ -614,6 +614,7 @@ export default function DashboardPage() {
   const mediaStats = useMemo(() => {
     const unifiedDocs = buildUnifiedDocuments({
       documents: documents || [],
+      b13Items: b13Items || [],
       meetings: meetings || [],
       missions: missions || [],
       periodicReports: periodicReports || [],
@@ -648,6 +649,7 @@ export default function DashboardPage() {
     };
   }, [
     documents,
+    b13Items,
     meetings,
     missions,
     periodicReports,

@@ -335,6 +335,32 @@ export interface B09QuarterlyDossier {
   notes?: string;
 }
 
+export interface B13AttachedDoc {
+  file_name: string;
+  file_type: DocumentFileType;
+  mime_type?: string;
+  file_size_kb: number;
+  original_size_kb?: number;
+  is_compressed?: boolean;
+  storage_mode?: 'chunks' | 'storage' | 'inline';
+  chunk_ids?: string[];
+  file_url?: string;
+  uploaded_at: string;
+  uploaded_by?: string;
+}
+
+export interface B13PoaZoneSubmission {
+  zone_name: string;
+  department: string;
+  is_completed: boolean;
+  poa_doc?: B13AttachedDoc;
+  service_note_doc?: B13AttachedDoc;
+  submitted_by_id?: string;
+  submitted_by_name?: string;
+  submitted_at?: string;
+  notes?: string;
+}
+
 export interface B13Item {
   id: string;
   category: 'ILP_VALIDATION' | 'QUANTIFICATION' | 'SUPPLY_PLAN' | 'QAT_TRACKING' | 'GTT_MEETING' | 'POA_MANAGEMENT' | 'DISTRIBUTION' | 'CPS_CAMPAIGN';
@@ -350,6 +376,8 @@ export interface B13Item {
   deliverable_code?: string;
   last_updated_at?: string;
   last_updated_by?: string;
+  /** Suivi zone par zone des 9 POA (Document POA + Note de service du Médecin Coordonnateur) */
+  poa_zone_submissions?: B13PoaZoneSubmission[];
 }
 
 export interface MissionIOVItem {

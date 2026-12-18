@@ -74,6 +74,7 @@ const FILE_TYPE_META: Record<DocumentFileType, { label: string; iconBg: string; 
 
 const SOURCE_ACCENTS: Record<DocumentSourceModule, { dot: string; folderBg: string; pill: string }> = {
   MISSIONS: { dot: 'bg-emerald-500', folderBg: 'bg-emerald-50 text-emerald-700 border-emerald-100', pill: 'bg-emerald-50 text-emerald-800' },
+  B13: { dot: 'bg-blue-600', folderBg: 'bg-blue-50 text-blue-700 border-blue-100', pill: 'bg-blue-50 text-blue-800' },
   RAPPORTS_EQUIPE: { dot: 'bg-cyan-500', folderBg: 'bg-cyan-50 text-cyan-700 border-cyan-100', pill: 'bg-cyan-50 text-cyan-800' },
   SEANCES: { dot: 'bg-indigo-500', folderBg: 'bg-indigo-50 text-indigo-700 border-indigo-100', pill: 'bg-indigo-50 text-indigo-800' },
   RAPPORTS: { dot: 'bg-sky-500', folderBg: 'bg-sky-50 text-sky-700 border-sky-100', pill: 'bg-sky-50 text-sky-800' },
@@ -85,6 +86,7 @@ const SOURCE_ACCENTS: Record<DocumentSourceModule, { dot: string; folderBg: stri
 
 const ORDERED_MODULES: DocumentSourceModule[] = [
   'MISSIONS',
+  'B13',
   'RAPPORTS_EQUIPE',
   'SEANCES',
   'RAPPORTS',
@@ -163,7 +165,7 @@ interface FolderGroup {
 }
 
 function stripFolderPrefix(name: string): string {
-  return name.replace(/^(Mission|Séance|Rapports d'Équipe|Rapport [^•]+|Planning Hebdo|Budget & Finances|Chat Équipe|GED Directe)\s*•\s*/i, '').trim() || name;
+  return name.replace(/^(Mission|Séance|POA B13 \([^)]+\)|Rapports d'Équipe|Rapport [^•]+|Planning Hebdo|Budget & Finances|Chat Équipe|GED Directe)\s*•\s*/i, '').trim() || name;
 }
 
 function DocumentationInner() {
@@ -172,6 +174,7 @@ function DocumentationInner() {
     addDocument,
     updateDocument,
     deleteDocument,
+    b13Items,
     meetings,
     missions,
     periodicReports,
@@ -233,6 +236,7 @@ function DocumentationInner() {
     () =>
       buildUnifiedDocuments({
         documents,
+        b13Items,
         meetings,
         missions,
         periodicReports,
@@ -243,12 +247,13 @@ function DocumentationInner() {
         currentUserId: currentUser?.id,
         users,
       }),
-    [documents, meetings, missions, periodicReports, monthlyReports, weeklyActivities, expenditures, chatMessages, currentUser?.id, users]
+    [documents, b13Items, meetings, missions, periodicReports, monthlyReports, weeklyActivities, expenditures, chatMessages, currentUser?.id, users]
   );
 
   const sourceCounts = useMemo(() => {
     const counts: Record<DocumentSourceModule, number> = {
       GED: 0,
+      B13: 0,
       SEANCES: 0,
       MISSIONS: 0,
       RAPPORTS: 0,

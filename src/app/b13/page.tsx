@@ -3,7 +3,16 @@
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
-import { B13Item, MeetingSession, MeetingDecision, MeetingParticipant, isReadOnlyRole, isOperationalStaff } from '@/types';
+import {
+  B13AttachedDoc,
+  B13Item,
+  B13PoaZoneSubmission,
+  MeetingSession,
+  MeetingDecision,
+  MeetingParticipant,
+  isReadOnlyRole,
+  isOperationalStaff,
+} from '@/types';
 import {
   uploadOptimizedDocument,
   fetchDocumentBlob,
@@ -97,6 +106,78 @@ const STATUS_META: Record<string, { label: string; badge: string; icon: string }
   VALIDE: { label: 'Validé & Payé', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300', icon: '' },
 };
 
+// Les 9 zones sanitaires contractuelles des 4 départements pour les POA (B13.7)
+const OFFICIAL_9_POA_ZONES: { department: string; zone_name: string; short_label: string }[] = [
+  { department: 'Atacora', zone_name: 'Kouandé-Péhunco-Kérou (2KP)', short_label: '2KP' },
+  { department: 'Atacora', zone_name: 'Natitingou-Boukoumbé-Toucountouna (NBT)', short_label: 'NBT' },
+  { department: 'Atacora', zone_name: 'Tanguiéta-Matéri-Cobly (TMC)', short_label: 'TMC' },
+  { department: 'Donga', zone_name: 'Djougou-Copargo-Ouaké (DCO)', short_label: 'DCO' },
+  { department: 'Donga', zone_name: 'Bassila', short_label: 'Bassila' },
+  { department: 'Mono', zone_name: 'Lokossa-Athiémé (LA)', short_label: 'LA' },
+  { department: 'Mono', zone_name: 'Comé-Grand-Popo-Bopa-Houéyogbé (CBGH)', short_label: 'CBGH' },
+  { department: 'Plateau', zone_name: 'Pobè-Adja-Ouèrè-Kétou (PAK)', short_label: 'PAK' },
+  { department: 'Plateau', zone_name: 'Sakété-Ifangni (SAKIF)', short_label: 'SAKIF' },
+];
+
+const POA_DEPARTMENTS = ['Atacora', 'Donga', 'Mono', 'Plateau'] as const;
+
+const isPoa9ZonesItem = (item?: B13Item | null): boolean => {
+  if (!item) return false;
+  return (
+    item.category === 'POA_MANAGEMENT' ||
+    item.id === 'b13-unit-s1-1' ||
+    item.id === 'b13-unit-s2-1' ||
+    /POA.*9\s*zones/i.test(item.title || '')
+  );
+};
+
+const isZonePoaComplete = (z?: B13PoaZoneSubmission | null): boolean =>
+  Boolean(z && z.is_completed && z.poa_doc && z.service_note_doc);
+
+const buildInitialPoaSubmissions = (
+  existing?: B13PoaZoneSubmission[]
+): B13PoaZoneSubmission[] => {
+  const byZone = new Map<string, B13PoaZoneSubmission>();
+  (existing || []).forEach((s) => {
+    if (s && s.zone_name) byZone.set(s.zone_name, s);
+  });
+  return OFFICIAL_9_POA_ZONES.map((z) => {
+    const found = byZone.get(z.zone_name);
+    if (found) {
+      return {
+        ...found,
+        department: found.department || z.department,
+        zone_name: z.zone_name,
+      };
+    }
+    return {
+      zone_name: z.zone_name,
+      department: z.department,
+      is_completed: false,
+    };
+  });
+};
+
+const computePoa9ZonesProgress = (subs?: B13PoaZoneSubmission[]) => {
+  const normalized = buildInitialPoaSubmissions(subs);
+  const completedCount = normalized.filter(isZonePoaComplete).length;
+  const partialCount = normalized.filter(
+    (z) => !isZonePoaComplete(z) && Boolean(z.poa_doc || z.service_note_doc)
+  ).length;
+  const pct = completedCount >= 9 ? 100 : Math.round((completedCount / 9) * 100);
+  return { completedCount, partialCount, total: 9, pct, zones: normalized };
+};
+
+const b13DocToDescriptor = (doc: B13AttachedDoc, id: string): StoredFileDescriptor => ({
+  id,
+  file_name: doc.file_name,
+  file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+  mime_type: doc.mime_type,
+  is_compressed: doc.is_compressed,
+  chunk_ids: doc.chunk_ids,
+  file_url: doc.file_url,
+});
+
 export default function B13Page() {
   const { 
     b13Items, 
@@ -127,6 +208,10 @@ export default function B13Page() {
   const [quickStatus, setQuickStatus] = useState<B13Item['status']>('PLANIFIE');
   const [quickNotes, setQuickNotes] = useState<string>('');
   const [quickEvidence, setQuickEvidence] = useState<string>('');
+  const [quickPoaZones, setQuickPoaZones] = useState<B13PoaZoneSubmission[]>([]);
+  const [touchedPoaZones, setTouchedPoaZones] = useState<Set<string>>(new Set());
+  const [poaUploadingSlot, setPoaUploadingSlot] = useState<string | null>(null);
+  const [poaViewerItem, setPoaViewerItem] = useState<B13Item | null>(null);
 
   const [editModalItem, setEditModalItem] = useState<B13Item | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = useState<boolean>(false);
@@ -305,10 +390,146 @@ export default function B13Page() {
   // Ouverture modale mise à jour rapide
   const handleOpenQuickUpdate = (item: B13Item) => {
     setQuickUpdateItem(item);
-    setQuickProgress(item.progress_pct);
-    setQuickStatus(item.status);
     setQuickNotes(item.notes || '');
     setQuickEvidence(item.verification_evidence_url || '');
+    setTouchedPoaZones(new Set());
+    setPoaUploadingSlot(null);
+
+    if (isPoa9ZonesItem(item)) {
+      const statsPoa = computePoa9ZonesProgress(item.poa_zone_submissions);
+      setQuickPoaZones(statsPoa.zones);
+      setQuickProgress(statsPoa.pct);
+      if (statsPoa.completedCount >= 9) {
+        setQuickStatus(item.status === 'VALIDE' ? 'VALIDE' : 'TRANSMIS');
+      } else if (statsPoa.completedCount > 0 || statsPoa.partialCount > 0) {
+        setQuickStatus('EN_COURS');
+      } else {
+        setQuickStatus(item.status === 'VALIDE' || item.status === 'TRANSMIS' ? 'EN_COURS' : item.status);
+      }
+    } else {
+      setQuickPoaZones([]);
+      setQuickProgress(item.progress_pct);
+      setQuickStatus(item.status);
+    }
+  };
+
+  // Bascule (cocher/décocher) d'une zone sanitaire dans le suivi POA 9 zones
+  const handlePoaZoneToggle = (zoneName: string) => {
+    setTouchedPoaZones((prev) => new Set(prev).add(zoneName));
+    setQuickPoaZones((prev) => {
+      const next = prev.map((z) => {
+        if (z.zone_name !== zoneName) return z;
+        const nextChecked = !z.is_completed;
+        return {
+          ...z,
+          is_completed: nextChecked,
+          submitted_by_id: nextChecked ? (z.submitted_by_id || currentUser?.id) : z.submitted_by_id,
+          submitted_by_name: nextChecked ? (z.submitted_by_name || currentUser?.full_name) : z.submitted_by_name,
+        };
+      });
+      const statsPoa = computePoa9ZonesProgress(next);
+      setQuickProgress(statsPoa.pct);
+      if (statsPoa.completedCount >= 9) {
+        setQuickStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsPoa.completedCount > 0 || statsPoa.partialCount > 0) {
+        setQuickStatus('EN_COURS');
+      } else {
+        setQuickStatus('PLANIFIE');
+      }
+      return next;
+    });
+  };
+
+  // Chargement d'un document POA ou d'une Note de service MCZS pour une zone sanitaire
+  const handlePoaZoneFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    zoneName: string,
+    slot: 'poa' | 'note'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const slotKey = `${zoneName}::${slot}`;
+    setPoaUploadingSlot(slotKey);
+    try {
+      const uploaded = await uploadOptimizedDocument(file);
+      const nowIso = new Date().toISOString();
+      const attachedDoc: B13AttachedDoc = {
+        file_name: uploaded.file_name,
+        file_type: uploaded.file_type,
+        mime_type: uploaded.mime_type,
+        file_size_kb: uploaded.file_size_kb,
+        original_size_kb: uploaded.original_size_kb,
+        is_compressed: uploaded.is_compressed,
+        storage_mode: uploaded.storage_mode,
+        chunk_ids: uploaded.chunk_ids,
+        file_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+        uploaded_at: nowIso,
+        uploaded_by: currentUser?.full_name || 'RSCO SaniNova',
+      };
+
+      const nowFr = new Date().toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+
+      setTouchedPoaZones((prev) => new Set(prev).add(zoneName));
+      setQuickPoaZones((prev) => {
+        const next = prev.map((z) => {
+          if (z.zone_name !== zoneName) return z;
+          return {
+            ...z,
+            is_completed: true,
+            poa_doc: slot === 'poa' ? attachedDoc : z.poa_doc,
+            service_note_doc: slot === 'note' ? attachedDoc : z.service_note_doc,
+            submitted_by_id: currentUser?.id || z.submitted_by_id,
+            submitted_by_name: currentUser?.full_name || z.submitted_by_name,
+            submitted_at: nowFr,
+          };
+        });
+        const statsPoa = computePoa9ZonesProgress(next);
+        setQuickProgress(statsPoa.pct);
+        if (statsPoa.completedCount >= 9) {
+          setQuickStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+        } else if (statsPoa.completedCount > 0 || statsPoa.partialCount > 0) {
+          setQuickStatus('EN_COURS');
+        }
+        return next;
+      });
+    } catch (err: any) {
+      alert('Erreur lors du téléversement du fichier : ' + (err?.message || err));
+    } finally {
+      setPoaUploadingSlot(null);
+      e.target.value = '';
+    }
+  };
+
+  // Retrait d'une pièce jointe sur une zone POA
+  const handleRemovePoaZoneDoc = (zoneName: string, slot: 'poa' | 'note') => {
+    setTouchedPoaZones((prev) => new Set(prev).add(zoneName));
+    setQuickPoaZones((prev) => {
+      const next = prev.map((z) => {
+        if (z.zone_name !== zoneName) return z;
+        const nextPoa = slot === 'poa' ? undefined : z.poa_doc;
+        const nextNote = slot === 'note' ? undefined : z.service_note_doc;
+        return {
+          ...z,
+          poa_doc: nextPoa,
+          service_note_doc: nextNote,
+          is_completed: Boolean(nextPoa || nextNote) ? z.is_completed : false,
+        };
+      });
+      const statsPoa = computePoa9ZonesProgress(next);
+      setQuickProgress(statsPoa.pct);
+      if (statsPoa.completedCount >= 9) {
+        setQuickStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsPoa.completedCount > 0 || statsPoa.partialCount > 0) {
+        setQuickStatus('EN_COURS');
+      } else {
+        setQuickStatus('PLANIFIE');
+      }
+      return next;
+    });
   };
 
   // Sauvegarde modale mise à jour rapide
@@ -318,6 +539,54 @@ export default function B13Page() {
 
     const now = new Date();
     const timestamp = `${now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} à ${now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+
+    if (isPoa9ZonesItem(quickUpdateItem)) {
+      // Fusion anti-collision multi-RSCO : on conserve les dépôts récents d'autres RSCO sur les zones non modifiées localement
+      const latestItem = b13Items.find((i) => i.id === quickUpdateItem.id) || quickUpdateItem;
+      const latestByZone = new Map<string, B13PoaZoneSubmission>();
+      buildInitialPoaSubmissions(latestItem.poa_zone_submissions).forEach((z) => {
+        latestByZone.set(z.zone_name, z);
+      });
+
+      const mergedZones = quickPoaZones.map((localZone) => {
+        if (touchedPoaZones.has(localZone.zone_name)) return localZone;
+        return latestByZone.get(localZone.zone_name) || localZone;
+      });
+
+      const statsPoa = computePoa9ZonesProgress(mergedZones);
+      const savedZones = mergedZones.filter(
+        (z) => z.is_completed || Boolean(z.poa_doc) || Boolean(z.service_note_doc)
+      );
+
+      const finalStatus: B13Item['status'] =
+        statsPoa.completedCount >= 9
+          ? quickStatus === 'VALIDE'
+            ? 'VALIDE'
+            : 'TRANSMIS'
+          : statsPoa.completedCount > 0 || statsPoa.partialCount > 0
+            ? 'EN_COURS'
+            : 'PLANIFIE';
+
+      const autoEvidence =
+        statsPoa.completedCount > 0 || statsPoa.partialCount > 0
+          ? `${statsPoa.completedCount}/9 zones complètes (POA + Note de service MCZS)`
+          : quickEvidence.trim() || undefined;
+
+      const updated: B13Item = {
+        ...latestItem,
+        progress_pct: statsPoa.pct,
+        status: finalStatus,
+        notes: quickNotes.trim() || undefined,
+        verification_evidence_url: autoEvidence,
+        poa_zone_submissions: savedZones,
+        last_updated_at: timestamp,
+        last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
+      };
+
+      updateB13Item(updated);
+      setQuickUpdateItem(null);
+      return;
+    }
 
     const updated: B13Item = {
       ...quickUpdateItem,
@@ -978,6 +1247,11 @@ export default function B13Page() {
                       {semGroup.items.map(deliv => {
                         const lead = users.find(u => u.id === deliv.lead_expert_id);
                         const statusInfo = STATUS_META[deliv.status] || STATUS_META.PLANIFIE;
+                        const isPoaItem = isPoa9ZonesItem(deliv);
+                        const poaStats = isPoaItem ? computePoa9ZonesProgress(deliv.poa_zone_submissions) : null;
+                        const displayedPct = isPoaItem && poaStats && (deliv.poa_zone_submissions?.length || 0) > 0
+                          ? poaStats.pct
+                          : deliv.progress_pct;
                         return (
                           <div
                             key={deliv.id}
@@ -1001,6 +1275,61 @@ export default function B13Page() {
                               <p className="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200 leading-relaxed">
                                 {deliv.notes || semGroup.fallbackNote}
                               </p>
+
+                              {/* Grille de suivi des 9 zones sanitaires (POA + Note de service MCZS) */}
+                              {isPoaItem && poaStats && (
+                                <div className="mt-3 p-3 rounded-xl bg-teal-50/40 border border-teal-200/80 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-900">
+                                      Dépôt POA par Zone Sanitaire ({poaStats.completedCount}/9)
+                                    </span>
+                                    {(poaStats.completedCount > 0 || poaStats.partialCount > 0) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPoaViewerItem(deliv)}
+                                        className="text-[10px] font-bold text-teal-800 hover:text-teal-950 underline cursor-pointer"
+                                      >
+                                        Voir / Télécharger les pièces
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {OFFICIAL_9_POA_ZONES.map((oz) => {
+                                      const zSub = poaStats.zones.find((s) => s.zone_name === oz.zone_name);
+                                      const complete = isZonePoaComplete(zSub);
+                                      const partial = !complete && Boolean(zSub?.poa_doc || zSub?.service_note_doc);
+                                      return (
+                                        <button
+                                          key={oz.zone_name}
+                                          type="button"
+                                          onClick={() =>
+                                            isPartner ? setPoaViewerItem(deliv) : handleOpenQuickUpdate(deliv)
+                                          }
+                                          title={`${oz.zone_name} (${oz.department}) — ${
+                                            complete
+                                              ? 'POA + Note de service déposés'
+                                              : partial
+                                                ? 'Pièce manquante (1/2)'
+                                                : 'En attente de dépôt'
+                                          }`}
+                                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 transition cursor-pointer ${
+                                            complete
+                                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                              : partial
+                                                ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                                : 'bg-white text-slate-500 border-slate-200 hover:border-teal-300'
+                                          }`}
+                                        >
+                                          <span className="truncate">{oz.short_label}</span>
+                                          <span className="shrink-0">
+                                            {complete ? '✓' : partial ? '1/2' : '○'}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
                             </div>
 
                             <div className="mt-4 pt-3 border-t border-slate-100 space-y-3">
@@ -1018,17 +1347,21 @@ export default function B13Page() {
                               {/* Progress bar */}
                               <div>
                                 <div className="flex justify-between text-xs mb-1">
-                                  <span className="text-slate-500 font-medium">Avancement technique :</span>
-                                  <span className="font-black text-teal-800 font-mono">{deliv.progress_pct}%</span>
+                                  <span className="text-slate-500 font-medium">
+                                    {isPoaItem && poaStats
+                                      ? `Avancement POA (${poaStats.completedCount}/9 zones) :`
+                                      : 'Avancement technique :'}
+                                  </span>
+                                  <span className="font-black text-teal-800 font-mono">{displayedPct}%</span>
                                 </div>
                                 <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden border border-slate-200">
                                   <div
                                     className={`h-full rounded-full transition-all duration-300 ${
-                                      deliv.progress_pct === 100 ? 'bg-emerald-600' :
-                                      deliv.progress_pct > 50 ? 'bg-teal-700' :
-                                      deliv.progress_pct > 0 ? 'bg-amber-500' : 'bg-slate-300'
+                                      displayedPct === 100 ? 'bg-emerald-600' :
+                                      displayedPct > 50 ? 'bg-teal-700' :
+                                      displayedPct > 0 ? 'bg-amber-500' : 'bg-slate-300'
                                     }`}
-                                    style={{ width: `${deliv.progress_pct}%` }}
+                                    style={{ width: `${displayedPct}%` }}
                                   />
                                 </div>
                               </div>
@@ -1049,14 +1382,26 @@ export default function B13Page() {
 
                               {/* Boutons d'action directs */}
                               <div className="flex items-center justify-between pt-1 gap-2">
-                                {!isPartner && (
+                                {!isPartner ? (
                                   <button
                                     onClick={() => handleOpenQuickUpdate(deliv)}
-                                    className="w-full py-1.5 px-3 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                                    className="w-full py-1.5 px-3 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
                                   >
-                                    <span>Mettre à jour l’avancement</span>
+                                    <span>
+                                      {isPoaItem && poaStats
+                                        ? `Mettre à jour les POA (${poaStats.completedCount}/9 zones)`
+                                        : 'Mettre à jour l’avancement'}
+                                    </span>
                                   </button>
-                                )}
+                                ) : isPoaItem ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPoaViewerItem(deliv)}
+                                    className="w-full py-1.5 px-3 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 rounded-lg text-xs font-bold transition cursor-pointer"
+                                  >
+                                    Consulter les POA ({poaStats?.completedCount || 0}/9)
+                                  </button>
+                                ) : null}
                                 <Link
                                   href="/livrables"
                                   className="py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition border border-slate-300 whitespace-nowrap"
@@ -1989,149 +2334,685 @@ export default function B13Page() {
         {/* ============================================================== */}
         {/* MODALE 1 : MISE A JOUR RAPIDE DE L'AVANCEMENT & STATUT         */}
         {/* ============================================================== */}
-        {quickUpdateItem && (
-          <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs animate-fadeIn">
-            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
-              <div className="flex justify-between items-start border-b border-slate-200 pb-3">
-                <div>
-                  <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded uppercase font-mono">
-                    {quickUpdateItem.is_predefined_deliverable ? 'Livrable Contractuel B13' : 'Sous-activité Opérationnelle'}
-                  </span>
-                  <h3 className="text-sm font-black text-slate-900 mt-1">
-                     Mettre à jour l’avancement & le statut
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setQuickUpdateItem(null)}
-                  className="text-slate-400 hover:text-slate-700 text-lg leading-none p-1 rounded"
-                >
-                  
-                </button>
-              </div>
+        {quickUpdateItem && (() => {
+          const isPoaModal = isPoa9ZonesItem(quickUpdateItem);
+          const poaModalStats = isPoaModal ? computePoa9ZonesProgress(quickPoaZones) : null;
+          const userAssignedZones = new Set(currentUser?.assigned_zones || []);
+          const userAssignedDepts = new Set(currentUser?.assigned_departments || []);
 
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
-                <span className="font-bold text-slate-800 block">{quickUpdateItem.title}</span>
-                <span className="text-[11px] text-slate-500 font-mono">Échéance : {quickUpdateItem.execution_date}</span>
-              </div>
-
-              <form onSubmit={handleSaveQuickUpdate} className="space-y-4 text-xs">
-                {/* Niveau d'avancement avec slider et boutons rapides */}
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <label className="font-bold text-slate-800">
-                      Niveau d’avancement : <span className="text-teal-800 text-sm font-black font-mono">{quickProgress}%</span>
-                    </label>
-                    <div className="flex gap-1">
-                      {[0, 25, 50, 75, 100].map(val => (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => {
-                            setQuickProgress(val);
-                            if (val === 100) setQuickStatus('VALIDE');
-                            else if (val > 0) setQuickStatus('EN_COURS');
-                          }}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${
-                            quickProgress === val ? 'bg-teal-800 text-white border-teal-800' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {val}%
-                        </button>
-                      ))}
-                    </div>
+          return (
+            <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs animate-fadeIn">
+              <div
+                className={`bg-white rounded-2xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto ${
+                  isPoaModal ? 'max-w-3xl' : 'max-w-lg'
+                }`}
+              >
+                <div className="flex justify-between items-start border-b border-slate-200 pb-3 gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded uppercase font-mono">
+                      {isPoaModal
+                        ? 'Dépôt POA par Zone Sanitaire (9 zones = 100%)'
+                        : quickUpdateItem.is_predefined_deliverable
+                          ? 'Livrable Contractuel B13'
+                          : 'Sous-activité Opérationnelle'}
+                    </span>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">
+                      {isPoaModal
+                        ? 'Ajouter les POA & Notes de service des 9 Zones Sanitaires'
+                        : 'Mettre à jour l’avancement & le statut'}
+                    </h3>
                   </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="5"
-                    value={quickProgress}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setQuickProgress(v);
-                      if (v === 100) setQuickStatus('VALIDE');
-                      else if (v > 0 && quickStatus === 'PLANIFIE') setQuickStatus('EN_COURS');
-                    }}
-                    className="w-full accent-teal-800 cursor-pointer"
-                  />
-                </div>
-
-                {/* Statut d'avancement */}
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    Statut de validation *
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {(['PLANIFIE', 'EN_COURS', 'TRANSMIS', 'VALIDE'] as const).map(st => {
-                      const meta = STATUS_META[st];
-                      const isSelected = quickStatus === st;
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setQuickStatus(st)}
-                          className={`p-2 rounded-lg border text-xs font-bold flex flex-col items-center justify-center gap-1 transition ${
-                            isSelected
-                              ? 'bg-teal-800 text-white border-teal-900 shadow-xs'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span>{meta.icon}</span>
-                          <span className="text-[11px]">{meta.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Notes et observations */}
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    Observations & Faits marquants (Optionnel)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={quickNotes}
-                    onChange={(e) => setQuickNotes(e.target.value)}
-                    placeholder=""
-                    className="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-teal-700 font-medium"
-                  />
-                </div>
-
-                {/* Preuve de vérification / Lien IOV */}
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    Preuve de Vérification / Lien IOV (Accusé de réception, Drive, Fichier)
-                  </label>
-                  <input
-                    type="text"
-                    value={quickEvidence}
-                    onChange={(e) => setQuickEvidence(e.target.value)}
-                    placeholder=""
-                    className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium font-mono text-[11px]"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => setQuickUpdateItem(null)}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-100 transition"
+                    className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
                   >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg font-bold shadow-xs transition flex items-center gap-1.5"
-                  >
-                    <span></span>
-                    <span>Enregistrer la mise à jour</span>
+                    ✕
                   </button>
                 </div>
-              </form>
+
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-slate-800 block">{quickUpdateItem.title}</span>
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      Échéance : {quickUpdateItem.execution_date}
+                    </span>
+                  </div>
+                  {isPoaModal && poaModalStats && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-3 py-1 rounded-full text-xs font-black bg-teal-800 text-white font-mono">
+                        {poaModalStats.completedCount} / 9 zones ({poaModalStats.pct}%)
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <form onSubmit={handleSaveQuickUpdate} className="space-y-4 text-xs">
+                  {isPoaModal && poaModalStats ? (
+                    <>
+                      {/* Barre de progression automatique sur les 9 zones */}
+                      <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-teal-950">
+                            Progression consolidée : {poaModalStats.completedCount} sur 9 zones complètes ({poaModalStats.pct}%)
+                          </span>
+                          <span className="text-[11px] text-teal-800">
+                            Cochez une zone et joignez son <strong>POA</strong> + la <strong>Note de service du Médecin Coordonnateur</strong>
+                          </span>
+                        </div>
+                        <div className="w-full bg-white h-2.5 rounded-full overflow-hidden border border-teal-200">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              poaModalStats.pct === 100
+                                ? 'bg-emerald-600'
+                                : poaModalStats.pct > 0
+                                  ? 'bg-teal-700'
+                                  : 'bg-slate-300'
+                            }`}
+                            style={{ width: `${poaModalStats.pct}%` }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Vous pouvez déposer une ou plusieurs zones maintenant, enregistrer, puis revenir compléter les autres zones jusqu&apos;à atteindre les <strong>9/9 zones (100%)</strong>. Tous les documents chargés migrent automatiquement dans <strong>Documentation &amp; GED</strong>.
+                        </p>
+                      </div>
+
+                      {/* Liste des 9 zones sanitaires groupées par département */}
+                      <div className="space-y-4">
+                        {POA_DEPARTMENTS.map((dept) => {
+                          const deptZones = quickPoaZones.filter((z) => z.department === dept);
+                          const deptCompleteCount = deptZones.filter(isZonePoaComplete).length;
+                          const isUserDept = currentUser?.role === 'rsco' && userAssignedDepts.has(dept);
+
+                          return (
+                            <div
+                              key={dept}
+                              className={`rounded-xl border p-3.5 space-y-2.5 ${
+                                isUserDept
+                                  ? 'border-teal-300 bg-teal-50/20'
+                                  : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-black uppercase tracking-wider text-slate-900">
+                                    Département : {dept}
+                                  </span>
+                                  {isUserDept && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-900 border border-teal-200">
+                                      Votre département
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[11px] font-bold text-slate-600 font-mono">
+                                  {deptCompleteCount}/{deptZones.length} complète{deptCompleteCount > 1 ? 's' : ''}
+                                </span>
+                              </div>
+
+                              <div className="space-y-2.5">
+                                {deptZones.map((zoneSub) => {
+                                  const complete = isZonePoaComplete(zoneSub);
+                                  const partial =
+                                    !complete &&
+                                    Boolean(zoneSub.poa_doc || zoneSub.service_note_doc);
+                                  const isExpanded =
+                                    zoneSub.is_completed ||
+                                    Boolean(zoneSub.poa_doc) ||
+                                    Boolean(zoneSub.service_note_doc);
+                                  const isMyZone =
+                                    currentUser?.role === 'rsco' &&
+                                    userAssignedZones.has(zoneSub.zone_name);
+                                  const uploadingPoa =
+                                    poaUploadingSlot === `${zoneSub.zone_name}::poa`;
+                                  const uploadingNote =
+                                    poaUploadingSlot === `${zoneSub.zone_name}::note`;
+
+                                  return (
+                                    <div
+                                      key={zoneSub.zone_name}
+                                      className={`rounded-xl border p-3 transition ${
+                                        complete
+                                          ? 'bg-emerald-50/50 border-emerald-300'
+                                          : isExpanded
+                                            ? 'bg-amber-50/30 border-amber-300'
+                                            : 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
+                                      }`}
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <label className="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1">
+                                          <input
+                                            type="checkbox"
+                                            checked={zoneSub.is_completed}
+                                            onChange={() => handlePoaZoneToggle(zoneSub.zone_name)}
+                                            className="h-4 w-4 rounded border-slate-300 text-teal-800 focus:ring-teal-700 cursor-pointer shrink-0"
+                                          />
+                                          <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              <span className="font-bold text-slate-900 text-xs">
+                                                {zoneSub.zone_name}
+                                              </span>
+                                              {isMyZone && (
+                                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-100 text-teal-800">
+                                                  Assignée
+                                                </span>
+                                              )}
+                                            </div>
+                                            {zoneSub.submitted_by_name && (
+                                              <span className="text-[10px] text-slate-500 block">
+                                                Déposé par {zoneSub.submitted_by_name}
+                                                {zoneSub.submitted_at ? ` le ${zoneSub.submitted_at}` : ''}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </label>
+
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                            complete
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                              : partial || zoneSub.is_completed
+                                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                                : 'bg-white text-slate-500 border-slate-200'
+                                          }`}
+                                        >
+                                          {complete
+                                            ? '✓ Complet (2/2)'
+                                            : partial
+                                              ? 'Pièce manquante (1/2)'
+                                              : zoneSub.is_completed
+                                                ? 'Joindre 2 pièces (0/2)'
+                                                : 'En attente'}
+                                        </span>
+                                      </div>
+
+                                      {isExpanded && (
+                                        <div className="mt-3 pt-3 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                          {/* Pièce 1 : Document POA de la zone */}
+                                          <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2">
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="text-[11px] font-bold text-slate-800">
+                                                1. Document POA de la zone *
+                                              </span>
+                                              {zoneSub.poa_doc && (
+                                                <span className="text-[10px] font-bold text-emerald-700">
+                                                  ✓ Chargé
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            {zoneSub.poa_doc ? (
+                                              <div className="space-y-1.5">
+                                                <p
+                                                  className="text-[11px] font-semibold text-slate-900 truncate bg-slate-50 px-2 py-1 rounded border border-slate-200"
+                                                  title={zoneSub.poa_doc.file_name}
+                                                >
+                                                  {zoneSub.poa_doc.file_name}
+                                                </p>
+                                                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                                                  <span className="text-slate-400 font-mono">
+                                                    {formatFileSize(zoneSub.poa_doc.file_size_kb)}
+                                                  </span>
+                                                  <div className="flex items-center gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        downloadStoredDescriptor(
+                                                          b13DocToDescriptor(
+                                                            zoneSub.poa_doc!,
+                                                            `${quickUpdateItem.id}-${zoneSub.zone_name}-poa`
+                                                          ),
+                                                          zoneSub.poa_doc!.file_name
+                                                        )
+                                                      }
+                                                      className="font-bold text-teal-800 hover:underline cursor-pointer"
+                                                    >
+                                                      Télécharger
+                                                    </button>
+                                                    <label className="font-bold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer">
+                                                      Remplacer
+                                                      <input
+                                                        type="file"
+                                                        className="hidden"
+                                                        accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                                                        onChange={(e) =>
+                                                          handlePoaZoneFileUpload(e, zoneSub.zone_name, 'poa')
+                                                        }
+                                                      />
+                                                    </label>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleRemovePoaZoneDoc(zoneSub.zone_name, 'poa')
+                                                      }
+                                                      className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                                    >
+                                                      Retirer
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <label className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-dashed border-teal-400 bg-teal-50/40 hover:bg-teal-50 text-teal-900 text-[11px] font-bold cursor-pointer transition">
+                                                <span>
+                                                  {uploadingPoa
+                                                    ? 'Téléversement en cours...'
+                                                    : '+ Charger le document POA'}
+                                                </span>
+                                                <input
+                                                  type="file"
+                                                  disabled={Boolean(poaUploadingSlot)}
+                                                  className="hidden"
+                                                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                                                  onChange={(e) =>
+                                                    handlePoaZoneFileUpload(e, zoneSub.zone_name, 'poa')
+                                                  }
+                                                />
+                                              </label>
+                                            )}
+                                          </div>
+
+                                          {/* Pièce 2 : Note de service du Médecin Coordonnateur */}
+                                          <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2">
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="text-[11px] font-bold text-slate-800">
+                                                2. Note de service du Médecin Coordonnateur *
+                                              </span>
+                                              {zoneSub.service_note_doc && (
+                                                <span className="text-[10px] font-bold text-emerald-700">
+                                                  ✓ Chargée
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            {zoneSub.service_note_doc ? (
+                                              <div className="space-y-1.5">
+                                                <p
+                                                  className="text-[11px] font-semibold text-slate-900 truncate bg-slate-50 px-2 py-1 rounded border border-slate-200"
+                                                  title={zoneSub.service_note_doc.file_name}
+                                                >
+                                                  {zoneSub.service_note_doc.file_name}
+                                                </p>
+                                                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                                                  <span className="text-slate-400 font-mono">
+                                                    {formatFileSize(zoneSub.service_note_doc.file_size_kb)}
+                                                  </span>
+                                                  <div className="flex items-center gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        downloadStoredDescriptor(
+                                                          b13DocToDescriptor(
+                                                            zoneSub.service_note_doc!,
+                                                            `${quickUpdateItem.id}-${zoneSub.zone_name}-note`
+                                                          ),
+                                                          zoneSub.service_note_doc!.file_name
+                                                        )
+                                                      }
+                                                      className="font-bold text-teal-800 hover:underline cursor-pointer"
+                                                    >
+                                                      Télécharger
+                                                    </button>
+                                                    <label className="font-bold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer">
+                                                      Remplacer
+                                                      <input
+                                                        type="file"
+                                                        className="hidden"
+                                                        accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                                                        onChange={(e) =>
+                                                          handlePoaZoneFileUpload(e, zoneSub.zone_name, 'note')
+                                                        }
+                                                      />
+                                                    </label>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleRemovePoaZoneDoc(zoneSub.zone_name, 'note')
+                                                      }
+                                                      className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                                    >
+                                                      Retirer
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <label className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-dashed border-indigo-400 bg-indigo-50/40 hover:bg-indigo-50 text-indigo-900 text-[11px] font-bold cursor-pointer transition">
+                                                <span>
+                                                  {uploadingNote
+                                                    ? 'Téléversement en cours...'
+                                                    : '+ Charger la note de service MCZS'}
+                                                </span>
+                                                <input
+                                                  type="file"
+                                                  disabled={Boolean(poaUploadingSlot)}
+                                                  className="hidden"
+                                                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                                                  onChange={(e) =>
+                                                    handlePoaZoneFileUpload(e, zoneSub.zone_name, 'note')
+                                                  }
+                                                />
+                                              </label>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Statut de validation (débloqué lorsque 9/9 zones sont complètes) */}
+                      {poaModalStats.completedCount >= 9 && (
+                        <div>
+                          <label className="block font-bold text-slate-800 mb-1">
+                            Statut contractuel final (9/9 zones atteintes)
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            {(['TRANSMIS', 'VALIDE'] as const).map((st) => {
+                              const meta = STATUS_META[st];
+                              const isSelected = quickStatus === st;
+                              return (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() => setQuickStatus(st)}
+                                  className={`p-2 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {meta.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Notes et observations */}
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Observations générales (Optionnel)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={quickNotes}
+                          onChange={(e) => setQuickNotes(e.target.value)}
+                          placeholder="Précisions sur l'avancement des POA ou les zones en cours..."
+                          className="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-teal-700 font-medium"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {/* Niveau d'avancement avec slider et boutons rapides */}
+                      <div>
+                        <div className="flex justify-between items-center mb-1">
+                          <label className="font-bold text-slate-800">
+                            Niveau d’avancement : <span className="text-teal-800 text-sm font-black font-mono">{quickProgress}%</span>
+                          </label>
+                          <div className="flex gap-1">
+                            {[0, 25, 50, 75, 100].map(val => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() => {
+                                  setQuickProgress(val);
+                                  if (val === 100) setQuickStatus('VALIDE');
+                                  else if (val > 0) setQuickStatus('EN_COURS');
+                                }}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${
+                                  quickProgress === val ? 'bg-teal-800 text-white border-teal-800' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                }`}
+                              >
+                                {val}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="5"
+                          value={quickProgress}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setQuickProgress(v);
+                            if (v === 100) setQuickStatus('VALIDE');
+                            else if (v > 0 && quickStatus === 'PLANIFIE') setQuickStatus('EN_COURS');
+                          }}
+                          className="w-full accent-teal-800 cursor-pointer"
+                        />
+                      </div>
+
+                      {/* Statut d'avancement */}
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Statut de validation *
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {(['PLANIFIE', 'EN_COURS', 'TRANSMIS', 'VALIDE'] as const).map(st => {
+                            const meta = STATUS_META[st];
+                            const isSelected = quickStatus === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => setQuickStatus(st)}
+                                className={`p-2 rounded-lg border text-xs font-bold flex flex-col items-center justify-center gap-1 transition ${
+                                  isSelected
+                                    ? 'bg-teal-800 text-white border-teal-900 shadow-xs'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span>{meta.icon}</span>
+                                <span className="text-[11px]">{meta.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Notes et observations */}
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Observations & Faits marquants (Optionnel)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={quickNotes}
+                          onChange={(e) => setQuickNotes(e.target.value)}
+                          placeholder=""
+                          className="w-full border border-slate-300 rounded-lg p-2.5 outline-none focus:border-teal-700 font-medium"
+                        />
+                      </div>
+
+                      {/* Preuve de vérification / Lien IOV */}
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Preuve de Vérification / Lien IOV (Accusé de réception, Drive, Fichier)
+                        </label>
+                        <input
+                          type="text"
+                          value={quickEvidence}
+                          onChange={(e) => setQuickEvidence(e.target.value)}
+                          placeholder=""
+                          className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-medium font-mono text-[11px]"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setQuickUpdateItem(null)}
+                      className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-100 transition cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={Boolean(poaUploadingSlot)}
+                      className="px-5 py-2 bg-teal-800 hover:bg-teal-900 disabled:opacity-60 text-white rounded-lg font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>
+                        {poaUploadingSlot
+                          ? 'Téléversement en cours...'
+                          : isPoaModal && poaModalStats
+                            ? `Enregistrer (${poaModalStats.completedCount}/9 zones — ${poaModalStats.pct}%)`
+                            : 'Enregistrer la mise à jour'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
+
+        {/* ============================================================== */}
+        {/* MODALE 1B : CONSULTATION / TÉLÉCHARGEMENT DES 9 DOSSIERS POA   */}
+        {/* ============================================================== */}
+        {poaViewerItem && (() => {
+          const viewerStats = computePoa9ZonesProgress(poaViewerItem.poa_zone_submissions);
+          return (
+            <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs">
+              <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex justify-between items-start border-b border-slate-200 pb-3 gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded uppercase font-mono">
+                      Dossiers POA &amp; Notes de service MCZS ({viewerStats.completedCount}/9 — {viewerStats.pct}%)
+                    </span>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">
+                      {poaViewerItem.title}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPoaViewerItem(null)}
+                    className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  {POA_DEPARTMENTS.map((dept) => {
+                    const deptZones = viewerStats.zones.filter((z) => z.department === dept);
+                    return (
+                      <div key={dept} className="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-100 pb-1.5">
+                          Département : {dept}
+                        </h4>
+                        <div className="space-y-2">
+                          {deptZones.map((z) => {
+                            const complete = isZonePoaComplete(z);
+                            return (
+                              <div
+                                key={z.zone_name}
+                                className={`p-3 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                                  complete
+                                    ? 'bg-emerald-50/50 border-emerald-200'
+                                    : z.poa_doc || z.service_note_doc
+                                      ? 'bg-amber-50/40 border-amber-200'
+                                      : 'bg-slate-50 border-slate-200'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-900">{z.zone_name}</div>
+                                  {z.submitted_by_name && (
+                                    <div className="text-[10px] text-slate-500">
+                                      Par {z.submitted_by_name}
+                                      {z.submitted_at ? ` • ${z.submitted_at}` : ''}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  {z.poa_doc ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        downloadStoredDescriptor(
+                                          b13DocToDescriptor(
+                                            z.poa_doc!,
+                                            `${poaViewerItem.id}-${z.zone_name}-poa`
+                                          ),
+                                          z.poa_doc!.file_name
+                                        )
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      Télécharger POA
+                                    </button>
+                                  ) : (
+                                    <span className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-400 text-[10px] font-semibold">
+                                      POA en attente
+                                    </span>
+                                  )}
+                                  {z.service_note_doc ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        downloadStoredDescriptor(
+                                          b13DocToDescriptor(
+                                            z.service_note_doc!,
+                                            `${poaViewerItem.id}-${z.zone_name}-note`
+                                          ),
+                                          z.service_note_doc!.file_name
+                                        )
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      Télécharger Note MCZS
+                                    </button>
+                                  ) : (
+                                    <span className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-400 text-[10px] font-semibold">
+                                      Note MCZS en attente
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                  {!isPartner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = poaViewerItem;
+                        setPoaViewerItem(null);
+                        handleOpenQuickUpdate(target);
+                      }}
+                      className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      Ajouter / Modifier les POA
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPoaViewerItem(null)}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                  >
+                    Fermer
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* MODALE 2 : AJOUT / MODIFICATION COMPLETE D'UNE ACTIVITE B13    */}

@@ -1,4 +1,5 @@
 import {
+  B13Item,
   BudgetExpenditure,
   ChatMessage,
   DocumentItem,
@@ -21,6 +22,7 @@ import { generateMonthlyActivityReportPdfBlob } from './monthly-report-export';
 
 export type DocumentSourceModule =
   | 'GED'
+  | 'B13'
   | 'SEANCES'
   | 'MISSIONS'
   | 'RAPPORTS'
@@ -90,6 +92,12 @@ export const DOCUMENT_SOURCE_META: Record<
     shortLabel: 'GED Directe',
     href: '/documentation',
     badge: 'bg-teal-50 text-teal-800 border-teal-200',
+  },
+  B13: {
+    label: 'Suivi B13 (POA & Livrables)',
+    shortLabel: 'POA & B13',
+    href: '/b13',
+    badge: 'bg-blue-50 text-blue-800 border-blue-200',
   },
   SEANCES: {
     label: 'Séances & Réunions',
@@ -226,6 +234,7 @@ function hasFileSource(url?: string, chunkIds?: string[]): boolean {
 
 export interface BuildUnifiedDocumentsInput {
   documents: DocumentItem[];
+  b13Items?: B13Item[];
   meetings: MeetingSession[];
   missions: FieldMission[];
   periodicReports: PeriodicReportRecord[];
@@ -239,13 +248,14 @@ export interface BuildUnifiedDocumentsInput {
 
 /**
  * Agrège en temps réel TOUS les documents déposés sur la plateforme
- * (GED directe, Séances, Missions & Rapports d'équipes, Rapports Périodiques,
- * Rapports Mensuels d'équipe, Planning Hebdo, Budget, Chat d'équipe)
+ * (GED directe, Suivi B13 / POA des 9 zones, Séances, Missions & Rapports d'équipes,
+ * Rapports Périodiques, Rapports Mensuels d'équipe, Planning Hebdo, Budget, Chat d'équipe)
  * avec classement automatique par dossier, jalon, catégorie et métadonnées.
  */
 export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): UnifiedDocumentItem[] {
   const {
     documents = [],
+    b13Items = [],
     meetings = [],
     missions = [],
     periodicReports = [],
@@ -972,6 +982,84 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
         doc_badge: 'Pièce jointe Chat',
       });
     });
+  }
+
+  // 1B. Documents POA des 9 zones sanitaires & Notes de service MCZS (Module Suivi B13)
+  for (const item of b13Items) {
+    if (!item || !Array.isArray(item.poa_zone_submissions) || item.poa_zone_submissions.length === 0) {
+      continue;
+    }
+    const semShort = item.semester === 'S2_2026_2027' ? 'S2' : 'S1';
+    const folderTitle = `POA B13 (${semShort}) • ${item.title}`;
+
+    for (const zSub of item.poa_zone_submissions) {
+      if (!zSub) continue;
+      const zoneSlug = (zSub.zone_name || 'zone').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
+
+      if (zSub.poa_doc && hasFileSource(zSub.poa_doc.file_url, zSub.poa_doc.chunk_ids)) {
+        const doc = zSub.poa_doc;
+        result.push({
+          id: `auto-b13-poa-${item.id}-${zoneSlug}`,
+          title: `POA ${semShort} — ${zSub.zone_name}`,
+          description: `Plan Opérationnel Annuel (${semShort}) de la zone sanitaire ${zSub.zone_name} (${zSub.department}) • ${item.title}`,
+          file_name: doc.file_name,
+          file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+          mime_type: doc.mime_type,
+          file_size_kb: estimateSizeKbFromDataUrl(doc.file_url, doc.file_size_kb || 0),
+          original_size_kb: doc.original_size_kb,
+          is_compressed: doc.is_compressed,
+          storage_mode: doc.storage_mode || (doc.chunk_ids?.length ? 'chunks' : 'inline'),
+          chunk_ids: doc.chunk_ids,
+          file_url: doc.file_url,
+          milestone: 'B13',
+          department: zSub.department || inferDepartment(zSub.zone_name),
+          uploaded_by: doc.uploaded_by || zSub.submitted_by_name || 'RSCO SaniNova',
+          uploaded_by_id: zSub.submitted_by_id,
+          upload_date: normalizeDateStr(doc.uploaded_at || zSub.submitted_at),
+          category: 'FICHE_POA',
+          source_module: 'B13',
+          source_label: DOCUMENT_SOURCE_META.B13.label,
+          source_href: '/b13',
+          source_folder: folderTitle,
+          source_entity_id: item.id,
+          work_plan_code: 'B13.7',
+          is_auto_indexed: true,
+          doc_badge: 'POA Zone Sanitaire',
+        });
+      }
+
+      if (zSub.service_note_doc && hasFileSource(zSub.service_note_doc.file_url, zSub.service_note_doc.chunk_ids)) {
+        const doc = zSub.service_note_doc;
+        result.push({
+          id: `auto-b13-note-${item.id}-${zoneSlug}`,
+          title: `Note de service MCZS (${semShort}) — ${zSub.zone_name}`,
+          description: `Note de service du Médecin Coordonnateur de la zone sanitaire ${zSub.zone_name} (${zSub.department}) accompagnant le POA ${semShort}.`,
+          file_name: doc.file_name,
+          file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+          mime_type: doc.mime_type,
+          file_size_kb: estimateSizeKbFromDataUrl(doc.file_url, doc.file_size_kb || 0),
+          original_size_kb: doc.original_size_kb,
+          is_compressed: doc.is_compressed,
+          storage_mode: doc.storage_mode || (doc.chunk_ids?.length ? 'chunks' : 'inline'),
+          chunk_ids: doc.chunk_ids,
+          file_url: doc.file_url,
+          milestone: 'B13',
+          department: zSub.department || inferDepartment(zSub.zone_name),
+          uploaded_by: doc.uploaded_by || zSub.submitted_by_name || 'RSCO SaniNova',
+          uploaded_by_id: zSub.submitted_by_id,
+          upload_date: normalizeDateStr(doc.uploaded_at || zSub.submitted_at),
+          category: 'PREUVE_VERIFICATION',
+          source_module: 'B13',
+          source_label: DOCUMENT_SOURCE_META.B13.label,
+          source_href: '/b13',
+          source_folder: folderTitle,
+          source_entity_id: item.id,
+          work_plan_code: 'B13.7',
+          is_auto_indexed: true,
+          doc_badge: 'Note de service MCZS',
+        });
+      }
+    }
   }
 
   // Tri chronologique décroissant (les plus récents en tête)
