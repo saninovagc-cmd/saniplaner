@@ -6,6 +6,7 @@ import { useApp } from '@/context/AppContext';
 import { ALL_MODULES } from '@/types';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
+import NewYearBanner from '@/components/NewYearBanner';
 import FirstLoginModal from '@/components/FirstLoginModal';
 import SaniAIAssistant from '@/components/SaniAIAssistant';
 import TeamChatWidget from '@/components/chat/TeamChatWidget';
@@ -65,7 +66,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   // Login page is rendered full-screen without Sidebar and Header
   if (isLoginPage) {
-    return <main className="min-h-screen bg-slate-950">{children}</main>;
+    return (
+      <div className="min-h-screen flex flex-col bg-slate-950">
+        <NewYearBanner />
+        <main className="flex-1 bg-slate-950">{children}</main>
+      </div>
+    );
   }
 
   // Not authenticated: show brief transition while redirecting with direct manual fallback button
@@ -93,6 +99,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <NewYearBanner />
         <Header />
         <FirstLoginModal />
         <SaniAIAssistant />
