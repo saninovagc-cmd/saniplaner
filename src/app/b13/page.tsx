@@ -7,6 +7,7 @@ import {
   B13AttachedDoc,
   B13Item,
   B13PoaZoneSubmission,
+  B13QatMonthSubmission,
   MeetingSession,
   MeetingDecision,
   MeetingParticipant,
@@ -178,6 +179,130 @@ const b13DocToDescriptor = (doc: B13AttachedDoc, id: string): StoredFileDescript
   file_url: doc.file_url,
 });
 
+// Les 12 mois de l'année fiscale FY2026-2027 pour les soumissions QAT (B13.3 : Octobre 2026 – Septembre 2027)
+const OFFICIAL_12_QAT_MONTHS: {
+  month_key: string;
+  month_label: string;
+  short_label: string;
+  quarter: 'T1' | 'T2' | 'T3' | 'T4';
+  is_quarter_end?: boolean;
+}[] = [
+  { month_key: '2026-10', month_label: 'Octobre 2026', short_label: 'Oct 26', quarter: 'T1' },
+  { month_key: '2026-11', month_label: 'Novembre 2026', short_label: 'Nov 26', quarter: 'T1' },
+  { month_key: '2026-12', month_label: 'Décembre 2026', short_label: 'Déc 26', quarter: 'T1', is_quarter_end: true },
+  { month_key: '2027-01', month_label: 'Janvier 2027', short_label: 'Jan 27', quarter: 'T2' },
+  { month_key: '2027-02', month_label: 'Février 2027', short_label: 'Fév 27', quarter: 'T2' },
+  { month_key: '2027-03', month_label: 'Mars 2027', short_label: 'Mar 27', quarter: 'T2', is_quarter_end: true },
+  { month_key: '2027-04', month_label: 'Avril 2027', short_label: 'Avr 27', quarter: 'T3' },
+  { month_key: '2027-05', month_label: 'Mai 2027', short_label: 'Mai 27', quarter: 'T3' },
+  { month_key: '2027-06', month_label: 'Juin 2027', short_label: 'Juin 27', quarter: 'T3', is_quarter_end: true },
+  { month_key: '2027-07', month_label: 'Juillet 2027', short_label: 'Juil 27', quarter: 'T4' },
+  { month_key: '2027-08', month_label: 'Août 2027', short_label: 'Août 27', quarter: 'T4' },
+  { month_key: '2027-09', month_label: 'Septembre 2027', short_label: 'Sept 27', quarter: 'T4', is_quarter_end: true },
+];
+
+const QAT_QUARTERS_META: { key: 'T1' | 'T2' | 'T3' | 'T4'; label: string }[] = [
+  { key: 'T1', label: 'Trimestre 1 (Octobre – Décembre 2026)' },
+  { key: 'T2', label: 'Trimestre 2 (Janvier – Mars 2027)' },
+  { key: 'T3', label: 'Trimestre 3 (Avril – Juin 2027)' },
+  { key: 'T4', label: 'Trimestre 4 (Juillet – Septembre 2027)' },
+];
+
+const isQatTrackingItem = (category?: string, title?: string): boolean =>
+  category === 'QAT_TRACKING' ||
+  /\bB13\.3\b/i.test(title || '') ||
+  /\bQAT\b/i.test(title || '');
+
+const isQatDraftAchieved = (m?: B13QatMonthSubmission | null): boolean =>
+  Boolean(m && m.is_completed && Array.isArray(m.files) && m.files.length > 0);
+
+const isQatQuarterFinalAchieved = (m?: B13QatMonthSubmission | null): boolean =>
+  Boolean(
+    m &&
+      m.is_quarter_end &&
+      m.is_completed &&
+      Array.isArray(m.quarter_final_files) &&
+      m.quarter_final_files.length > 0
+  );
+
+const isQatMonthAchieved = (m?: B13QatMonthSubmission | null): boolean => {
+  if (!m) return false;
+  if (m.is_quarter_end) {
+    return isQatDraftAchieved(m) && isQatQuarterFinalAchieved(m);
+  }
+  return isQatDraftAchieved(m);
+};
+
+const buildInitialQatMonthlySubmissions = (
+  existing?: B13QatMonthSubmission[]
+): B13QatMonthSubmission[] => {
+  const byKey = new Map<string, B13QatMonthSubmission>();
+  (existing || []).forEach((s) => {
+    if (s && s.month_key) byKey.set(s.month_key, s);
+  });
+  return OFFICIAL_12_QAT_MONTHS.map((m) => {
+    const found = byKey.get(m.month_key);
+    if (found) {
+      return {
+        ...found,
+        month_key: m.month_key,
+        month_label: m.month_label,
+        short_label: m.short_label,
+        quarter: m.quarter,
+        is_quarter_end: m.is_quarter_end,
+        files: Array.isArray(found.files) ? found.files : [],
+        quarter_final_files: Array.isArray(found.quarter_final_files)
+          ? found.quarter_final_files
+          : [],
+      };
+    }
+    return {
+      month_key: m.month_key,
+      month_label: m.month_label,
+      short_label: m.short_label,
+      quarter: m.quarter,
+      is_quarter_end: m.is_quarter_end,
+      is_completed: false,
+      files: [],
+      quarter_final_files: [],
+    };
+  });
+};
+
+const computeQat12MonthsProgress = (subs?: B13QatMonthSubmission[]) => {
+  const months = buildInitialQatMonthlySubmissions(subs);
+  const achievedDraftsCount = months.filter(isQatDraftAchieved).length;
+  const achievedQuartersCount = months.filter(isQatQuarterFinalAchieved).length;
+  const achievedCount = months.filter(isQatMonthAchieved).length;
+  const pendingProofCount = months.filter(
+    (m) =>
+      m.is_completed &&
+      !isQatMonthAchieved(m)
+  ).length;
+  const totalFiles = months.reduce(
+    (sum, m) => sum + (m.files?.length || 0) + (m.quarter_final_files?.length || 0),
+    0
+  );
+  // 12 drafts mensuels (50%) + 4 versions finales trimestrielles (50%) = 100%
+  const pct =
+    achievedDraftsCount >= 12 && achievedQuartersCount >= 4
+      ? 100
+      : Math.min(
+          100,
+          Math.round((achievedDraftsCount / 12) * 50 + (achievedQuartersCount / 4) * 50)
+        );
+  return {
+    achievedDraftsCount,
+    achievedQuartersCount,
+    achievedCount,
+    pendingProofCount,
+    totalFiles,
+    total: 12,
+    pct,
+    months,
+  };
+};
+
 export default function B13Page() {
   const { 
     b13Items, 
@@ -212,6 +337,8 @@ export default function B13Page() {
   const [touchedPoaZones, setTouchedPoaZones] = useState<Set<string>>(new Set());
   const [poaUploadingSlot, setPoaUploadingSlot] = useState<string | null>(null);
   const [poaViewerItem, setPoaViewerItem] = useState<B13Item | null>(null);
+  const [quickEvidenceFiles, setQuickEvidenceFiles] = useState<B13AttachedDoc[]>([]);
+  const [quickUploadingFiles, setQuickUploadingFiles] = useState<boolean>(false);
 
   const [editModalItem, setEditModalItem] = useState<B13Item | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = useState<boolean>(false);
@@ -226,6 +353,11 @@ export default function B13Page() {
   const [formNotes, setFormNotes] = useState<string>('');
   const [formEvidence, setFormEvidence] = useState<string>('');
   const [formDeliverableCode, setFormDeliverableCode] = useState<string>('');
+  const [formEvidenceFiles, setFormEvidenceFiles] = useState<B13AttachedDoc[]>([]);
+  const [formUploadingFiles, setFormUploadingFiles] = useState<boolean>(false);
+  const [formQatMonths, setFormQatMonths] = useState<B13QatMonthSubmission[]>([]);
+  const [qatUploadingMonth, setQatUploadingMonth] = useState<string | null>(null);
+  const [qatViewerItem, setQatViewerItem] = useState<B13Item | null>(null);
 
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<B13Item | null>(null);
 
@@ -394,6 +526,8 @@ export default function B13Page() {
     setQuickEvidence(item.verification_evidence_url || '');
     setTouchedPoaZones(new Set());
     setPoaUploadingSlot(null);
+    setQuickEvidenceFiles(item.evidence_files ? [...item.evidence_files] : []);
+    setQuickUploadingFiles(false);
 
     if (isPoa9ZonesItem(item)) {
       const statsPoa = computePoa9ZonesProgress(item.poa_zone_submissions);
@@ -593,13 +727,257 @@ export default function B13Page() {
       progress_pct: Number(quickProgress),
       status: quickStatus,
       notes: quickNotes.trim() || undefined,
-      verification_evidence_url: quickEvidence.trim() || undefined,
+      verification_evidence_url:
+        quickEvidence.trim() ||
+        (quickEvidenceFiles.length > 0
+          ? `${quickEvidenceFiles.length} preuve(s) déposée(s)`
+          : undefined),
+      evidence_files: quickEvidenceFiles,
       last_updated_at: timestamp,
       last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
     };
 
     updateB13Item(updated);
     setQuickUpdateItem(null);
+  };
+
+  // Téléversement multi-fichiers pour la modale rapide (livrables non-POA)
+  const handleQuickEvidenceFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []);
+    if (fileList.length === 0) return;
+    setQuickUploadingFiles(true);
+    try {
+      const uploadedDocs: B13AttachedDoc[] = [];
+      for (const file of fileList) {
+        const uploaded = await uploadOptimizedDocument(file);
+        uploadedDocs.push({
+          id: `b13-ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          file_name: uploaded.file_name,
+          file_type: uploaded.file_type,
+          mime_type: uploaded.mime_type,
+          file_size_kb: uploaded.file_size_kb,
+          original_size_kb: uploaded.original_size_kb,
+          is_compressed: uploaded.is_compressed,
+          storage_mode: uploaded.storage_mode,
+          chunk_ids: uploaded.chunk_ids,
+          file_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          uploaded_at: new Date().toISOString(),
+          uploaded_by: currentUser?.full_name || 'Équipe SaniNova',
+        });
+      }
+      setQuickEvidenceFiles((prev) => {
+        const next = [...prev, ...uploadedDocs];
+        setQuickProgress((cur) => (cur === 0 ? 25 : cur));
+        setQuickStatus((st) => (st === 'PLANIFIE' ? 'EN_COURS' : st));
+        return next;
+      });
+    } catch (err: any) {
+      alert('Erreur lors du téléversement : ' + (err?.message || err));
+    } finally {
+      setQuickUploadingFiles(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveQuickEvidenceFile = (idx: number) => {
+    setQuickEvidenceFiles((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  // Bascule (cocher/décocher) d'un mois dans le suivi mensuel QAT (12 mois : Oct 2026 – Sept 2027)
+  const handleToggleQatMonth = (monthKey: string) => {
+    setFormQatMonths((prev) => {
+      const next = prev.map((m) => {
+        if (m.month_key !== monthKey) return m;
+        const nextChecked = !m.is_completed;
+        return {
+          ...m,
+          is_completed: nextChecked,
+          submitted_by_id: nextChecked ? (m.submitted_by_id || currentUser?.id) : m.submitted_by_id,
+          submitted_by_name: nextChecked ? (m.submitted_by_name || currentUser?.full_name) : m.submitted_by_name,
+        };
+      });
+      const statsQat = computeQat12MonthsProgress(next);
+      setFormProgress(statsQat.pct);
+      if (statsQat.pct >= 100) {
+        setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsQat.pct > 0 || statsQat.pendingProofCount > 0) {
+        setFormStatus('EN_COURS');
+      } else {
+        setFormStatus('PLANIFIE');
+      }
+      return next;
+    });
+  };
+
+  // Téléversement multi-fichiers de preuves QAT (slot = 'draft' mensuel OU 'quarter_final' version finale trimestrielle)
+  const handleQatMonthFilesUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    monthKey: string,
+    slot: 'draft' | 'quarter_final' = 'draft'
+  ) => {
+    const fileList = Array.from(e.target.files || []);
+    if (fileList.length === 0) return;
+    setQatUploadingMonth(`${monthKey}::${slot}`);
+    try {
+      const targetMonth = OFFICIAL_12_QAT_MONTHS.find((m) => m.month_key === monthKey);
+      const uploadedDocs: B13AttachedDoc[] = [];
+      for (const file of fileList) {
+        const uploaded = await uploadOptimizedDocument(file);
+        uploadedDocs.push({
+          id: `b13-qat-${monthKey}-${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          submission_kind: slot === 'quarter_final' ? 'VERSION_TRIMESTRIELLE' : 'DRAFT_MENSUEL',
+          submission_period:
+            slot === 'quarter_final' && targetMonth
+              ? `${targetMonth.quarter} (${targetMonth.month_label})`
+              : targetMonth?.month_label || monthKey,
+          file_name: uploaded.file_name,
+          file_type: uploaded.file_type,
+          mime_type: uploaded.mime_type,
+          file_size_kb: uploaded.file_size_kb,
+          original_size_kb: uploaded.original_size_kb,
+          is_compressed: uploaded.is_compressed,
+          storage_mode: uploaded.storage_mode,
+          chunk_ids: uploaded.chunk_ids,
+          file_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          uploaded_at: new Date().toISOString(),
+          uploaded_by: currentUser?.full_name || 'Dr Abadji T. Edith DANHIN (ADAHIN)',
+        });
+      }
+
+      const nowFr = new Date().toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+
+      setFormQatMonths((prev) => {
+        const next = prev.map((m) => {
+          if (m.month_key !== monthKey) return m;
+          return {
+            ...m,
+            is_completed: true,
+            files: slot === 'draft' ? [...(m.files || []), ...uploadedDocs] : (m.files || []),
+            quarter_final_files:
+              slot === 'quarter_final'
+                ? [...(m.quarter_final_files || []), ...uploadedDocs]
+                : (m.quarter_final_files || []),
+            submitted_by_id: currentUser?.id || m.submitted_by_id,
+            submitted_by_name: currentUser?.full_name || m.submitted_by_name,
+            submitted_at: nowFr,
+          };
+        });
+        const statsQat = computeQat12MonthsProgress(next);
+        setFormProgress(statsQat.pct);
+        if (statsQat.pct >= 100) {
+          setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+        } else if (statsQat.pct > 0 || statsQat.pendingProofCount > 0) {
+          setFormStatus('EN_COURS');
+        }
+        return next;
+      });
+    } catch (err: any) {
+      alert('Erreur lors du téléversement du fichier : ' + (err?.message || err));
+    } finally {
+      setQatUploadingMonth(null);
+      e.target.value = '';
+    }
+  };
+
+  // Retrait d'une preuve sur un mois QAT (draft ou version finale trimestrielle)
+  const handleRemoveQatMonthFile = (
+    monthKey: string,
+    fileIdx: number,
+    slot: 'draft' | 'quarter_final' = 'draft'
+  ) => {
+    setFormQatMonths((prev) => {
+      const next = prev.map((m) => {
+        if (m.month_key !== monthKey) return m;
+        const nextDrafts =
+          slot === 'draft' ? (m.files || []).filter((_, i) => i !== fileIdx) : (m.files || []);
+        const nextFinals =
+          slot === 'quarter_final'
+            ? (m.quarter_final_files || []).filter((_, i) => i !== fileIdx)
+            : (m.quarter_final_files || []);
+        return {
+          ...m,
+          files: nextDrafts,
+          quarter_final_files: nextFinals,
+          is_completed: nextDrafts.length > 0 || nextFinals.length > 0 ? m.is_completed : false,
+        };
+      });
+      const statsQat = computeQat12MonthsProgress(next);
+      setFormProgress(statsQat.pct);
+      if (statsQat.pct >= 100) {
+        setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsQat.pct > 0 || statsQat.pendingProofCount > 0) {
+        setFormStatus('EN_COURS');
+      } else {
+        setFormStatus('PLANIFIE');
+      }
+      return next;
+    });
+  };
+
+  // Recalcule automatiquement avancement & statut pour les autres activités B13 (hors QAT 12 mois)
+  const applyAutoProgressFromEvidenceFiles = (
+    files: B13AttachedDoc[],
+    hadManualOnlyBefore = false
+  ) => {
+    if (files.length > 0) {
+      setFormProgress((cur) => {
+        if (cur === 0) return Math.min(100, Math.max(25, files.length * 25));
+        if (hadManualOnlyBefore) return Math.min(100, Math.max(cur, files.length * 25));
+        return cur;
+      });
+      setFormStatus((st) => (st === 'PLANIFIE' ? 'EN_COURS' : st));
+    }
+  };
+
+  // Téléversement multi-fichiers générique (activités B13 hors QAT 12 mois)
+  const handleFormEvidenceFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []);
+    if (fileList.length === 0) return;
+    setFormUploadingFiles(true);
+    try {
+      const uploadedDocs: B13AttachedDoc[] = [];
+      for (const file of fileList) {
+        const uploaded = await uploadOptimizedDocument(file);
+        uploadedDocs.push({
+          id: `b13-ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          submission_kind: 'AUTRE',
+          file_name: uploaded.file_name,
+          file_type: uploaded.file_type,
+          mime_type: uploaded.mime_type,
+          file_size_kb: uploaded.file_size_kb,
+          original_size_kb: uploaded.original_size_kb,
+          is_compressed: uploaded.is_compressed,
+          storage_mode: uploaded.storage_mode,
+          chunk_ids: uploaded.chunk_ids,
+          file_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          uploaded_at: new Date().toISOString(),
+          uploaded_by: currentUser?.full_name || 'Équipe SaniNova',
+        });
+      }
+
+      setFormEvidenceFiles((prev) => {
+        const next = [...prev, ...uploadedDocs];
+        applyAutoProgressFromEvidenceFiles(next, prev.length === 0);
+        return next;
+      });
+    } catch (err: any) {
+      alert('Erreur lors du téléversement du fichier : ' + (err?.message || err));
+    } finally {
+      setFormUploadingFiles(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveFormEvidenceFile = (idx: number) => {
+    setFormEvidenceFiles((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      applyAutoProgressFromEvidenceFiles(next);
+      return next;
+    });
   };
 
   // Ouverture modale d'édition complète
@@ -611,11 +989,25 @@ export default function B13Page() {
     setFormIsPredefined(item.is_predefined_deliverable);
     setFormLeadExpertId(item.lead_expert_id);
     setFormExecutionDate(item.execution_date);
-    setFormStatus(item.status);
-    setFormProgress(item.progress_pct);
     setFormNotes(item.notes || '');
     setFormEvidence(item.verification_evidence_url || '');
     setFormDeliverableCode(item.deliverable_code || '');
+    setFormEvidenceFiles(item.evidence_files ? [...item.evidence_files] : []);
+    setFormUploadingFiles(false);
+    setQatUploadingMonth(null);
+
+    if (isQatTrackingItem(item.category, item.title)) {
+      const qatStats = computeQat12MonthsProgress(item.qat_monthly_submissions);
+      setFormQatMonths(qatStats.months);
+      setFormProgress(
+        (item.qat_monthly_submissions?.length || 0) > 0 ? qatStats.pct : item.progress_pct
+      );
+      setFormStatus(item.status);
+    } else {
+      setFormQatMonths([]);
+      setFormProgress(item.progress_pct);
+      setFormStatus(item.status);
+    }
     setIsNewModalOpen(false);
   };
 
@@ -633,6 +1025,10 @@ export default function B13Page() {
     setFormNotes('');
     setFormEvidence('');
     setFormDeliverableCode('');
+    setFormEvidenceFiles([]);
+    setFormQatMonths(buildInitialQatMonthlySubmissions());
+    setFormUploadingFiles(false);
+    setQatUploadingMonth(null);
     setIsNewModalOpen(true);
   };
 
@@ -646,6 +1042,37 @@ export default function B13Page() {
 
     const now = new Date();
     const timestamp = `${now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} à ${now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+    const isQat = isQatTrackingItem(formCategory, formTitle);
+
+    let finalProgress = Number(formProgress);
+    let finalStatus = formStatus;
+    let savedQatMonths: B13QatMonthSubmission[] | undefined = editModalItem?.qat_monthly_submissions;
+    let resolvedEvidenceUrl = formEvidence.trim() || undefined;
+
+    if (isQat) {
+      const qatStats = computeQat12MonthsProgress(formQatMonths);
+      savedQatMonths = formQatMonths.filter(
+        (m) =>
+          m.is_completed ||
+          (Array.isArray(m.files) && m.files.length > 0) ||
+          (Array.isArray(m.quarter_final_files) && m.quarter_final_files.length > 0)
+      );
+      finalProgress = qatStats.pct;
+      finalStatus =
+        qatStats.pct >= 100
+          ? formStatus === 'VALIDE'
+            ? 'VALIDE'
+            : 'TRANSMIS'
+          : qatStats.pct > 0 || qatStats.pendingProofCount > 0
+            ? 'EN_COURS'
+            : 'PLANIFIE';
+      resolvedEvidenceUrl =
+        qatStats.totalFiles > 0
+          ? `${qatStats.achievedDraftsCount}/12 drafts • ${qatStats.achievedQuartersCount}/4 finales trim. (${qatStats.totalFiles} preuve${qatStats.totalFiles > 1 ? 's' : ''})`
+          : formEvidence.trim() || undefined;
+    } else if (!resolvedEvidenceUrl && formEvidenceFiles.length > 0) {
+      resolvedEvidenceUrl = `${formEvidenceFiles.length} preuve(s) de soumission jointe(s)`;
+    }
 
     if (editModalItem) {
       const updated: B13Item = {
@@ -656,11 +1083,13 @@ export default function B13Page() {
         is_predefined_deliverable: formIsPredefined,
         lead_expert_id: formLeadExpertId,
         execution_date: formExecutionDate,
-        status: formStatus,
-        progress_pct: Number(formProgress),
+        status: finalStatus,
+        progress_pct: finalProgress,
         notes: formNotes.trim() || undefined,
-        verification_evidence_url: formEvidence.trim() || undefined,
+        verification_evidence_url: resolvedEvidenceUrl,
         deliverable_code: formDeliverableCode.trim() || undefined,
+        qat_monthly_submissions: isQat ? savedQatMonths : editModalItem.qat_monthly_submissions,
+        evidence_files: formEvidenceFiles,
         last_updated_at: timestamp,
         last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
       };
@@ -675,11 +1104,13 @@ export default function B13Page() {
         is_predefined_deliverable: formIsPredefined,
         lead_expert_id: formLeadExpertId,
         execution_date: formExecutionDate,
-        status: formStatus,
-        progress_pct: Number(formProgress),
+        status: finalStatus,
+        progress_pct: finalProgress,
         notes: formNotes.trim() || undefined,
-        verification_evidence_url: formEvidence.trim() || undefined,
+        verification_evidence_url: resolvedEvidenceUrl,
         deliverable_code: formDeliverableCode.trim() || undefined,
+        qat_monthly_submissions: isQat ? savedQatMonths : undefined,
+        evidence_files: formEvidenceFiles,
         last_updated_at: timestamp,
         last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
       };
@@ -1573,6 +2004,117 @@ export default function B13Page() {
                                   <span>Consulter rapport &amp; photos</span>
                                   <span>→</span>
                                 </Link>
+                              </div>
+                            );
+                          })()}
+
+                          {/* Suivi mensuel QAT (12 mois : Octobre 2026 – Septembre 2027) */}
+                          {isQatTrackingItem(item.category, item.title) && (() => {
+                            const qatStats = computeQat12MonthsProgress(item.qat_monthly_submissions);
+                            return (
+                              <div className="mt-2.5 p-2.5 bg-sky-50/70 rounded-xl border border-sky-200 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-sky-950">
+                                  <span>
+                                    Drafts : {qatStats.achievedDraftsCount}/12 · Finales : {qatStats.achievedQuartersCount}/4
+                                  </span>
+                                  {qatStats.totalFiles > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setQatViewerItem(item)}
+                                      className="text-[10px] font-bold text-teal-800 hover:text-teal-950 underline cursor-pointer"
+                                    >
+                                      Preuves ({qatStats.totalFiles})
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-4 gap-1">
+                                  {qatStats.months.map((m) => {
+                                    const achieved = isQatMonthAchieved(m);
+                                    const hasDraft = isQatDraftAchieved(m);
+                                    const hasFinal = isQatQuarterFinalAchieved(m);
+                                    const partial = !achieved && (m.is_completed || hasDraft || hasFinal);
+                                    return (
+                                      <button
+                                        key={m.month_key}
+                                        type="button"
+                                        onClick={() =>
+                                          isPartner ? setQatViewerItem(item) : handleOpenEdit(item)
+                                        }
+                                        title={`${m.month_label}${m.is_quarter_end ? ` (${m.quarter})` : ''} — ${
+                                          achieved
+                                            ? m.is_quarter_end
+                                              ? `Objectif atteint (Draft + Version finale ${m.quarter})`
+                                              : 'Objectif atteint (Draft mensuel)'
+                                            : partial
+                                              ? m.is_quarter_end
+                                                ? `${hasDraft ? 'Draft ✓' : 'Draft attendu'} · ${hasFinal ? `Finale ${m.quarter} ✓` : `Finale ${m.quarter} attendue`}`
+                                                : 'Coché — preuve draft attendue'
+                                              : 'En attente'
+                                        }`}
+                                        className={`px-1.5 py-1 rounded-md border text-[9.5px] font-bold flex items-center justify-between gap-0.5 transition cursor-pointer ${
+                                          achieved
+                                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                            : partial
+                                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                              : 'bg-white text-slate-500 border-slate-200 hover:border-sky-300'
+                                        }`}
+                                      >
+                                        <span className="truncate">{m.short_label}</span>
+                                        <span className="shrink-0">
+                                          {achieved ? '✓' : partial ? '◐' : '○'}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {/* Preuves de soumission génériques (autres activités opérationnelles B13) */}
+                          {!isQatTrackingItem(item.category, item.title) &&
+                            item.evidence_files &&
+                            item.evidence_files.length > 0 && (() => {
+                            const files = item.evidence_files || [];
+                            return (
+                              <div className="mt-2.5 p-2.5 bg-sky-50/70 rounded-lg border border-sky-200 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-sky-950">
+                                  <span>📎 Preuves déposées ({files.length})</span>
+                                </div>
+                                <div className="space-y-1">
+                                  {files.slice(0, 3).map((doc, idx) => (
+                                    <div
+                                      key={doc.id || `${item.id}-ev-${idx}`}
+                                      className="flex items-center justify-between gap-1.5 bg-white px-2 py-1 rounded border border-sky-200/80 text-[10px]"
+                                    >
+                                      <span className="font-semibold text-slate-800 truncate flex-1" title={doc.file_name}>
+                                        {doc.file_name}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          downloadStoredDescriptor(
+                                            b13DocToDescriptor(doc, doc.id || `${item.id}-ev-${idx}`),
+                                            doc.file_name
+                                          )
+                                        }
+                                        className="text-teal-800 hover:underline font-bold shrink-0 cursor-pointer"
+                                      >
+                                        Télécharger
+                                      </button>
+                                    </div>
+                                  ))}
+                                  {files.length > 3 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => !isPartner && handleOpenEdit(item)}
+                                      className="text-[10px] font-bold text-sky-800 hover:underline"
+                                    >
+                                      + {files.length - 3} autre{files.length - 3 > 1 ? 's' : ''} fichier{files.length - 3 > 1 ? 's' : ''}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             );
                           })()}
@@ -2833,10 +3375,79 @@ export default function B13Page() {
                         />
                       </div>
 
+                      {/* Fichiers justificatifs / preuves de soumission */}
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="font-bold text-slate-800">
+                            Fichiers de preuve ({quickEvidenceFiles.length})
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-[11px] font-bold cursor-pointer transition">
+                            <span>
+                              {quickUploadingFiles
+                                ? 'Téléversement...'
+                                : quickEvidenceFiles.length > 0
+                                  ? '+ Ajouter plus de fichiers'
+                                  : '+ Ajouter des fichiers'}
+                            </span>
+                            <input
+                              type="file"
+                              multiple
+                              disabled={quickUploadingFiles}
+                              className="hidden"
+                              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip,.csv,.txt"
+                              onChange={handleQuickEvidenceFilesUpload}
+                            />
+                          </label>
+                        </div>
+
+                        {quickEvidenceFiles.length > 0 && (
+                          <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                            {quickEvidenceFiles.map((doc, idx) => (
+                              <div
+                                key={doc.id || `qev-${idx}`}
+                                className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                              >
+                                <span className="font-semibold text-slate-800 truncate" title={doc.file_name}>
+                                  {doc.file_name}{' '}
+                                  <span className="text-[10px] text-slate-400 font-mono">
+                                    ({formatFileSize(doc.file_size_kb)})
+                                  </span>
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      downloadStoredDescriptor(
+                                        b13DocToDescriptor(doc, doc.id || `qev-${idx}`),
+                                        doc.file_name
+                                      )
+                                    }
+                                    className="font-bold text-teal-800 hover:underline cursor-pointer"
+                                  >
+                                    Télécharger
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveQuickEvidenceFile(idx)}
+                                    className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                  >
+                                    Retirer
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <p className="text-[10px] text-slate-500">
+                          Tous les fichiers joints apparaissent automatiquement dans <strong>Documentation &amp; GED</strong>.
+                        </p>
+                      </div>
+
                       {/* Preuve de vérification / Lien IOV */}
                       <div>
                         <label className="block font-bold text-slate-800 mb-1">
-                          Preuve de Vérification / Lien IOV (Accusé de réception, Drive, Fichier)
+                          Référence ou Lien IOV complémentaire (Optionnel)
                         </label>
                         <input
                           type="text"
@@ -3017,23 +3628,33 @@ export default function B13Page() {
         {/* ============================================================== */}
         {/* MODALE 2 : AJOUT / MODIFICATION COMPLETE D'UNE ACTIVITE B13    */}
         {/* ============================================================== */}
-        {(isNewModalOpen || editModalItem) && (
+        {(isNewModalOpen || editModalItem) && (() => {
+          const isQatForm = isQatTrackingItem(formCategory, formTitle);
+          const qatModalStats = isQatForm ? computeQat12MonthsProgress(formQatMonths) : null;
+          return (
           <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs animate-fadeIn">
-            <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div
+              className={`bg-white rounded-2xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto ${
+                isQatForm ? 'max-w-3xl' : 'max-w-xl'
+              }`}
+            >
               <div className="flex justify-between items-start border-b border-slate-200 pb-3">
                 <div>
                   <h3 className="text-base font-black text-slate-900">
-                    {editModalItem ? '️ Modifier l’activité B13' : ' Ajouter une nouvelle activité B13'}
+                    {editModalItem ? 'Modifier l’activité B13' : 'Ajouter une nouvelle activité B13'}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Renseignez les informations de suivi technique ou contractuel du milestone.
+                    {isQatForm
+                      ? 'Suivi mensuel QAT sur les 12 mois (Octobre 2026 – Septembre 2027) : cochez chaque mois et joignez ses preuves.'
+                      : 'Renseignez les informations de suivi technique ou contractuel du milestone.'}
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => { setIsNewModalOpen(false); setEditModalItem(null); }}
-                  className="text-slate-400 hover:text-slate-700 text-lg leading-none p-1 rounded"
+                  className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer"
                 >
-                  
+                  ✕
                 </button>
               </div>
 
@@ -3177,14 +3798,398 @@ export default function B13Page() {
                   />
                 </div>
 
-                {/* Preuve IOV */}
+                {/* Preuves de soumission & Suivi mensuel QAT (12 mois Oct 2026 – Sept 2027) */}
+                {isQatForm && qatModalStats ? (
+                  <div className="space-y-4">
+                    {/* Barre de progression consolidée sur les 12 mois (Drafts mensuels + Versions finales trimestrielles) */}
+                    <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-black text-teal-950">
+                          Soumissions QAT : 12 Drafts mensuels + 4 Versions finales trimestrielles
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-teal-800 text-white font-mono">
+                          {qatModalStats.achievedDraftsCount}/12 drafts · {qatModalStats.achievedQuartersCount}/4 finales ({qatModalStats.pct}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-white h-2.5 rounded-full overflow-hidden border border-teal-200">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            qatModalStats.pct === 100
+                              ? 'bg-emerald-600'
+                              : qatModalStats.pct > 0
+                                ? 'bg-teal-700'
+                                : 'bg-slate-300'
+                          }`}
+                          style={{ width: `${qatModalStats.pct}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Chaque mois (d&apos;<strong>Octobre 2026 à Septembre 2027</strong>), cochez le mois et joignez les preuves du <strong>Draft mensuel</strong> ; en fin de trimestre (<strong>Déc, Mar, Juin, Sept</strong>), joignez également la <strong>Version finale trimestrielle</strong>. Dès le dépôt, le mois passe en <strong>✓ Objectif atteint</strong> et tous les fichiers sont visibles dans <strong>Documentation &amp; GED</strong>.
+                      </p>
+                    </div>
+
+                    {/* Liste des 12 mois groupés par trimestre (T1 à T4) */}
+                    <div className="space-y-3">
+                      {QAT_QUARTERS_META.map((qMeta) => {
+                        const qMonths = qatModalStats.months.filter((m) => m.quarter === qMeta.key);
+                        const qDrafts = qMonths.filter(isQatDraftAchieved).length;
+                        const qFinalDone = qMonths.some(isQatQuarterFinalAchieved);
+                        return (
+                          <div
+                            key={qMeta.key}
+                            className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-slate-900">
+                                {qMeta.label}
+                              </span>
+                              <div className="flex items-center gap-1.5 text-[10px] font-bold font-mono">
+                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  Drafts : {qDrafts}/3
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded ${
+                                    qFinalDone
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-indigo-50 text-indigo-800'
+                                  }`}
+                                >
+                                  Finale {qMeta.key} : {qFinalDone ? '✓ Déposée' : 'Attendue'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              {qMonths.map((mSub) => {
+                                const achieved = isQatMonthAchieved(mSub);
+                                const hasDraft = isQatDraftAchieved(mSub);
+                                const hasFinal = isQatQuarterFinalAchieved(mSub);
+                                const draftFiles = mSub.files || [];
+                                const finalFiles = mSub.quarter_final_files || [];
+                                const isExpanded =
+                                  mSub.is_completed || draftFiles.length > 0 || finalFiles.length > 0;
+                                const isUploadingDraft = qatUploadingMonth === `${mSub.month_key}::draft`;
+                                const isUploadingFinal = qatUploadingMonth === `${mSub.month_key}::quarter_final`;
+
+                                return (
+                                  <div
+                                    key={mSub.month_key}
+                                    className={`rounded-xl border p-3 transition ${
+                                      achieved
+                                        ? 'bg-emerald-50/50 border-emerald-300'
+                                        : isExpanded
+                                          ? 'bg-amber-50/35 border-amber-300'
+                                          : 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <label className="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1">
+                                        <input
+                                          type="checkbox"
+                                          checked={mSub.is_completed}
+                                          onChange={() => handleToggleQatMonth(mSub.month_key)}
+                                          className="h-4 w-4 rounded border-slate-300 text-teal-800 focus:ring-teal-700 cursor-pointer shrink-0"
+                                        />
+                                        <div className="min-w-0">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="font-bold text-slate-900 text-xs">
+                                              {mSub.month_label}
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                                              Draft mensuel
+                                            </span>
+                                            {mSub.is_quarter_end && (
+                                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                                + Version finale {mSub.quarter}
+                                              </span>
+                                            )}
+                                          </div>
+                                          {mSub.submitted_by_name && (draftFiles.length > 0 || finalFiles.length > 0) && (
+                                            <span className="text-[10px] text-slate-500 block">
+                                              Déposé par {mSub.submitted_by_name}
+                                              {mSub.submitted_at ? ` le ${mSub.submitted_at}` : ''}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </label>
+
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                          achieved
+                                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                            : isExpanded
+                                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                              : 'bg-white text-slate-500 border-slate-200'
+                                        }`}
+                                      >
+                                        {achieved
+                                          ? mSub.is_quarter_end
+                                            ? `✓ Objectif atteint (Draft + Finale ${mSub.quarter})`
+                                            : `✓ Objectif atteint (${draftFiles.length} preuve${draftFiles.length > 1 ? 's' : ''})`
+                                          : mSub.is_quarter_end && (hasDraft || hasFinal)
+                                            ? hasDraft
+                                              ? `Draft ✓ · Finale ${mSub.quarter} attendue`
+                                              : `Finale ${mSub.quarter} ✓ · Draft attendu`
+                                            : isExpanded
+                                              ? 'Joindre les preuves'
+                                              : 'En attente'}
+                                      </span>
+                                    </div>
+
+                                    {isExpanded && (
+                                      <div
+                                        className={`mt-2.5 pt-2.5 border-t border-slate-200/80 grid gap-2.5 ${
+                                          mSub.is_quarter_end ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+                                        }`}
+                                      >
+                                        {/* Emplacement 1 : Draft mensuel QAT */}
+                                        <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2">
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span className="text-[11px] font-bold text-slate-800">
+                                              Draft mensuel QAT — {mSub.month_label}
+                                            </span>
+                                            {hasDraft && (
+                                              <span className="text-[10px] font-bold text-emerald-700">
+                                                ✓ Déposé ({draftFiles.length})
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          {draftFiles.length > 0 && (
+                                            <div className="space-y-1">
+                                              {draftFiles.map((doc, fileIdx) => (
+                                                <div
+                                                  key={doc.id || `${mSub.month_key}-d-${fileIdx}`}
+                                                  className="flex items-center justify-between gap-2 bg-slate-50 px-2 py-1 rounded border border-slate-200 text-[10.5px]"
+                                                >
+                                                  <span className="font-semibold text-slate-800 truncate flex-1" title={doc.file_name}>
+                                                    {doc.file_name}{' '}
+                                                    <span className="text-[9.5px] text-slate-400 font-mono">
+                                                      ({formatFileSize(doc.file_size_kb)})
+                                                    </span>
+                                                  </span>
+                                                  <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        downloadStoredDescriptor(
+                                                          b13DocToDescriptor(
+                                                            doc,
+                                                            doc.id || `${mSub.month_key}-d-${fileIdx}`
+                                                          ),
+                                                          doc.file_name
+                                                        )
+                                                      }
+                                                      className="font-bold text-teal-800 hover:underline cursor-pointer"
+                                                    >
+                                                      Télécharger
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleRemoveQatMonthFile(mSub.month_key, fileIdx, 'draft')
+                                                      }
+                                                      className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                                    >
+                                                      Retirer
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
+
+                                          <label className="flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-teal-500 bg-teal-50/30 hover:bg-teal-50 text-teal-900 text-[11px] font-bold cursor-pointer transition">
+                                            <span>
+                                              {isUploadingDraft
+                                                ? 'Téléversement...'
+                                                : draftFiles.length > 0
+                                                  ? '+ Ajouter plus de fichiers (Draft)'
+                                                  : `+ Ajouter preuve du draft (${mSub.short_label})`}
+                                            </span>
+                                            <input
+                                              type="file"
+                                              multiple
+                                              disabled={Boolean(qatUploadingMonth)}
+                                              className="hidden"
+                                              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip,.csv,.txt,.json,.xml"
+                                              onChange={(e) =>
+                                                handleQatMonthFilesUpload(e, mSub.month_key, 'draft')
+                                              }
+                                            />
+                                          </label>
+                                        </div>
+
+                                        {/* Emplacement 2 (fin de trimestre uniquement) : Version finale trimestrielle QAT */}
+                                        {mSub.is_quarter_end && (
+                                          <div className="p-2.5 rounded-lg bg-white border border-indigo-200 space-y-2">
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="text-[11px] font-bold text-indigo-950">
+                                                Version finale trimestrielle QAT — {mSub.quarter}
+                                              </span>
+                                              {hasFinal && (
+                                                <span className="text-[10px] font-bold text-emerald-700">
+                                                  ✓ Déposée ({finalFiles.length})
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            {finalFiles.length > 0 && (
+                                              <div className="space-y-1">
+                                                {finalFiles.map((doc, fileIdx) => (
+                                                  <div
+                                                    key={doc.id || `${mSub.month_key}-f-${fileIdx}`}
+                                                    className="flex items-center justify-between gap-2 bg-indigo-50/40 px-2 py-1 rounded border border-indigo-200/80 text-[10.5px]"
+                                                  >
+                                                    <span className="font-semibold text-slate-800 truncate flex-1" title={doc.file_name}>
+                                                      {doc.file_name}{' '}
+                                                      <span className="text-[9.5px] text-slate-400 font-mono">
+                                                        ({formatFileSize(doc.file_size_kb)})
+                                                      </span>
+                                                    </span>
+                                                    <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                                                      <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                          downloadStoredDescriptor(
+                                                            b13DocToDescriptor(
+                                                              doc,
+                                                              doc.id || `${mSub.month_key}-f-${fileIdx}`
+                                                            ),
+                                                            doc.file_name
+                                                          )
+                                                        }
+                                                        className="font-bold text-indigo-800 hover:underline cursor-pointer"
+                                                      >
+                                                        Télécharger
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                          handleRemoveQatMonthFile(mSub.month_key, fileIdx, 'quarter_final')
+                                                        }
+                                                        className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                                      >
+                                                        Retirer
+                                                      </button>
+                                                    </div>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            )}
+
+                                            <label className="flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-indigo-500 bg-indigo-50/30 hover:bg-indigo-50 text-indigo-900 text-[11px] font-bold cursor-pointer transition">
+                                              <span>
+                                                {isUploadingFinal
+                                                  ? 'Téléversement...'
+                                                  : finalFiles.length > 0
+                                                    ? `+ Ajouter plus de fichiers (Finale ${mSub.quarter})`
+                                                    : `+ Ajouter version finale ${mSub.quarter}`}
+                                              </span>
+                                              <input
+                                                type="file"
+                                                multiple
+                                                disabled={Boolean(qatUploadingMonth)}
+                                                className="hidden"
+                                                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip,.csv,.txt,.json,.xml"
+                                                onChange={(e) =>
+                                                  handleQatMonthFilesUpload(e, mSub.month_key, 'quarter_final')
+                                                }
+                                              />
+                                            </label>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-xl bg-sky-50/50 border border-sky-200 space-y-3">
+                    <div>
+                      <span className="text-xs font-black text-slate-900 block">
+                        📎 Preuves de soumission &amp; Fichiers justificatifs ({formEvidenceFiles.length})
+                      </span>
+                      <span className="text-[10.5px] text-slate-600">
+                        Ajoutez un ou plusieurs fichiers justificatifs : l&apos;avancement s&apos;actualise et chaque document migre vers Documentation &amp; GED.
+                      </span>
+                    </div>
+
+                    {formEvidenceFiles.length > 0 && (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                        {formEvidenceFiles.map((doc, idx) => (
+                          <div
+                            key={doc.id || `fev-${idx}`}
+                            className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                          >
+                            <span className="font-semibold text-slate-800 truncate flex-1" title={doc.file_name}>
+                              {doc.file_name}{' '}
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                ({formatFileSize(doc.file_size_kb)})
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  downloadStoredDescriptor(
+                                    b13DocToDescriptor(doc, doc.id || `fev-${idx}`),
+                                    doc.file_name
+                                  )
+                                }
+                                className="font-bold text-teal-800 hover:underline cursor-pointer"
+                              >
+                                Télécharger
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveFormEvidenceFile(idx)}
+                                className="font-bold text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Retirer
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <label className="flex items-center justify-center gap-2 w-full px-3.5 py-2.5 rounded-lg border-2 border-dashed border-teal-500 bg-white hover:bg-teal-50 text-teal-900 text-xs font-bold cursor-pointer transition">
+                      <span>
+                        {formUploadingFiles
+                          ? 'Téléversement en cours...'
+                          : formEvidenceFiles.length > 0
+                            ? '+ Ajouter plus de fichiers / preuves'
+                            : '+ Ajouter un ou plusieurs fichiers de preuve'}
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        disabled={formUploadingFiles}
+                        className="hidden"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip,.csv,.txt,.json,.xml"
+                        onChange={handleFormEvidenceFilesUpload}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* Preuve IOV (lien / référence texte complémentaire) */}
                 <div>
-                  <label className="block font-bold text-slate-800 mb-1">Lien de preuve / Réf document (IOV)</label>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    Lien de preuve / Référence complémentaire (Optionnel)
+                  </label>
                   <input
                     type="text"
                     value={formEvidence}
                     onChange={(e) => setFormEvidence(e.target.value)}
-                    placeholder=""
+                    placeholder="Ex : URL QAT, référence accusé de soumission..."
                     className="w-full border border-slate-300 rounded-lg p-2 outline-none focus:border-teal-700 font-mono text-[11px]"
                   />
                 </div>
@@ -3193,21 +4198,161 @@ export default function B13Page() {
                   <button
                     type="button"
                     onClick={() => { setIsNewModalOpen(false); setEditModalItem(null); }}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-100 transition"
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-100 transition cursor-pointer"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg font-bold shadow-xs transition"
+                    disabled={formUploadingFiles || Boolean(qatUploadingMonth)}
+                    className="px-5 py-2 bg-teal-800 hover:bg-teal-900 disabled:opacity-60 text-white rounded-lg font-bold shadow-xs transition cursor-pointer"
                   >
-                    {editModalItem ? 'Enregistrer les modifications' : 'Créer l’activité'}
+                    {formUploadingFiles || qatUploadingMonth
+                      ? 'Téléversement en cours...'
+                      : isQatForm && qatModalStats
+                        ? `Enregistrer (${qatModalStats.achievedDraftsCount}/12 drafts · ${qatModalStats.achievedQuartersCount}/4 finales — ${qatModalStats.pct}%)`
+                        : editModalItem
+                          ? `Enregistrer (${formProgress}%)`
+                          : 'Créer l’activité'}
                   </button>
                 </div>
               </form>
             </div>
           </div>
-        )}
+          );
+        })()}
+
+        {/* ============================================================== */}
+        {/* MODALE 2B : CONSULTATION / TÉLÉCHARGEMENT DES PREUVES QAT      */}
+        {/* ============================================================== */}
+        {qatViewerItem && (() => {
+          const viewerStats = computeQat12MonthsProgress(qatViewerItem.qat_monthly_submissions);
+          return (
+            <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs">
+              <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex justify-between items-start border-b border-slate-200 pb-3 gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded uppercase font-mono">
+                      QAT : {viewerStats.achievedDraftsCount}/12 drafts · {viewerStats.achievedQuartersCount}/4 finales ({viewerStats.pct}%)
+                    </span>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">
+                      {qatViewerItem.title}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQatViewerItem(null)}
+                    className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  {QAT_QUARTERS_META.map((qMeta) => {
+                    const qMonths = viewerStats.months.filter((m) => m.quarter === qMeta.key);
+                    return (
+                      <div key={qMeta.key} className="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-100 pb-1.5">
+                          {qMeta.label}
+                        </h4>
+                        <div className="space-y-2">
+                          {qMonths.map((m) => {
+                            const achieved = isQatMonthAchieved(m);
+                            return (
+                              <div
+                                key={m.month_key}
+                                className={`p-3 rounded-lg border text-xs space-y-2 ${
+                                  achieved
+                                    ? 'bg-emerald-50/50 border-emerald-200'
+                                    : 'bg-slate-50 border-slate-200'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-900">
+                                    {m.month_label}
+                                    {m.is_quarter_end ? ` (${m.quarter})` : ''}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      achieved
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-white text-slate-500 border border-slate-200'
+                                    }`}
+                                  >
+                                    {achieved ? '✓ Objectif atteint' : 'En attente'}
+                                  </span>
+                                </div>
+                                {((m.files && m.files.length > 0) ||
+                                  (m.quarter_final_files && m.quarter_final_files.length > 0)) && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {(m.files || []).map((doc, idx) => (
+                                      <button
+                                        key={doc.id || `${m.month_key}-vd-${idx}`}
+                                        type="button"
+                                        onClick={() =>
+                                          downloadStoredDescriptor(
+                                            b13DocToDescriptor(doc, doc.id || `${m.month_key}-vd-${idx}`),
+                                            doc.file_name
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-[11px] font-bold cursor-pointer"
+                                      >
+                                        📥 Draft : {doc.file_name}
+                                      </button>
+                                    ))}
+                                    {(m.quarter_final_files || []).map((doc, idx) => (
+                                      <button
+                                        key={doc.id || `${m.month_key}-vf-${idx}`}
+                                        type="button"
+                                        onClick={() =>
+                                          downloadStoredDescriptor(
+                                            b13DocToDescriptor(doc, doc.id || `${m.month_key}-vf-${idx}`),
+                                            doc.file_name
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold cursor-pointer"
+                                      >
+                                        📥 Finale {m.quarter} : {doc.file_name}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                  {!isPartner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = qatViewerItem;
+                        setQatViewerItem(null);
+                        handleOpenEdit(target);
+                      }}
+                      className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      Ajouter / Modifier les preuves
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setQatViewerItem(null)}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                  >
+                    Fermer
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* MODALE 3 : CONFIRMATION DE SUPPRESSION                         */}

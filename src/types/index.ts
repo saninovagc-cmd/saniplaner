@@ -336,6 +336,11 @@ export interface B09QuarterlyDossier {
 }
 
 export interface B13AttachedDoc {
+  id?: string;
+  label?: string;
+  /** Pour Suivi QAT (B13.3) : 12 drafts mensuels + 4 versions finales trimestrielles */
+  submission_kind?: 'DRAFT_MENSUEL' | 'VERSION_TRIMESTRIELLE' | 'AUTRE';
+  submission_period?: string;
   file_name: string;
   file_type: DocumentFileType;
   mime_type?: string;
@@ -361,6 +366,22 @@ export interface B13PoaZoneSubmission {
   notes?: string;
 }
 
+export interface B13QatMonthSubmission {
+  month_key: string; // '2026-10' .. '2027-09'
+  month_label: string; // 'Octobre 2026' .. 'Septembre 2027'
+  short_label: string; // 'Oct 26' .. 'Sept 27'
+  quarter: 'T1' | 'T2' | 'T3' | 'T4';
+  is_quarter_end?: boolean;
+  is_completed: boolean;
+  /** Preuves du draft mensuel QAT pour ce mois */
+  files: B13AttachedDoc[];
+  /** Pour les mois de clôture trimestrielle (Déc, Mar, Juin, Sept) : preuves de la version finale trimestrielle QAT */
+  quarter_final_files?: B13AttachedDoc[];
+  submitted_by_id?: string;
+  submitted_by_name?: string;
+  submitted_at?: string;
+}
+
 export interface B13Item {
   id: string;
   category: 'ILP_VALIDATION' | 'QUANTIFICATION' | 'SUPPLY_PLAN' | 'QAT_TRACKING' | 'GTT_MEETING' | 'POA_MANAGEMENT' | 'DISTRIBUTION' | 'CPS_CAMPAIGN';
@@ -378,6 +399,10 @@ export interface B13Item {
   last_updated_by?: string;
   /** Suivi zone par zone des 9 POA (Document POA + Note de service du Médecin Coordonnateur) */
   poa_zone_submissions?: B13PoaZoneSubmission[];
+  /** Suivi mois par mois des 12 soumissions QAT (Octobre 2026 – Septembre 2027) */
+  qat_monthly_submissions?: B13QatMonthSubmission[];
+  /** Fichiers justificatifs / preuves de soumission génériques */
+  evidence_files?: B13AttachedDoc[];
 }
 
 export interface MissionIOVItem {

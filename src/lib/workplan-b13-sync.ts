@@ -110,6 +110,62 @@ export function reconcileWorkPlanWithB13AndMeetings(
 
   for (const item of b13Items || []) {
     if (!item) continue;
+
+    // Cas spécifique QAT (B13.3 : 12 soumissions mensuelles Oct 2026 – Sept 2027)
+    if (
+      item.category === 'QAT_TRACKING' ||
+      item.id === 'b13-op-02' ||
+      /\bB13\.3\b/i.test(item.title || '')
+    ) {
+      const monthlySubs = (item.qat_monthly_submissions || []).filter(Boolean);
+      if (monthlySubs.length > 0) {
+        const achievedDrafts = monthlySubs.filter(
+          (m) => m.is_completed && Array.isArray(m.files) && m.files.length > 0
+        ).length;
+        const monthlyPct = Math.min(100, Math.round((achievedDrafts / 12) * 100));
+        if (monthlyPct > (targetSubProgress.get('B13.3.1') || 0)) {
+          targetSubProgress.set('B13.3.1', monthlyPct);
+        }
+        const achievedQuarterFinals = monthlySubs.filter(
+          (m) =>
+            ['2026-12', '2027-03', '2027-06', '2027-09'].includes(m.month_key) &&
+            m.is_completed &&
+            Array.isArray(m.quarter_final_files) &&
+            m.quarter_final_files.length > 0
+        ).length;
+        if (achievedQuarterFinals > 0) {
+          const quarterPct = Math.min(100, Math.round((achievedQuarterFinals / 4) * 100));
+          if (quarterPct > (targetSubProgress.get('B13.3.2') || 0)) {
+            targetSubProgress.set('B13.3.2', quarterPct);
+          }
+        }
+        continue;
+      }
+
+      const files = (item.evidence_files || []).filter(Boolean);
+      if (files.length > 0) {
+        const draftsCount = files.filter(
+          (f) => (f.submission_kind || 'DRAFT_MENSUEL') === 'DRAFT_MENSUEL'
+        ).length;
+        const quartersCount = files.filter(
+          (f) => f.submission_kind === 'VERSION_TRIMESTRIELLE'
+        ).length;
+        if (draftsCount > 0) {
+          const dPct = Math.min(100, Math.round((draftsCount / 12) * 100));
+          if (dPct > (targetSubProgress.get('B13.3.1') || 0)) {
+            targetSubProgress.set('B13.3.1', dPct);
+          }
+        }
+        if (quartersCount > 0) {
+          const qPct = Math.min(100, Math.round((quartersCount / 4) * 100));
+          if (qPct > (targetSubProgress.get('B13.3.2') || 0)) {
+            targetSubProgress.set('B13.3.2', qPct);
+          }
+        }
+      }
+      continue;
+    }
+
     const subCode = resolveTargetSubCodeForB13Item(item);
     if (!subCode) continue;
     const itemPct =

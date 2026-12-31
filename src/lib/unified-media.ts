@@ -1062,6 +1062,151 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
     }
   }
 
+  // 1C. Preuves mensuelles (Drafts) & trimestrielles (Versions finales) QAT (12 mois Oct 2026 – Sept 2027, B13.3)
+  for (const item of b13Items) {
+    if (
+      !item ||
+      !Array.isArray(item.qat_monthly_submissions) ||
+      item.qat_monthly_submissions.length === 0
+    ) {
+      continue;
+    }
+    const folderTitle = `Suivi QAT (B13.3) • ${item.title}`;
+    for (const mSub of item.qat_monthly_submissions) {
+      if (!mSub) continue;
+
+      // 1) Drafts mensuels
+      if (Array.isArray(mSub.files) && mSub.files.length > 0) {
+        mSub.files.forEach((doc, idx) => {
+          if (!doc || !hasFileSource(doc.file_url, doc.chunk_ids)) return;
+          const baseTitle = doc.file_name.replace(/\.[^/.]+$/, '');
+          result.push({
+            id: `auto-b13-qat-draft-${item.id}-${mSub.month_key}-${doc.id || idx}`,
+            title: `Draft QAT ${mSub.month_label} — ${baseTitle}`,
+            description: `Preuve de soumission du draft mensuel QAT pour ${mSub.month_label} (${mSub.quarter}) • ${item.title}`,
+            file_name: doc.file_name,
+            file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+            mime_type: doc.mime_type,
+            file_size_kb: estimateSizeKbFromDataUrl(doc.file_url, doc.file_size_kb || 0),
+            original_size_kb: doc.original_size_kb,
+            is_compressed: doc.is_compressed,
+            storage_mode: doc.storage_mode || (doc.chunk_ids?.length ? 'chunks' : 'inline'),
+            chunk_ids: doc.chunk_ids,
+            file_url: doc.file_url,
+            milestone: 'B13',
+            department: 'National',
+            uploaded_by: doc.uploaded_by || mSub.submitted_by_name || 'Dr Abadji T. Edith DANHIN (ADAHIN)',
+            uploaded_by_id: mSub.submitted_by_id,
+            upload_date: normalizeDateStr(doc.uploaded_at || mSub.submitted_at || item.last_updated_at),
+            category: 'FICHIER_QAT',
+            source_module: 'B13',
+            source_label: DOCUMENT_SOURCE_META.B13.label,
+            source_href: '/b13',
+            source_folder: folderTitle,
+            source_entity_id: item.id,
+            work_plan_code: 'B13.3',
+            is_auto_indexed: true,
+            doc_badge: `Draft QAT • ${mSub.month_label}`,
+          });
+        });
+      }
+
+      // 2) Versions finales trimestrielles (T1 Déc, T2 Mar, T3 Juin, T4 Sept)
+      if (Array.isArray(mSub.quarter_final_files) && mSub.quarter_final_files.length > 0) {
+        mSub.quarter_final_files.forEach((doc, idx) => {
+          if (!doc || !hasFileSource(doc.file_url, doc.chunk_ids)) return;
+          const baseTitle = doc.file_name.replace(/\.[^/.]+$/, '');
+          result.push({
+            id: `auto-b13-qat-final-${item.id}-${mSub.month_key}-${doc.id || idx}`,
+            title: `Version finale QAT ${mSub.quarter} (${mSub.month_label}) — ${baseTitle}`,
+            description: `Preuve de soumission de la version finale trimestrielle QAT ${mSub.quarter} (${mSub.month_label}) • ${item.title}`,
+            file_name: doc.file_name,
+            file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+            mime_type: doc.mime_type,
+            file_size_kb: estimateSizeKbFromDataUrl(doc.file_url, doc.file_size_kb || 0),
+            original_size_kb: doc.original_size_kb,
+            is_compressed: doc.is_compressed,
+            storage_mode: doc.storage_mode || (doc.chunk_ids?.length ? 'chunks' : 'inline'),
+            chunk_ids: doc.chunk_ids,
+            file_url: doc.file_url,
+            milestone: 'B13',
+            department: 'National',
+            uploaded_by: doc.uploaded_by || mSub.submitted_by_name || 'Dr Abadji T. Edith DANHIN (ADAHIN)',
+            uploaded_by_id: mSub.submitted_by_id,
+            upload_date: normalizeDateStr(doc.uploaded_at || mSub.submitted_at || item.last_updated_at),
+            category: 'FICHIER_QAT',
+            source_module: 'B13',
+            source_label: DOCUMENT_SOURCE_META.B13.label,
+            source_href: '/b13',
+            source_folder: folderTitle,
+            source_entity_id: item.id,
+            work_plan_code: 'B13.3',
+            is_auto_indexed: true,
+            doc_badge: `Version finale QAT • ${mSub.quarter}`,
+          });
+        });
+      }
+    }
+  }
+
+  // 1D. Preuves de soumission & fichiers justificatifs génériques des activités B13
+  for (const item of b13Items) {
+    if (!item || !Array.isArray(item.evidence_files) || item.evidence_files.length === 0) {
+      continue;
+    }
+    const isQat =
+      item.category === 'QAT_TRACKING' ||
+      /\bB13\.3\b/i.test(item.title || '') ||
+      /\bQAT\b/i.test(item.title || '');
+    const wpMatch = (item.title || '').match(/\b(B(?:09|13)\.\d+)\b/i);
+    const wpCode = wpMatch ? wpMatch[1].toUpperCase() : isQat ? 'B13.3' : 'B13';
+    const folderTitle = isQat
+      ? `Suivi QAT (${wpCode}) • ${item.title}`
+      : `Preuves B13 (${wpCode}) • ${item.title}`;
+
+    item.evidence_files.forEach((doc, idx) => {
+      if (!doc || !hasFileSource(doc.file_url, doc.chunk_ids)) return;
+      const kindLabel =
+        doc.submission_kind === 'VERSION_TRIMESTRIELLE'
+          ? 'Version finale trimestrielle QAT'
+          : doc.submission_kind === 'DRAFT_MENSUEL'
+            ? 'Draft mensuel QAT'
+            : isQat
+              ? 'Preuve QAT'
+              : 'Preuve B13';
+      const periodSuffix = doc.submission_period ? ` — ${doc.submission_period}` : '';
+      const baseTitle = doc.file_name.replace(/\.[^/.]+$/, '');
+
+      result.push({
+        id: `auto-b13-ev-${item.id}-${doc.id || idx}`,
+        title: isQat ? `${kindLabel}${periodSuffix} (${baseTitle})` : `${baseTitle}${periodSuffix}`,
+        description: `${kindLabel}${periodSuffix} déposée pour « ${item.title} ».`,
+        file_name: doc.file_name,
+        file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+        mime_type: doc.mime_type,
+        file_size_kb: estimateSizeKbFromDataUrl(doc.file_url, doc.file_size_kb || 0),
+        original_size_kb: doc.original_size_kb,
+        is_compressed: doc.is_compressed,
+        storage_mode: doc.storage_mode || (doc.chunk_ids?.length ? 'chunks' : 'inline'),
+        chunk_ids: doc.chunk_ids,
+        file_url: doc.file_url,
+        milestone: 'B13',
+        department: 'National',
+        uploaded_by: doc.uploaded_by || 'Équipe SaniNova',
+        upload_date: normalizeDateStr(doc.uploaded_at || item.last_updated_at),
+        category: isQat ? 'FICHIER_QAT' : 'PREUVE_VERIFICATION',
+        source_module: 'B13',
+        source_label: DOCUMENT_SOURCE_META.B13.label,
+        source_href: '/b13',
+        source_folder: folderTitle,
+        source_entity_id: item.id,
+        work_plan_code: wpCode,
+        is_auto_indexed: true,
+        doc_badge: kindLabel,
+      });
+    });
+  }
+
   // Tri chronologique décroissant (les plus récents en tête)
   return result.sort((a, b) => (b.upload_date || '').localeCompare(a.upload_date || ''));
 }
