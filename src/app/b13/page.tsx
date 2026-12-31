@@ -269,28 +269,34 @@ const buildInitialQatMonthlySubmissions = (
   });
 };
 
+const getQatMonthRatePct = (m?: B13QatMonthSubmission | null): number => {
+  if (!m) return 0;
+  const hasDraft = isQatDraftAchieved(m);
+  if (m.is_quarter_end) {
+    const hasFinal = isQatQuarterFinalAchieved(m);
+    if (hasDraft && hasFinal) return 100;
+    if (hasDraft || hasFinal) return 50;
+    return 0;
+  }
+  return hasDraft ? 100 : 0;
+};
+
 const computeQat12MonthsProgress = (subs?: B13QatMonthSubmission[]) => {
   const months = buildInitialQatMonthlySubmissions(subs);
   const achievedDraftsCount = months.filter(isQatDraftAchieved).length;
   const achievedQuartersCount = months.filter(isQatQuarterFinalAchieved).length;
   const achievedCount = months.filter(isQatMonthAchieved).length;
   const pendingProofCount = months.filter(
-    (m) =>
-      m.is_completed &&
-      !isQatMonthAchieved(m)
+    (m) => m.is_completed && !isQatMonthAchieved(m)
   ).length;
   const totalFiles = months.reduce(
     (sum, m) => sum + (m.files?.length || 0) + (m.quarter_final_files?.length || 0),
     0
   );
-  // 12 drafts mensuels (50%) + 4 versions finales trimestrielles (50%) = 100%
+  // 12 mois = 100% annuel (chaque mois validé vaut 100% mensuel = 1/12 soit 8,33% de l'année)
+  const monthlyUnitsSum = months.reduce((sum, m) => sum + getQatMonthRatePct(m) / 100, 0);
   const pct =
-    achievedDraftsCount >= 12 && achievedQuartersCount >= 4
-      ? 100
-      : Math.min(
-          100,
-          Math.round((achievedDraftsCount / 12) * 50 + (achievedQuartersCount / 4) * 50)
-        );
+    achievedCount >= 12 ? 100 : Math.min(100, Math.round((monthlyUnitsSum / 12) * 100));
   return {
     achievedDraftsCount,
     achievedQuartersCount,
@@ -3735,56 +3741,58 @@ export default function B13Page() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-800 mb-1">Statut</label>
-                    <select
-                      value={formStatus}
-                      onChange={(e) => setFormStatus(e.target.value as any)}
-                      className="w-full border border-slate-300 rounded-lg p-2 font-bold outline-none focus:border-teal-700"
-                    >
-                      <option value="PLANIFIE">⏳ Planifié</option>
-                      <option value="EN_COURS"> En cours</option>
-                      <option value="TRANSMIS"> Transmis à PSI</option>
-                      <option value="VALIDE"> Validé & Payé</option>
-                    </select>
-                  </div>
+                {!isQatForm && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">Statut</label>
+                      <select
+                        value={formStatus}
+                        onChange={(e) => setFormStatus(e.target.value as any)}
+                        className="w-full border border-slate-300 rounded-lg p-2 font-bold outline-none focus:border-teal-700"
+                      >
+                        <option value="PLANIFIE">⏳ Planifié</option>
+                        <option value="EN_COURS"> En cours</option>
+                        <option value="TRANSMIS"> Transmis à PSI</option>
+                        <option value="VALIDE"> Validé & Payé</option>
+                      </select>
+                    </div>
 
-                  <div>
-                    <label className="block font-bold text-slate-800 mb-1">
-                      Avancement : <span className="text-teal-800 font-mono font-bold">{formProgress}%</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={formProgress}
-                      onChange={(e) => setFormProgress(Math.min(100, Math.max(0, Number(e.target.value))))}
-                      className="w-full border border-slate-300 rounded-lg p-2 font-bold font-mono outline-none focus:border-teal-700"
-                    />
-                    <div className="flex items-center gap-1.5 mt-1.5">
-                      {[0, 25, 50, 75, 100].map(pct => (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() => {
-                            setFormProgress(pct);
-                            if (pct === 0 && formStatus === 'VALIDE') setFormStatus('PLANIFIE');
-                            else if (pct > 0 && pct < 100 && formStatus === 'PLANIFIE') setFormStatus('EN_COURS');
-                            else if (pct === 100 && formStatus !== 'VALIDE') setFormStatus('TRANSMIS');
-                          }}
-                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${
-                            formProgress === pct
-                              ? 'bg-teal-800 text-white border-teal-800'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {pct}%
-                        </button>
-                      ))}
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Avancement : <span className="text-teal-800 font-mono font-bold">{formProgress}%</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={formProgress}
+                        onChange={(e) => setFormProgress(Math.min(100, Math.max(0, Number(e.target.value))))}
+                        className="w-full border border-slate-300 rounded-lg p-2 font-bold font-mono outline-none focus:border-teal-700"
+                      />
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        {[0, 25, 50, 75, 100].map(pct => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => {
+                              setFormProgress(pct);
+                              if (pct === 0 && formStatus === 'VALIDE') setFormStatus('PLANIFIE');
+                              else if (pct > 0 && pct < 100 && formStatus === 'PLANIFIE') setFormStatus('EN_COURS');
+                              else if (pct === 100 && formStatus !== 'VALIDE') setFormStatus('TRANSMIS');
+                            }}
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition ${
+                              formProgress === pct
+                                ? 'bg-teal-800 text-white border-teal-800'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 {/* Notes */}
                 <div>
@@ -3801,15 +3809,25 @@ export default function B13Page() {
                 {/* Preuves de soumission & Suivi mensuel QAT (12 mois Oct 2026 – Sept 2027) */}
                 {isQatForm && qatModalStats ? (
                   <div className="space-y-4">
-                    {/* Barre de progression consolidée sur les 12 mois (Drafts mensuels + Versions finales trimestrielles) */}
+                    {/* Barre de progression consolidée sur les 12 mois (calcul automatique) */}
                     <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-black text-teal-950">
-                          Soumissions QAT : 12 Drafts mensuels + 4 Versions finales trimestrielles
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-teal-800 text-white font-mono">
-                          {qatModalStats.achievedDraftsCount}/12 drafts · {qatModalStats.achievedQuartersCount}/4 finales ({qatModalStats.pct}%)
-                        </span>
+                        <div>
+                          <span className="text-xs font-black text-teal-950 block">
+                            Avancement annuel automatique : {qatModalStats.achievedCount} / 12 mois validés
+                          </span>
+                          <span className="text-[10.5px] text-teal-800 font-medium">
+                            Calcul automatique : chaque mois soumis = 100 % mensuel (1/12 = 8,33 % annuel) • {qatModalStats.achievedDraftsCount}/12 drafts · {qatModalStats.achievedQuartersCount}/4 finales trim.
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white text-teal-900 border border-teal-200">
+                            {qatModalStats.pct >= 100 ? '✓ Validé' : qatModalStats.pct > 0 ? 'En cours' : 'Planifié'}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-teal-800 text-white font-mono">
+                            {qatModalStats.pct}% annuel
+                          </span>
+                        </div>
                       </div>
                       <div className="w-full bg-white h-2.5 rounded-full overflow-hidden border border-teal-200">
                         <div
@@ -3824,7 +3842,7 @@ export default function B13Page() {
                         />
                       </div>
                       <p className="text-[11px] text-slate-600">
-                        Chaque mois (d&apos;<strong>Octobre 2026 à Septembre 2027</strong>), cochez le mois et joignez les preuves du <strong>Draft mensuel</strong> ; en fin de trimestre (<strong>Déc, Mar, Juin, Sept</strong>), joignez également la <strong>Version finale trimestrielle</strong>. Dès le dépôt, le mois passe en <strong>✓ Objectif atteint</strong> et tous les fichiers sont visibles dans <strong>Documentation &amp; GED</strong>.
+                        Chaque mois (d&apos;<strong>Octobre 2026 à Septembre 2027</strong>), cochez le mois et joignez les preuves du <strong>Draft mensuel</strong> ; en fin de trimestre (<strong>Déc, Mar, Juin, Sept</strong>), joignez également la <strong>Version finale trimestrielle</strong>. Dès le dépôt, le mois passe à <strong>100 % Validé</strong> et tous les documents sont visibles dans <strong>Documentation &amp; GED</strong>.
                       </p>
                     </div>
 
@@ -3923,16 +3941,14 @@ export default function B13Page() {
                                         }`}
                                       >
                                         {achieved
-                                          ? mSub.is_quarter_end
-                                            ? `✓ Objectif atteint (Draft + Finale ${mSub.quarter})`
-                                            : `✓ Objectif atteint (${draftFiles.length} preuve${draftFiles.length > 1 ? 's' : ''})`
+                                          ? '✓ Validé — 100% (mois)'
                                           : mSub.is_quarter_end && (hasDraft || hasFinal)
                                             ? hasDraft
-                                              ? `Draft ✓ · Finale ${mSub.quarter} attendue`
-                                              : `Finale ${mSub.quarter} ✓ · Draft attendu`
+                                              ? `50% (mois) • Draft ✓ / Finale ${mSub.quarter} attendue`
+                                              : `50% (mois) • Finale ${mSub.quarter} ✓ / Draft attendu`
                                             : isExpanded
-                                              ? 'Joindre les preuves'
-                                              : 'En attente'}
+                                              ? '0% — Joindre les preuves'
+                                              : '0% — En attente'}
                                       </span>
                                     </div>
 
@@ -4210,7 +4226,7 @@ export default function B13Page() {
                     {formUploadingFiles || qatUploadingMonth
                       ? 'Téléversement en cours...'
                       : isQatForm && qatModalStats
-                        ? `Enregistrer (${qatModalStats.achievedDraftsCount}/12 drafts · ${qatModalStats.achievedQuartersCount}/4 finales — ${qatModalStats.pct}%)`
+                        ? `Enregistrer (${qatModalStats.achievedCount}/12 mois validés — ${qatModalStats.pct}% annuel)`
                         : editModalItem
                           ? `Enregistrer (${formProgress}%)`
                           : 'Créer l’activité'}
