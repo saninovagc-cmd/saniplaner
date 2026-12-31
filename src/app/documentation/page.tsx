@@ -165,7 +165,7 @@ interface FolderGroup {
 }
 
 function stripFolderPrefix(name: string): string {
-  return name.replace(/^(Mission|Séance|POA B13 \([^)]+\)|Suivi QAT \([^)]+\)|Preuves B13 \([^)]+\)|Rapports d'Équipe|Rapport [^•]+|Planning Hebdo|Budget & Finances|Chat Équipe|GED Directe)\s*•\s*/i, '').trim() || name;
+  return name.replace(/^(Mission|Séance|POA B13 \([^)]+\)|Suivi QAT \([^)]+\)|Réunions GTT \([^)]+\)|Preuves B13 \([^)]+\)|Rapports d'Équipe|Rapport [^•]+|Planning Hebdo|Budget & Finances|Chat Équipe|GED Directe)\s*•\s*/i, '').trim() || name;
 }
 
 function DocumentationInner() {

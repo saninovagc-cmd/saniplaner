@@ -166,6 +166,32 @@ export function reconcileWorkPlanWithB13AndMeetings(
       continue;
     }
 
+    // Cas spécifique Réunions GTT (B13.4 : T1 -> B13.4.1, T2 -> B13.4.2, T3 -> B13.4.3, T4 -> B13.4.4)
+    if (
+      item.category === 'GTT_MEETING' ||
+      item.id === 'b13-op-03' ||
+      /\bB13\.4\b/i.test(item.title || '')
+    ) {
+      const qSubs = (item.gtt_quarterly_submissions || []).filter(Boolean);
+      const quarterToCode: Record<string, string> = {
+        T1: 'B13.4.1',
+        T2: 'B13.4.2',
+        T3: 'B13.4.3',
+        T4: 'B13.4.4',
+      };
+      for (const qSub of qSubs) {
+        const subCode = quarterToCode[qSub.quarter];
+        if (!subCode) continue;
+        const hasProof =
+          (Array.isArray(qSub.files) && qSub.files.length > 0) ||
+          Boolean(qSub.linked_meeting_id);
+        if (qSub.is_validated && hasProof) {
+          targetSubProgress.set(subCode, 100);
+        }
+      }
+      continue;
+    }
+
     const subCode = resolveTargetSubCodeForB13Item(item);
     if (!subCode) continue;
     const itemPct =

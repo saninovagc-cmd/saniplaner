@@ -382,6 +382,21 @@ export interface B13QatMonthSubmission {
   submitted_at?: string;
 }
 
+export interface B13GttQuarterSubmission {
+  quarter: 'T1' | 'T2' | 'T3' | 'T4';
+  label: string;
+  short_label: string;
+  is_validated: boolean;
+  linked_meeting_id?: string;
+  linked_meeting_title?: string;
+  linked_meeting_date?: string;
+  files: B13AttachedDoc[];
+  notes?: string;
+  validated_by_id?: string;
+  validated_by_name?: string;
+  validated_at?: string;
+}
+
 export interface B13Item {
   id: string;
   category: 'ILP_VALIDATION' | 'QUANTIFICATION' | 'SUPPLY_PLAN' | 'QAT_TRACKING' | 'GTT_MEETING' | 'POA_MANAGEMENT' | 'DISTRIBUTION' | 'CPS_CAMPAIGN';
@@ -401,6 +416,8 @@ export interface B13Item {
   poa_zone_submissions?: B13PoaZoneSubmission[];
   /** Suivi mois par mois des 12 soumissions QAT (Octobre 2026 – Septembre 2027) */
   qat_monthly_submissions?: B13QatMonthSubmission[];
+  /** Suivi trimestriel des 4 réunions GTT (T1 à T4) avec preuves et liaison Séances & Réunions */
+  gtt_quarterly_submissions?: B13GttQuarterSubmission[];
   /** Fichiers justificatifs / preuves de soumission génériques */
   evidence_files?: B13AttachedDoc[];
 }

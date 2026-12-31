@@ -1149,6 +1149,53 @@ export function buildUnifiedDocuments(input: BuildUnifiedDocumentsInput): Unifie
     }
   }
 
+  // 1C-bis. Preuves trimestrielles des Réunions GTT (T1 à T4, B13.4)
+  for (const item of b13Items) {
+    if (
+      !item ||
+      !Array.isArray(item.gtt_quarterly_submissions) ||
+      item.gtt_quarterly_submissions.length === 0
+    ) {
+      continue;
+    }
+    const folderTitle = `Réunions GTT (B13.4) • ${item.title}`;
+    for (const qSub of item.gtt_quarterly_submissions) {
+      if (!qSub || !Array.isArray(qSub.files) || qSub.files.length === 0) continue;
+      qSub.files.forEach((doc, idx) => {
+        if (!doc || !hasFileSource(doc.file_url, doc.chunk_ids)) return;
+        const baseTitle = doc.file_name.replace(/\.[^/.]+$/, '');
+        result.push({
+          id: `auto-b13-gtt-${item.id}-${qSub.quarter}-${doc.id || idx}`,
+          title: `Preuve GTT ${qSub.quarter} — ${baseTitle}`,
+          description: `Preuve de la réunion trimestrielle GTT ${qSub.label}${qSub.linked_meeting_title ? ` (${qSub.linked_meeting_title})` : ''} • ${item.title}`,
+          file_name: doc.file_name,
+          file_type: doc.file_type || detectDocumentFileType(doc.file_name, doc.mime_type),
+          mime_type: doc.mime_type,
+          file_size_kb: estimateSizeKbFromDataUrl(doc.file_url, doc.file_size_kb || 0),
+          original_size_kb: doc.original_size_kb,
+          is_compressed: doc.is_compressed,
+          storage_mode: doc.storage_mode || (doc.chunk_ids?.length ? 'chunks' : 'inline'),
+          chunk_ids: doc.chunk_ids,
+          file_url: doc.file_url,
+          milestone: 'B13',
+          department: 'National',
+          uploaded_by: doc.uploaded_by || qSub.validated_by_name || 'Dr Abadji T. Edith DANHIN (ADAHIN)',
+          uploaded_by_id: qSub.validated_by_id,
+          upload_date: normalizeDateStr(doc.uploaded_at || qSub.validated_at || item.last_updated_at),
+          category: 'PREUVE_VERIFICATION',
+          source_module: 'B13',
+          source_label: DOCUMENT_SOURCE_META.B13.label,
+          source_href: '/b13',
+          source_folder: folderTitle,
+          source_entity_id: item.id,
+          work_plan_code: 'B13.4',
+          is_auto_indexed: true,
+          doc_badge: `Preuve GTT • ${qSub.quarter}`,
+        });
+      });
+    }
+  }
+
   // 1D. Preuves de soumission & fichiers justificatifs génériques des activités B13
   for (const item of b13Items) {
     if (!item || !Array.isArray(item.evidence_files) || item.evidence_files.length === 0) {

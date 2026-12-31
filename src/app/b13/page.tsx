@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import {
   B13AttachedDoc,
+  B13GttQuarterSubmission,
   B13Item,
   B13PoaZoneSubmission,
   B13QatMonthSubmission,
@@ -309,6 +310,121 @@ const computeQat12MonthsProgress = (subs?: B13QatMonthSubmission[]) => {
   };
 };
 
+// Les 4 trimestres officiels FY2026-2027 pour les Réunions GTT (B13.4 : 4 trimestres = 100%)
+const OFFICIAL_4_GTT_QUARTERS: {
+  quarter: 'T1' | 'T2' | 'T3' | 'T4';
+  label: string;
+  short_label: string;
+}[] = [
+  { quarter: 'T1', label: 'Trimestre 1 (Octobre – Décembre 2026)', short_label: 'T1 (Oct–Déc)' },
+  { quarter: 'T2', label: 'Trimestre 2 (Janvier – Mars 2027)', short_label: 'T2 (Jan–Mar)' },
+  { quarter: 'T3', label: 'Trimestre 3 (Avril – Juin 2027)', short_label: 'T3 (Avr–Juin)' },
+  { quarter: 'T4', label: 'Trimestre 4 (Juillet – Septembre 2027)', short_label: 'T4 (Juil–Sept)' },
+];
+
+const isGttTrackingItem = (category?: string, title?: string): boolean =>
+  category === 'GTT_MEETING' || /\bB13\.4\b/i.test(title || '');
+
+// Distingue strictement les vraies Réunions GTT (B13.4) des ateliers de validation (ex. ILP B13.1, Quantification B13.2)
+const isValidationWorkshopMeeting = (m?: MeetingSession | null): boolean => {
+  if (!m) return false;
+  const wp = (m.work_plan_code || '').toUpperCase().trim();
+  const title = (m.title || '').toLowerCase();
+  const mentionsGtt = /\bgtt\b|groupe\s+(?:de\s+)?travail\s+technique/i.test(title);
+  if (
+    ['B13.1', 'B13.2', 'B13.5', 'B13.6', 'B13.7', 'B13.9', 'B13.11'].includes(wp) &&
+    !mentionsGtt
+  ) {
+    return true;
+  }
+  if (m.meeting_type === 'ATELIER' && !mentionsGtt) {
+    return true;
+  }
+  if (/atelier.*validation|validation.*donn[eé]es.*ilp/i.test(title) && !mentionsGtt) {
+    return true;
+  }
+  return false;
+};
+
+const isRealGttMeeting = (m?: MeetingSession | null): boolean => {
+  if (!m || isValidationWorkshopMeeting(m)) return false;
+  const wp = (m.work_plan_code || '').toUpperCase().trim();
+  const title = (m.title || '').toLowerCase();
+  return (
+    m.meeting_type === 'GTT' ||
+    wp === 'B13.4' ||
+    /\bgtt\b|groupe\s+(?:de\s+)?travail\s+technique/i.test(title)
+  );
+};
+
+const getQuarterFromSessionDate = (dateStr?: string): 'T1' | 'T2' | 'T3' | 'T4' | null => {
+  if (!dateStr) return null;
+  const match = dateStr.match(/^(\d{4})-(\d{2})/);
+  if (!match) return null;
+  const month = Number(match[2]);
+  if (month >= 10 && month <= 12) return 'T1';
+  if (month >= 1 && month <= 3) return 'T2';
+  if (month >= 4 && month <= 6) return 'T3';
+  if (month >= 7 && month <= 9) return 'T4';
+  return null;
+};
+
+const buildInitialGttQuarterSubmissions = (
+  existing?: B13GttQuarterSubmission[]
+): B13GttQuarterSubmission[] => {
+  const byQuarter = new Map<string, B13GttQuarterSubmission>();
+  (existing || []).forEach((s) => {
+    if (s && s.quarter) byQuarter.set(s.quarter, s);
+  });
+  return OFFICIAL_4_GTT_QUARTERS.map((q) => {
+    const found = byQuarter.get(q.quarter);
+    if (found) {
+      return {
+        ...found,
+        quarter: q.quarter,
+        label: q.label,
+        short_label: q.short_label,
+        files: Array.isArray(found.files) ? found.files : [],
+      };
+    }
+    return {
+      quarter: q.quarter,
+      label: q.label,
+      short_label: q.short_label,
+      is_validated: false,
+      files: [],
+    };
+  });
+};
+
+const isGttQuarterValidated = (qSub?: B13GttQuarterSubmission | null): boolean =>
+  Boolean(
+    qSub &&
+      qSub.is_validated &&
+      ((Array.isArray(qSub.files) && qSub.files.length > 0) || Boolean(qSub.linked_meeting_id))
+  );
+
+const computeGtt4QuartersProgress = (subs?: B13GttQuarterSubmission[]) => {
+  const quarters = buildInitialGttQuarterSubmissions(subs);
+  const validatedCount = quarters.filter(isGttQuarterValidated).length;
+  const pendingCount = quarters.filter(
+    (q) => q.is_validated && !isGttQuarterValidated(q)
+  ).length;
+  const totalFiles = quarters.reduce((sum, q) => sum + (q.files?.length || 0), 0);
+  const linkedMeetingsCount = quarters.filter((q) => Boolean(q.linked_meeting_id)).length;
+  // 4 trimestres = 100% annuel (chaque trimestre validé = 100% trimestriel = 25% annuel)
+  const pct = validatedCount >= 4 ? 100 : validatedCount * 25;
+  return {
+    validatedCount,
+    pendingCount,
+    totalFiles,
+    linkedMeetingsCount,
+    total: 4,
+    pct,
+    quarters,
+  };
+};
+
 export default function B13Page() {
   const { 
     b13Items, 
@@ -364,19 +480,18 @@ export default function B13Page() {
   const [formQatMonths, setFormQatMonths] = useState<B13QatMonthSubmission[]>([]);
   const [qatUploadingMonth, setQatUploadingMonth] = useState<string | null>(null);
   const [qatViewerItem, setQatViewerItem] = useState<B13Item | null>(null);
+  const [formGttQuarters, setFormGttQuarters] = useState<B13GttQuarterSubmission[]>([]);
+  const [gttUploadingQuarter, setGttUploadingQuarter] = useState<string | null>(null);
+  const [gttViewerItem, setGttViewerItem] = useState<B13Item | null>(null);
 
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<B13Item | null>(null);
 
   // ====================================================
   // ÉTATS SPÉCIFIQUES : RÉUNIONS GTT & GESTION DES LIVRABLES
   // ====================================================
-  // Liste des réunions GTT associées au jalon B13
+  // Uniquement les vraies réunions GTT (exclut les ateliers de validation ILP B13.1, etc.)
   const gttMeetings = useMemo(() => {
-    return (meetings || []).filter(m => 
-      m.meeting_type === 'GTT' || 
-      m.milestone === 'B13' || 
-      m.work_plan_code?.startsWith('B13')
-    );
+    return (meetings || []).filter((m) => isRealGttMeeting(m));
   }, [meetings]);
 
   // Modale de dépôt et gestion des livrables de la réunion GTT
@@ -986,6 +1101,168 @@ export default function B13Page() {
     });
   };
 
+  // ====================================================
+  // GESTIONNAIRES TRIMESTRIELS RÉUNIONS GTT (T1 à T4)
+  // ====================================================
+  const handleToggleGttQuarter = (quarter: 'T1' | 'T2' | 'T3' | 'T4') => {
+    setFormGttQuarters((prev) => {
+      const next = prev.map((q) => {
+        if (q.quarter !== quarter) return q;
+        const nextChecked = !q.is_validated;
+        return {
+          ...q,
+          is_validated: nextChecked,
+          validated_by_id: nextChecked ? (q.validated_by_id || currentUser?.id) : q.validated_by_id,
+          validated_by_name: nextChecked ? (q.validated_by_name || currentUser?.full_name) : q.validated_by_name,
+        };
+      });
+      const statsGtt = computeGtt4QuartersProgress(next);
+      setFormProgress(statsGtt.pct);
+      if (statsGtt.pct >= 100) {
+        setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsGtt.pct > 0 || statsGtt.pendingCount > 0) {
+        setFormStatus('EN_COURS');
+      } else {
+        setFormStatus('PLANIFIE');
+      }
+      return next;
+    });
+  };
+
+  const handleLinkGttMeetingToQuarter = (quarter: 'T1' | 'T2' | 'T3' | 'T4', meetingId: string) => {
+    const selectedMeet = meetingId ? gttMeetings.find((m) => m.id === meetingId) : undefined;
+    const nowFr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+
+    setFormGttQuarters((prev) => {
+      const next = prev.map((q) => {
+        if (q.quarter !== quarter) return q;
+        if (!selectedMeet) {
+          const hasFiles = Array.isArray(q.files) && q.files.length > 0;
+          return {
+            ...q,
+            linked_meeting_id: undefined,
+            linked_meeting_title: undefined,
+            linked_meeting_date: undefined,
+            is_validated: hasFiles ? q.is_validated : false,
+          };
+        }
+        return {
+          ...q,
+          is_validated: true,
+          linked_meeting_id: selectedMeet.id,
+          linked_meeting_title: selectedMeet.title,
+          linked_meeting_date: selectedMeet.session_date,
+          validated_by_id: currentUser?.id || q.validated_by_id,
+          validated_by_name: currentUser?.full_name || q.validated_by_name,
+          validated_at: nowFr,
+        };
+      });
+      const statsGtt = computeGtt4QuartersProgress(next);
+      setFormProgress(statsGtt.pct);
+      if (statsGtt.pct >= 100) {
+        setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsGtt.pct > 0 || statsGtt.pendingCount > 0) {
+        setFormStatus('EN_COURS');
+      } else {
+        setFormStatus('PLANIFIE');
+      }
+      return next;
+    });
+  };
+
+  const handleGttQuarterFilesUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    quarter: 'T1' | 'T2' | 'T3' | 'T4'
+  ) => {
+    const fileList = Array.from(e.target.files || []);
+    if (fileList.length === 0) return;
+    setGttUploadingQuarter(quarter);
+    try {
+      const qMeta = OFFICIAL_4_GTT_QUARTERS.find((q) => q.quarter === quarter);
+      const uploadedDocs: B13AttachedDoc[] = [];
+      for (const file of fileList) {
+        const uploaded = await uploadOptimizedDocument(file);
+        uploadedDocs.push({
+          id: `b13-gtt-${quarter}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          submission_kind: 'AUTRE',
+          submission_period: qMeta?.label || quarter,
+          file_name: uploaded.file_name,
+          file_type: uploaded.file_type,
+          mime_type: uploaded.mime_type,
+          file_size_kb: uploaded.file_size_kb,
+          original_size_kb: uploaded.original_size_kb,
+          is_compressed: uploaded.is_compressed,
+          storage_mode: uploaded.storage_mode,
+          chunk_ids: uploaded.chunk_ids,
+          file_url: uploaded.storage_mode === 'chunks' ? '' : (uploaded.file_url || ''),
+          uploaded_at: new Date().toISOString(),
+          uploaded_by: currentUser?.full_name || 'Dr Abadji T. Edith DANHIN (ADAHIN)',
+        });
+      }
+
+      const nowFr = new Date().toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+
+      setFormGttQuarters((prev) => {
+        const next = prev.map((q) => {
+          if (q.quarter !== quarter) return q;
+          return {
+            ...q,
+            is_validated: true,
+            files: [...(q.files || []), ...uploadedDocs],
+            validated_by_id: currentUser?.id || q.validated_by_id,
+            validated_by_name: currentUser?.full_name || q.validated_by_name,
+            validated_at: nowFr,
+          };
+        });
+        const statsGtt = computeGtt4QuartersProgress(next);
+        setFormProgress(statsGtt.pct);
+        if (statsGtt.pct >= 100) {
+          setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+        } else if (statsGtt.pct > 0) {
+          setFormStatus('EN_COURS');
+        }
+        return next;
+      });
+    } catch (err: any) {
+      alert('Erreur lors du téléversement du fichier : ' + (err?.message || err));
+    } finally {
+      setGttUploadingQuarter(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveGttQuarterFile = (quarter: 'T1' | 'T2' | 'T3' | 'T4', fileIdx: number) => {
+    setFormGttQuarters((prev) => {
+      const next = prev.map((q) => {
+        if (q.quarter !== quarter) return q;
+        const nextFiles = (q.files || []).filter((_, i) => i !== fileIdx);
+        return {
+          ...q,
+          files: nextFiles,
+          is_validated: nextFiles.length > 0 || Boolean(q.linked_meeting_id) ? q.is_validated : false,
+        };
+      });
+      const statsGtt = computeGtt4QuartersProgress(next);
+      setFormProgress(statsGtt.pct);
+      if (statsGtt.pct >= 100) {
+        setFormStatus((st) => (st === 'VALIDE' ? 'VALIDE' : 'TRANSMIS'));
+      } else if (statsGtt.pct > 0 || statsGtt.pendingCount > 0) {
+        setFormStatus('EN_COURS');
+      } else {
+        setFormStatus('PLANIFIE');
+      }
+      return next;
+    });
+  };
+
   // Ouverture modale d'édition complète
   const handleOpenEdit = (item: B13Item) => {
     setEditModalItem(item);
@@ -1001,16 +1278,27 @@ export default function B13Page() {
     setFormEvidenceFiles(item.evidence_files ? [...item.evidence_files] : []);
     setFormUploadingFiles(false);
     setQatUploadingMonth(null);
+    setGttUploadingQuarter(null);
 
     if (isQatTrackingItem(item.category, item.title)) {
       const qatStats = computeQat12MonthsProgress(item.qat_monthly_submissions);
       setFormQatMonths(qatStats.months);
+      setFormGttQuarters([]);
       setFormProgress(
         (item.qat_monthly_submissions?.length || 0) > 0 ? qatStats.pct : item.progress_pct
       );
       setFormStatus(item.status);
+    } else if (isGttTrackingItem(item.category, item.title)) {
+      const gttStats = computeGtt4QuartersProgress(item.gtt_quarterly_submissions);
+      setFormGttQuarters(gttStats.quarters);
+      setFormQatMonths([]);
+      setFormProgress(
+        (item.gtt_quarterly_submissions?.length || 0) > 0 ? gttStats.pct : item.progress_pct
+      );
+      setFormStatus(item.status);
     } else {
       setFormQatMonths([]);
+      setFormGttQuarters([]);
       setFormProgress(item.progress_pct);
       setFormStatus(item.status);
     }
@@ -1033,8 +1321,10 @@ export default function B13Page() {
     setFormDeliverableCode('');
     setFormEvidenceFiles([]);
     setFormQatMonths(buildInitialQatMonthlySubmissions());
+    setFormGttQuarters(buildInitialGttQuarterSubmissions());
     setFormUploadingFiles(false);
     setQatUploadingMonth(null);
+    setGttUploadingQuarter(null);
     setIsNewModalOpen(true);
   };
 
@@ -1049,10 +1339,12 @@ export default function B13Page() {
     const now = new Date();
     const timestamp = `${now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} à ${now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
     const isQat = isQatTrackingItem(formCategory, formTitle);
+    const isGtt = isGttTrackingItem(formCategory, formTitle);
 
     let finalProgress = Number(formProgress);
     let finalStatus = formStatus;
     let savedQatMonths: B13QatMonthSubmission[] | undefined = editModalItem?.qat_monthly_submissions;
+    let savedGttQuarters: B13GttQuarterSubmission[] | undefined = editModalItem?.gtt_quarterly_submissions;
     let resolvedEvidenceUrl = formEvidence.trim() || undefined;
 
     if (isQat) {
@@ -1076,6 +1368,24 @@ export default function B13Page() {
         qatStats.totalFiles > 0
           ? `${qatStats.achievedDraftsCount}/12 drafts • ${qatStats.achievedQuartersCount}/4 finales trim. (${qatStats.totalFiles} preuve${qatStats.totalFiles > 1 ? 's' : ''})`
           : formEvidence.trim() || undefined;
+    } else if (isGtt) {
+      const gttStats = computeGtt4QuartersProgress(formGttQuarters);
+      savedGttQuarters = formGttQuarters.filter(
+        (q) => q.is_validated || Boolean(q.linked_meeting_id) || (Array.isArray(q.files) && q.files.length > 0)
+      );
+      finalProgress = gttStats.pct;
+      finalStatus =
+        gttStats.pct >= 100
+          ? formStatus === 'VALIDE'
+            ? 'VALIDE'
+            : 'TRANSMIS'
+          : gttStats.pct > 0 || gttStats.pendingCount > 0
+            ? 'EN_COURS'
+            : 'PLANIFIE';
+      resolvedEvidenceUrl =
+        gttStats.validatedCount > 0 || gttStats.totalFiles > 0
+          ? `${gttStats.validatedCount}/4 trimestres GTT validés (${gttStats.totalFiles} preuve${gttStats.totalFiles > 1 ? 's' : ''}${gttStats.linkedMeetingsCount > 0 ? ` • ${gttStats.linkedMeetingsCount} séance${gttStats.linkedMeetingsCount > 1 ? 's' : ''} liée${gttStats.linkedMeetingsCount > 1 ? 's' : ''}` : ''})`
+          : formEvidence.trim() || undefined;
     } else if (!resolvedEvidenceUrl && formEvidenceFiles.length > 0) {
       resolvedEvidenceUrl = `${formEvidenceFiles.length} preuve(s) de soumission jointe(s)`;
     }
@@ -1095,6 +1405,7 @@ export default function B13Page() {
         verification_evidence_url: resolvedEvidenceUrl,
         deliverable_code: formDeliverableCode.trim() || undefined,
         qat_monthly_submissions: isQat ? savedQatMonths : editModalItem.qat_monthly_submissions,
+        gtt_quarterly_submissions: isGtt ? savedGttQuarters : editModalItem.gtt_quarterly_submissions,
         evidence_files: formEvidenceFiles,
         last_updated_at: timestamp,
         last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
@@ -1116,6 +1427,7 @@ export default function B13Page() {
         verification_evidence_url: resolvedEvidenceUrl,
         deliverable_code: formDeliverableCode.trim() || undefined,
         qat_monthly_submissions: isQat ? savedQatMonths : undefined,
+        gtt_quarterly_submissions: isGtt ? savedGttQuarters : undefined,
         evidence_files: formEvidenceFiles,
         last_updated_at: timestamp,
         last_updated_by: currentUser?.full_name || 'Équipe SaniNova',
@@ -1951,27 +2263,73 @@ export default function B13Page() {
                             </p>
                           )}
 
-                          {item.category === 'GTT_MEETING' && (
-                            <div className="mt-2.5 p-2.5 bg-purple-50/80 rounded-lg border border-purple-200 space-y-1.5">
-                              <div className="flex items-center justify-between text-[11px] font-bold text-purple-900">
-                                <span>🏛️ {gttMeetings.length} Réunion(s) GTT Organisée(s)</span>
-                                <span className="text-[10px] bg-purple-200 text-purple-900 px-1.5 py-0.2 rounded font-mono font-bold">
-                                  {gttMeetings.filter(m => m.report_attachment_name || m.status === 'TERMINEE').length} avec livrables
-                                </span>
+                          {isGttTrackingItem(item.category, item.title) && (() => {
+                            const gttStats = computeGtt4QuartersProgress(item.gtt_quarterly_submissions);
+                            return (
+                              <div className="mt-2.5 p-2.5 bg-purple-50/80 rounded-xl border border-purple-200 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-purple-950">
+                                  <span>🏛️ Trimestres GTT : {gttStats.validatedCount}/4 validés</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] bg-purple-100 text-purple-900 px-1.5 py-0.5 rounded font-mono font-bold border border-purple-200">
+                                      {gttMeetings.length} séance{gttMeetings.length > 1 ? 's' : ''} GTT
+                                    </span>
+                                    {(gttStats.totalFiles > 0 || gttStats.linkedMeetingsCount > 0) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setGttViewerItem(item)}
+                                        className="text-[10px] font-bold text-purple-800 hover:text-purple-950 underline cursor-pointer"
+                                      >
+                                        Preuves ({gttStats.totalFiles + gttStats.linkedMeetingsCount})
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Grille des 4 trimestres (T1 à T4 = 100%) */}
+                                <div className="grid grid-cols-4 gap-1">
+                                  {gttStats.quarters.map((q) => {
+                                    const validated = isGttQuarterValidated(q);
+                                    const pending = q.is_validated && !validated;
+                                    return (
+                                      <button
+                                        key={q.quarter}
+                                        type="button"
+                                        onClick={() =>
+                                          isPartner ? setGttViewerItem(item) : handleOpenEdit(item)
+                                        }
+                                        title={`${q.label} — ${
+                                          validated
+                                            ? `Validé 100%${q.linked_meeting_title ? ` (${q.linked_meeting_title})` : ''}`
+                                            : pending
+                                              ? 'Coché — preuve ou séance GTT attendue'
+                                              : 'En attente'
+                                        }`}
+                                        className={`px-1.5 py-1 rounded-md border text-[10px] font-bold flex items-center justify-between gap-0.5 transition cursor-pointer ${
+                                          validated
+                                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                            : pending
+                                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                              : 'bg-white text-slate-600 border-purple-200/80 hover:border-purple-400'
+                                        }`}
+                                      >
+                                        <span>{q.quarter}</span>
+                                        <span>{validated ? '✓' : pending ? '◐' : '○'}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('GTT_MEETINGS')}
+                                  className="w-full px-2.5 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs cursor-pointer"
+                                >
+                                  <span>Voir l&apos;onglet Réunions GTT ({gttMeetings.length})</span>
+                                  <span>→</span>
+                                </button>
                               </div>
-                              <p className="text-[10px] text-purple-700 leading-relaxed">
-                                Les livrables (Comptes Rendus, PV signés, Listes de présence, Décisions) sont consultables et téléchargeables directement.
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => setActiveTab('GTT_MEETINGS')}
-                                className="w-full mt-1 px-2.5 py-1.5 bg-purple-700 hover:bg-purple-800 text-white rounded text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs"
-                              >
-                                <span>Accéder aux Réunions GTT & Livrables</span>
-                                <span>→</span>
-                              </button>
-                            </div>
-                          )}
+                            );
+                          })()}
 
                           {item.category !== 'GTT_MEETING' && (() => {
                             const codeMatch = (item.title || '').match(/\b(B(?:09|13)\.\d+)\b/i);
@@ -2152,31 +2510,29 @@ export default function B13Page() {
                             </div>
                           )}
 
-                          {/* Boutons d'action (modale unifiée Modifier ; la carte GTT_MEETING est pilotée par l'onglet 3) */}
+                          {/* Boutons d'action */}
                           {!isPartner && (
                           <div className="flex items-center justify-between pt-1 gap-1 border-t border-slate-100">
-                            {item.category === 'GTT_MEETING' ? (
-                              <span className="text-[10px] text-purple-800 font-semibold italic">
-                                Piloté automatiquement depuis l’onglet 3 (Réunions GTT)
-                              </span>
-                            ) : (
-                              <>
-                                <button
-                                  onClick={() => handleOpenEdit(item)}
-                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded text-xs font-semibold transition"
-                                  title="Modifier l’activité et l’avancement"
-                                >
-                                  Modifier / Avancement
-                                </button>
-                                <button
-                                  onClick={() => setDeleteConfirmItem(item)}
-                                  className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-xs font-semibold transition"
-                                  title="Supprimer"
-                                >
-                                  Supprimer
-                                </button>
-                              </>
-                            )}
+                            <button
+                              onClick={() => handleOpenEdit(item)}
+                              className={`px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer ${
+                                isGttTrackingItem(item.category, item.title)
+                                  ? 'bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200'
+                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200'
+                              }`}
+                              title="Modifier l’activité, lier les preuves et mettre à jour l’avancement"
+                            >
+                              {isGttTrackingItem(item.category, item.title)
+                                ? 'Valider / Preuves (T1–T4)'
+                                : 'Modifier / Avancement'}
+                            </button>
+                            <button
+                              onClick={() => setDeleteConfirmItem(item)}
+                              className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-xs font-semibold transition cursor-pointer"
+                              title="Supprimer"
+                            >
+                              Supprimer
+                            </button>
                           </div>
                         )}
                         </div>
@@ -3636,12 +3992,14 @@ export default function B13Page() {
         {/* ============================================================== */}
         {(isNewModalOpen || editModalItem) && (() => {
           const isQatForm = isQatTrackingItem(formCategory, formTitle);
+          const isGttForm = isGttTrackingItem(formCategory, formTitle);
           const qatModalStats = isQatForm ? computeQat12MonthsProgress(formQatMonths) : null;
+          const gttModalStats = isGttForm ? computeGtt4QuartersProgress(formGttQuarters) : null;
           return (
           <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs animate-fadeIn">
             <div
               className={`bg-white rounded-2xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto ${
-                isQatForm ? 'max-w-3xl' : 'max-w-xl'
+                isQatForm || isGttForm ? 'max-w-3xl' : 'max-w-xl'
               }`}
             >
               <div className="flex justify-between items-start border-b border-slate-200 pb-3">
@@ -3652,7 +4010,9 @@ export default function B13Page() {
                   <p className="text-xs text-slate-500">
                     {isQatForm
                       ? 'Suivi mensuel QAT sur les 12 mois (Octobre 2026 – Septembre 2027) : cochez chaque mois et joignez ses preuves.'
-                      : 'Renseignez les informations de suivi technique ou contractuel du milestone.'}
+                      : isGttForm
+                        ? 'Validation trimestrielle des 4 Réunions GTT (T1 à T4) : liez une séance GTT existante ou déposez directement vos preuves.'
+                        : 'Renseignez les informations de suivi technique ou contractuel du milestone.'}
                   </p>
                 </div>
                 <button
@@ -3741,7 +4101,7 @@ export default function B13Page() {
                   </div>
                 </div>
 
-                {!isQatForm && (
+                {!isQatForm && !isGttForm && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-slate-800 mb-1">Statut</label>
@@ -4126,6 +4486,288 @@ export default function B13Page() {
                       })}
                     </div>
                   </div>
+                ) : isGttForm && gttModalStats ? (
+                  <div className="space-y-4">
+                    {/* Barre de progression automatique sur les 4 trimestres GTT */}
+                    <div className="p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-black text-purple-950 block">
+                            Validation trimestrielle GTT : {gttModalStats.validatedCount} / 4 trimestres validés
+                          </span>
+                          <span className="text-[10.5px] text-purple-800 font-medium">
+                            Calcul automatique : 1 trimestre validé = 100 % trimestriel (25 % annuel) • 4 trimestres = 100 %
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white text-purple-900 border border-purple-200">
+                            {gttModalStats.pct >= 100 ? '✓ Validé' : gttModalStats.pct > 0 ? 'En cours' : 'Planifié'}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-800 text-white font-mono">
+                            {gttModalStats.pct}% annuel
+                          </span>
+                        </div>
+                      </div>
+                      <div className="w-full bg-white h-2.5 rounded-full overflow-hidden border border-purple-200">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            gttModalStats.pct === 100
+                              ? 'bg-emerald-600'
+                              : gttModalStats.pct > 0
+                                ? 'bg-purple-700'
+                                : 'bg-slate-300'
+                          }`}
+                          style={{ width: `${gttModalStats.pct}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Pour chaque trimestre (<strong>T1 à T4</strong>), vous pouvez soit <strong>lier une réunion GTT créée dans Séances &amp; Réunions</strong>, soit <strong>déposer directement vos preuves</strong> (Compte rendu, PV signé, Liste de présence) — ou les deux. Les ateliers de validation ILP sont exclus de cette liste. Tous les fichiers ajoutés migrent automatiquement dans <strong>Documentation &amp; GED</strong>.
+                      </p>
+                    </div>
+
+                    {/* Liste des 4 trimestres (T1, T2, T3, T4) */}
+                    <div className="space-y-3">
+                      {gttModalStats.quarters.map((qSub) => {
+                        const validated = isGttQuarterValidated(qSub);
+                        const linkedMeeting = qSub.linked_meeting_id
+                          ? (meetings || []).find((m) => m && m.id === qSub.linked_meeting_id)
+                          : undefined;
+                        const qFiles = qSub.files || [];
+                        const isExpanded =
+                          qSub.is_validated || Boolean(qSub.linked_meeting_id) || qFiles.length > 0;
+                        const isUploadingThisQ = gttUploadingQuarter === qSub.quarter;
+
+                        return (
+                          <div
+                            key={qSub.quarter}
+                            className={`rounded-xl border p-3.5 transition ${
+                              validated
+                                ? 'bg-emerald-50/50 border-emerald-300'
+                                : isExpanded
+                                  ? 'bg-amber-50/35 border-amber-300'
+                                  : 'bg-slate-50/60 border-slate-200 hover:border-purple-300'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1">
+                                <input
+                                  type="checkbox"
+                                  checked={qSub.is_validated}
+                                  onChange={() => handleToggleGttQuarter(qSub.quarter)}
+                                  className="h-4 w-4 rounded border-slate-300 text-purple-800 focus:ring-purple-700 cursor-pointer shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-black font-mono bg-purple-100 text-purple-900 border border-purple-200">
+                                      {qSub.quarter}
+                                    </span>
+                                    <span className="font-bold text-slate-900 text-xs">
+                                      {qSub.label}
+                                    </span>
+                                  </div>
+                                  {qSub.validated_by_name && validated && (
+                                    <span className="text-[10px] text-slate-500 block mt-0.5">
+                                      Validé par {qSub.validated_by_name}
+                                      {qSub.validated_at ? ` le ${qSub.validated_at}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              </label>
+
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                  validated
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    : isExpanded
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : 'bg-white text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {validated
+                                  ? '✓ Validé — 100% (trimestre)'
+                                  : isExpanded
+                                    ? '0% — Lier séance ou joindre preuve'
+                                    : '0% — En attente'}
+                              </span>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-3">
+                                {/* 1. Liaison avec une réunion GTT du module Séances & Réunions */}
+                                <div className="p-2.5 rounded-lg bg-white border border-purple-200 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label className="text-[11px] font-bold text-purple-950">
+                                      1. Lier une réunion GTT depuis Séances &amp; Réunions
+                                    </label>
+                                    {gttMeetings.length === 0 && (
+                                      <span className="text-[10px] text-slate-400 italic">
+                                        Aucune réunion GTT enregistrée dans Séances
+                                      </span>
+                                    )}
+                                  </div>
+                                  <select
+                                    value={qSub.linked_meeting_id || ''}
+                                    onChange={(e) =>
+                                      handleLinkGttMeetingToQuarter(qSub.quarter, e.target.value)
+                                    }
+                                    className="w-full border border-slate-300 rounded-lg p-2 text-xs font-semibold outline-none focus:border-purple-700 bg-white"
+                                  >
+                                    <option value="">— Aucune séance GTT liée —</option>
+                                    {gttMeetings.map((m) => {
+                                      const mQuarter = getQuarterFromSessionDate(m.session_date);
+                                      const isMatch = mQuarter === qSub.quarter;
+                                      return (
+                                        <option key={m.id} value={m.id}>
+                                          {isMatch ? `★ [${qSub.quarter}] ` : mQuarter ? `[${mQuarter}] ` : ''}
+                                          {m.session_date || 'Date non définie'} — {m.title} ({m.status})
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+
+                                  {linkedMeeting && (
+                                    <div className="p-2 rounded-lg bg-purple-50/70 border border-purple-200/80 text-[11px] space-y-1.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-1">
+                                        <span className="font-bold text-purple-950">
+                                          🏛️ {linkedMeeting.title}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-purple-800">
+                                          {linkedMeeting.session_date} • {linkedMeeting.status}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {getMeetingSlotDescriptor(linkedMeeting, 'report') && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              downloadStoredDescriptor(
+                                                getMeetingSlotDescriptor(linkedMeeting, 'report'),
+                                                linkedMeeting.report_attachment_name
+                                              )
+                                            }
+                                            className="px-2 py-0.5 rounded bg-white border border-purple-200 text-[10px] font-bold text-purple-900 hover:bg-purple-100 cursor-pointer"
+                                          >
+                                            📥 CR : {linkedMeeting.report_attachment_name}
+                                          </button>
+                                        )}
+                                        {getMeetingSlotDescriptor(linkedMeeting, 'pv') && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              downloadStoredDescriptor(
+                                                getMeetingSlotDescriptor(linkedMeeting, 'pv'),
+                                                linkedMeeting.pv_attachment_name
+                                              )
+                                            }
+                                            className="px-2 py-0.5 rounded bg-white border border-purple-200 text-[10px] font-bold text-purple-900 hover:bg-purple-100 cursor-pointer"
+                                          >
+                                            📥 PV : {linkedMeeting.pv_attachment_name}
+                                          </button>
+                                        )}
+                                        {getMeetingSlotDescriptor(linkedMeeting, 'attendance') && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              downloadStoredDescriptor(
+                                                getMeetingSlotDescriptor(linkedMeeting, 'attendance'),
+                                                linkedMeeting.attendance_sheet_name
+                                              )
+                                            }
+                                            className="px-2 py-0.5 rounded bg-white border border-purple-200 text-[10px] font-bold text-purple-900 hover:bg-purple-100 cursor-pointer"
+                                          >
+                                            📥 Présence : {linkedMeeting.attendance_sheet_name}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* 2. Ajout direct de preuves / fichiers pour ce trimestre */}
+                                <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-2">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="text-[11px] font-bold text-slate-800">
+                                      2. Preuves &amp; Justificatifs déposés pour {qSub.quarter} ({qFiles.length})
+                                    </span>
+                                    {qFiles.length > 0 && (
+                                      <span className="text-[10px] font-bold text-emerald-700">
+                                        ✓ {qFiles.length} fichier{qFiles.length > 1 ? 's' : ''}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {qFiles.length > 0 && (
+                                    <div className="space-y-1">
+                                      {qFiles.map((doc, fileIdx) => (
+                                        <div
+                                          key={doc.id || `${qSub.quarter}-f-${fileIdx}`}
+                                          className="flex items-center justify-between gap-2 bg-slate-50 px-2 py-1 rounded border border-slate-200 text-[10.5px]"
+                                        >
+                                          <span
+                                            className="font-semibold text-slate-800 truncate flex-1"
+                                            title={doc.file_name}
+                                          >
+                                            {doc.file_name}{' '}
+                                            <span className="text-[9.5px] text-slate-400 font-mono">
+                                              ({formatFileSize(doc.file_size_kb)})
+                                            </span>
+                                          </span>
+                                          <div className="flex items-center gap-2 shrink-0 text-[10px]">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                downloadStoredDescriptor(
+                                                  b13DocToDescriptor(
+                                                    doc,
+                                                    doc.id || `${qSub.quarter}-f-${fileIdx}`
+                                                  ),
+                                                  doc.file_name
+                                                )
+                                              }
+                                              className="font-bold text-teal-800 hover:underline cursor-pointer"
+                                            >
+                                              Télécharger
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleRemoveGttQuarterFile(qSub.quarter, fileIdx)
+                                              }
+                                              className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                            >
+                                              Retirer
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  <label className="flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg border border-dashed border-purple-500 bg-purple-50/30 hover:bg-purple-50 text-purple-900 text-[11px] font-bold cursor-pointer transition">
+                                    <span>
+                                      {isUploadingThisQ
+                                        ? 'Téléversement en cours...'
+                                        : qFiles.length > 0
+                                          ? `+ Ajouter plus de fichiers pour ${qSub.quarter}`
+                                          : `+ Ajouter des preuves pour ${qSub.quarter} (CR, PV, liste de présence...)`}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      multiple
+                                      disabled={Boolean(gttUploadingQuarter)}
+                                      className="hidden"
+                                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip,.csv,.txt"
+                                      onChange={(e) => handleGttQuarterFilesUpload(e, qSub.quarter)}
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 ) : (
                   <div className="p-3.5 rounded-xl bg-sky-50/50 border border-sky-200 space-y-3">
                     <div>
@@ -4220,16 +4862,18 @@ export default function B13Page() {
                   </button>
                   <button
                     type="submit"
-                    disabled={formUploadingFiles || Boolean(qatUploadingMonth)}
+                    disabled={formUploadingFiles || Boolean(qatUploadingMonth) || Boolean(gttUploadingQuarter)}
                     className="px-5 py-2 bg-teal-800 hover:bg-teal-900 disabled:opacity-60 text-white rounded-lg font-bold shadow-xs transition cursor-pointer"
                   >
-                    {formUploadingFiles || qatUploadingMonth
+                    {formUploadingFiles || qatUploadingMonth || gttUploadingQuarter
                       ? 'Téléversement en cours...'
                       : isQatForm && qatModalStats
                         ? `Enregistrer (${qatModalStats.achievedCount}/12 mois validés — ${qatModalStats.pct}% annuel)`
-                        : editModalItem
-                          ? `Enregistrer (${formProgress}%)`
-                          : 'Créer l’activité'}
+                        : isGttForm && gttModalStats
+                          ? `Enregistrer (${gttModalStats.validatedCount}/4 trimestres — ${gttModalStats.pct}% annuel)`
+                          : editModalItem
+                            ? `Enregistrer (${formProgress}%)`
+                            : 'Créer l’activité'}
                   </button>
                 </div>
               </form>
@@ -4360,6 +5004,158 @@ export default function B13Page() {
                   <button
                     type="button"
                     onClick={() => setQatViewerItem(null)}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                  >
+                    Fermer
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ============================================================== */}
+        {/* MODALE 2C : CONSULTATION / TÉLÉCHARGEMENT DES PREUVES GTT      */}
+        {/* ============================================================== */}
+        {gttViewerItem && (() => {
+          const viewerStats = computeGtt4QuartersProgress(gttViewerItem.gtt_quarterly_submissions);
+          return (
+            <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-2xs">
+              <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex justify-between items-start border-b border-slate-200 pb-3 gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-purple-800 bg-purple-50 px-2 py-0.5 rounded uppercase font-mono">
+                      Réunions GTT : {viewerStats.validatedCount}/4 trimestres validés ({viewerStats.pct}%)
+                    </span>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">
+                      {gttViewerItem.title}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGttViewerItem(null)}
+                    className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {viewerStats.quarters.map((q) => {
+                    const validated = isGttQuarterValidated(q);
+                    const linkedMeeting = q.linked_meeting_id
+                      ? (meetings || []).find((m) => m && m.id === q.linked_meeting_id)
+                      : undefined;
+                    return (
+                      <div
+                        key={q.quarter}
+                        className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                          validated
+                            ? 'bg-emerald-50/50 border-emerald-200'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-900">{q.label}</span>
+                            {linkedMeeting && (
+                              <span className="block text-[10.5px] text-purple-800 font-semibold mt-0.5">
+                                🏛️ Séance liée : {linkedMeeting.title} ({linkedMeeting.session_date})
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              validated
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-white text-slate-500 border border-slate-200'
+                            }`}
+                          >
+                            {validated ? '✓ Validé — 100%' : 'En attente'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {(q.files || []).map((doc, idx) => (
+                            <button
+                              key={doc.id || `${q.quarter}-vf-${idx}`}
+                              type="button"
+                              onClick={() =>
+                                downloadStoredDescriptor(
+                                  b13DocToDescriptor(doc, doc.id || `${q.quarter}-vf-${idx}`),
+                                  doc.file_name
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-purple-800 hover:bg-purple-900 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              📥 {doc.file_name}
+                            </button>
+                          ))}
+                          {linkedMeeting && getMeetingSlotDescriptor(linkedMeeting, 'report') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadStoredDescriptor(
+                                  getMeetingSlotDescriptor(linkedMeeting, 'report'),
+                                  linkedMeeting.report_attachment_name
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              📥 CR : {linkedMeeting.report_attachment_name}
+                            </button>
+                          )}
+                          {linkedMeeting && getMeetingSlotDescriptor(linkedMeeting, 'pv') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadStoredDescriptor(
+                                  getMeetingSlotDescriptor(linkedMeeting, 'pv'),
+                                  linkedMeeting.pv_attachment_name
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              📥 PV : {linkedMeeting.pv_attachment_name}
+                            </button>
+                          )}
+                          {linkedMeeting && getMeetingSlotDescriptor(linkedMeeting, 'attendance') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadStoredDescriptor(
+                                  getMeetingSlotDescriptor(linkedMeeting, 'attendance'),
+                                  linkedMeeting.attendance_sheet_name
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              📥 Présence : {linkedMeeting.attendance_sheet_name}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                  {!isPartner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = gttViewerItem;
+                        setGttViewerItem(null);
+                        handleOpenEdit(target);
+                      }}
+                      className="px-4 py-2 bg-purple-800 hover:bg-purple-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      Valider / Modifier les trimestres
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setGttViewerItem(null)}
                     className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer"
                   >
                     Fermer
